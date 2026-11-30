@@ -2,74 +2,44 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { setSessionCookie } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
-import crypto from 'crypto';
+import { hashPasswordV2, verifyPasswordServer } from '@/lib/passwordServer';
+import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
+import { NO_STORE_HEADERS, jsonError, safeApiError, validateCsrfOrigin } from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const VAULT_SALT = 'safarpk_sec_v2_9f83b1c8e2d4a7f05b19e6c384d2a1f7';
-
-function timingSafeEqual(a: string, b: string): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
-function verifyPasswordPbkdf2(plainPassword: string, storedHash: string): boolean {
-  if (!plainPassword || !storedHash) return false;
-
-  if (storedHash.startsWith('pbkdf2_sha256$')) {
-    const parts = storedHash.split('$');
-    if (parts.length === 4) {
-      const iterations = parseInt(parts[1], 10) || 100000;
-      const salt = parts[2];
-      const expectedHash = parts[3];
-
-      const derived = crypto.pbkdf2Sync(plainPassword, salt + VAULT_SALT, iterations, 32, 'sha256');
-      return timingSafeEqual(derived.toString('hex'), expectedHash);
-    }
-  }
-
-  const enc = crypto.createHash('sha256').update(plainPassword + 'safarpk_salt_2026').digest('hex');
-  if (timingSafeEqual(enc, storedHash)) return true;
-
-  return timingSafeEqual(plainPassword, storedHash);
-}
-
 export async function POST(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const clientIp = getClientIp(req);
+  const rl = checkRateLimit(`sadmin:${clientIp}`, 5, 15 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSec, 'Too many administrative login attempts. Please wait 15 minutes.');
+  }
+
   try {
-    let body: any = {};
-    try {
-      body = await req.json();
-    } catch {
-      body = {};
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON request payload.', 400);
     }
 
-    const { identifier, password } = body;
+    const { identifier, password } = body as { identifier?: unknown; password?: unknown };
 
-    if (!identifier || typeof identifier !== 'string') {
-      return NextResponse.json(
-        { success: false, error: 'Please enter staff username or email address.' },
-        { status: 400 }
-      );
+    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
+      return jsonError('Please enter staff username or email address.', 400);
     }
 
-    if (!password) {
-      return NextResponse.json(
-        { success: false, error: 'Please enter staff master password.' },
-        { status: 400 }
-      );
+    if (!password || typeof password !== 'string' || password.length === 0) {
+      return jsonError('Please enter staff password.', 400);
     }
 
     const cleanIdentifier = identifier.trim().toLowerCase();
     const sql = getNeonSqlClient();
 
-    // Query exclusively from isolated `platform_staff` table
     const staffMembers = await sql`
-      SELECT 
+      SELECT
         id,
         username,
         email,
@@ -78,68 +48,72 @@ export async function POST(req: NextRequest) {
         role,
         full_name,
         permissions,
+        ui_permissions,
+        city,
         is_active
       FROM platform_staff
-      WHERE 
+      WHERE
         LOWER(username) = ${cleanIdentifier}
-        OR LOWER(email) = ${cleanIdentifier}
+        OR (email IS NOT NULL AND LOWER(email) = ${cleanIdentifier})
         OR phone = ${identifier.trim()}
       LIMIT 1;
     `;
 
     if (staffMembers.length === 0) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid administrative credentials.' },
-        { status: 401 }
-      );
+      return jsonError('Invalid administrative credentials.', 401);
     }
 
     const staff = staffMembers[0];
 
-    if (!staff.is_active) {
-      return NextResponse.json(
-        { success: false, error: 'This administrative account has been deactivated.' },
-        { status: 403 }
-      );
+    if (staff.role !== 'SUPER_ADMIN' && staff.role !== 'AGENT') {
+      return jsonError('Forbidden: Invalid staff role.', 403);
     }
 
-    const isValid = verifyPasswordPbkdf2(password, staff.password_hash);
-    if (!isValid) {
+    if (!staff.is_active) {
+      return jsonError('This administrative account has been deactivated.', 403);
+    }
+
+    const check = verifyPasswordServer(password, staff.password_hash);
+    if (!check.valid) {
       await logAuditEvent({
         actorId: staff.id,
         actorRole: staff.role,
         actionType: 'STAFF_LOGIN_FAILED',
         targetResource: 'STAFF',
         resourceId: staff.id,
-        ipAddress: req.headers.get('x-forwarded-for') || null,
+        ipAddress: clientIp,
         userAgent: req.headers.get('user-agent') || null,
         stateDelta: { reason: 'INVALID_STAFF_PASSWORD' },
-      });
+      }).catch(() => {});
 
-      return NextResponse.json(
-        { success: false, error: 'Invalid administrative credentials.' },
-        { status: 401 }
-      );
+      return jsonError('Invalid administrative credentials.', 401);
     }
 
-    // Update last login timestamp
-    await sql`
-      UPDATE platform_staff
-      SET last_login_at = NOW(), updated_at = NOW()
-      WHERE id = ${staff.id};
-    `;
+    if (check.needsUpgrade) {
+      const upgradedHash = hashPasswordV2(password);
+      await sql`
+        UPDATE platform_staff
+        SET password_hash = ${upgradedHash}, last_login_at = NOW(), updated_at = NOW()
+        WHERE id = ${staff.id};
+      `;
+    } else {
+      await sql`
+        UPDATE platform_staff
+        SET last_login_at = NOW(), updated_at = NOW()
+        WHERE id = ${staff.id};
+      `;
+    }
 
-    // Audit log successful login
     await logAuditEvent({
       actorId: staff.id,
       actorRole: staff.role,
       actionType: 'STAFF_LOGIN_SUCCESS',
       targetResource: 'STAFF',
       resourceId: staff.id,
-      ipAddress: req.headers.get('x-forwarded-for') || null,
+      ipAddress: clientIp,
       userAgent: req.headers.get('user-agent') || null,
       stateDelta: { role: staff.role, username: staff.username },
-    });
+    }).catch(() => {});
 
     const userPayload = {
       id: staff.id,
@@ -148,8 +122,9 @@ export async function POST(req: NextRequest) {
       phone: staff.phone,
       name: staff.full_name,
       role: staff.role as 'SUPER_ADMIN' | 'AGENT',
-      permissions: staff.permissions || { all: true },
-      city: 'Islamabad',
+      permissions: staff.permissions || { all: staff.role === 'SUPER_ADMIN' },
+      uiPermissions: staff.ui_permissions || {},
+      city: staff.city || 'Islamabad',
       countryCode: 'PK',
       isStaff: true,
     };
@@ -161,12 +136,7 @@ export async function POST(req: NextRequest) {
         user: userPayload,
         redirectUrl: '/admin',
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          Pragma: 'no-cache',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
 
     await setSessionCookie(res, {
@@ -175,15 +145,11 @@ export async function POST(req: NextRequest) {
       phone: staff.phone,
       email: staff.email,
       name: staff.full_name,
+      city: staff.city || 'Islamabad',
     });
 
     return res;
-  } catch (error: any) {
-    console.error('Staff Login Error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Server error occurred during administrative login.' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Server error occurred during administrative login.');
   }
 }
-

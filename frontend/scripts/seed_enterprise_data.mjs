@@ -9,6 +9,30 @@
 
 import { neon } from '@neondatabase/serverless';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+function loadEnvFallback() {
+  if (process.env.DATABASE_URL) return;
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  for (const envPath of [path.resolve(process.cwd(), '.env'), path.resolve(__dirname, '../.env'), path.resolve(__dirname, '../../.env')]) {
+    if (!fs.existsSync(envPath)) continue;
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      let v = trimmed.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      if (!process.env[k]) process.env[k] = v;
+    }
+    if (process.env.DATABASE_URL) break;
+  }
+}
+
+loadEnvFallback();
 
 const VAULT_SALT = 'safarpk_sec_v2_9f83b1c8e2d4a7f05b19e6c384d2a1f7';
 
@@ -143,26 +167,30 @@ async function seedData() {
   ];
 
   for (const p of plans) {
-    await sql`
-      INSERT INTO subscription_plans (
-        plan_name,
-        target_role,
-        billing_cycle,
-        price_pkr,
-        max_listings_quota,
-        features,
-        is_active
-      ) VALUES (
-        ${p.name},
-        ${p.role}::user_role_enum,
-        ${p.cycle},
-        ${p.price},
-        ${p.quota},
-        ${p.features},
-        TRUE
-      )
-      ON CONFLICT DO NOTHING;
+    const existingPlan = await sql`
+      SELECT id FROM subscription_plans WHERE plan_name = ${p.name} LIMIT 1;
     `;
+    if (existingPlan.length === 0) {
+      await sql`
+        INSERT INTO subscription_plans (
+          plan_name,
+          target_role,
+          billing_cycle,
+          price_pkr,
+          max_listings_quota,
+          features,
+          is_active
+        ) VALUES (
+          ${p.name},
+          ${p.role}::user_role_enum,
+          ${p.cycle},
+          ${p.price},
+          ${p.quota},
+          ${p.features},
+          TRUE
+        );
+      `;
+    }
   }
   console.log('   Subscription plans seeded successfully.');
 
@@ -246,40 +274,46 @@ async function seedData() {
   ];
 
   for (const v of vehicles) {
-    await sql`
-      INSERT INTO vehicle_listings (
-        owner_id,
-        title,
-        brand,
-        model,
-        model_year,
-        category,
-        registration_number,
-        city,
-        daily_rate_pkr,
-        with_driver,
-        transmission,
-        fuel_type,
-        is_paused,
-        image_gallery
-      ) VALUES (
-        ${listerId},
-        ${v.title},
-        ${v.brand},
-        ${v.model},
-        ${v.year},
-        ${v.cat},
-        ${v.reg},
-        ${v.city},
-        ${v.rate},
-        ${v.withDriver},
-        ${v.trans},
-        ${v.fuel},
-        FALSE,
-        ${v.gallery}
-      )
-      ON CONFLICT DO NOTHING;
+    const existingVehicle = await sql`
+      SELECT id FROM vehicle_listings
+      WHERE owner_id = ${listerId} AND title = ${v.title}
+      LIMIT 1;
     `;
+    if (existingVehicle.length === 0) {
+      await sql`
+        INSERT INTO vehicle_listings (
+          owner_id,
+          title,
+          brand,
+          model,
+          model_year,
+          category,
+          registration_number,
+          city,
+          daily_rate_pkr,
+          with_driver,
+          transmission,
+          fuel_type,
+          is_paused,
+          image_gallery
+        ) VALUES (
+          ${listerId},
+          ${v.title},
+          ${v.brand},
+          ${v.model},
+          ${v.year},
+          ${v.cat},
+          ${v.reg},
+          ${v.city},
+          ${v.rate},
+          ${v.withDriver},
+          ${v.trans},
+          ${v.fuel},
+          FALSE,
+          ${v.gallery}
+        );
+      `;
+    }
   }
   console.log('   Vehicle listings seeded.');
 
@@ -379,36 +413,42 @@ async function seedData() {
   `;
   const providerId = providerRows[0].id;
 
-  await sql`
-    INSERT INTO shuttle_routes (
-      provider_id,
-      city,
-      route_name,
-      vehicle_model,
-      total_seats,
-      available_seats,
-      pickup_stops,
-      dropoff_stops,
-      morning_departure_time,
-      evening_return_time,
-      monthly_fare_pkr,
-      is_active
-    ) VALUES (
-      ${providerId},
-      'Karachi',
-      'Malir Cantt to Clifton Corporate Route',
-      'Toyota Hiace Grand Cabin 2022',
-      14,
-      4,
-      ARRAY['Malir Cantt Gate 2', 'Model Colony', 'Drigh Road', 'Karsaz'],
-      ARRAY['FTC Shahrah-e-Faisal', 'Metropole', 'Do Talwar', 'Clifton Block 4'],
-      '07:30:00'::time,
-      '17:30:00'::time,
-      12000,
-      TRUE
-    )
-    ON CONFLICT DO NOTHING;
+  const existingShuttle = await sql`
+    SELECT id FROM shuttle_routes
+    WHERE provider_id = ${providerId} AND route_name = 'Malir Cantt to Clifton Corporate Route'
+    LIMIT 1;
   `;
+  if (existingShuttle.length === 0) {
+    await sql`
+      INSERT INTO shuttle_routes (
+        provider_id,
+        city,
+        route_name,
+        vehicle_model,
+        total_seats,
+        available_seats,
+        pickup_stops,
+        dropoff_stops,
+        morning_departure_time,
+        evening_return_time,
+        monthly_fare_pkr,
+        is_active
+      ) VALUES (
+        ${providerId},
+        'Karachi',
+        'Malir Cantt to Clifton Corporate Route',
+        'Toyota Hiace Grand Cabin 2022',
+        14,
+        4,
+        ARRAY['Malir Cantt Gate 2', 'Model Colony', 'Drigh Road', 'Karsaz'],
+        ARRAY['FTC Shahrah-e-Faisal', 'Metropole', 'Do Talwar', 'Clifton Block 4'],
+        '07:30:00'::time,
+        '17:30:00'::time,
+        12000,
+        TRUE
+      );
+    `;
+  }
   console.log('   Shuttle routes seeded.');
 
   // 7. Seed Intercity Trips (Vertical 3 - City to City)
@@ -447,34 +487,40 @@ async function seedData() {
   ];
 
   for (const ir of intercityRoutes) {
-    await sql`
-      INSERT INTO intercity_trips (
-        provider_id,
-        origin_city,
-        destination_city,
-        route_via,
-        departure_time,
-        vehicle_type,
-        total_seats,
-        available_seats,
-        per_seat_fare_pkr,
-        status,
-        created_at
-      ) VALUES (
-        ${providerId},
-        ${ir.origin},
-        ${ir.dest},
-        ${ir.via},
-        ${ir.dep}::timestamptz,
-        ${ir.veh},
-        ${ir.total},
-        ${ir.avail},
-        ${ir.fare},
-        'SCHEDULED',
-        NOW()
-      )
-      ON CONFLICT DO NOTHING;
+    const existingTrip = await sql`
+      SELECT id FROM intercity_trips
+      WHERE provider_id = ${providerId} AND origin_city = ${ir.origin} AND destination_city = ${ir.dest}
+      LIMIT 1;
     `;
+    if (existingTrip.length === 0) {
+      await sql`
+        INSERT INTO intercity_trips (
+          provider_id,
+          origin_city,
+          destination_city,
+          route_via,
+          departure_time,
+          vehicle_type,
+          total_seats,
+          available_seats,
+          per_seat_fare_pkr,
+          status,
+          created_at
+        ) VALUES (
+          ${providerId},
+          ${ir.origin},
+          ${ir.dest},
+          ${ir.via},
+          ${ir.dep}::timestamptz,
+          ${ir.veh},
+          ${ir.total},
+          ${ir.avail},
+          ${ir.fare},
+          'SCHEDULED',
+          NOW()
+        );
+      `;
+    }
   }
   console.log('   Intercity trips seeded.');
 
@@ -578,27 +624,35 @@ async function seedData() {
 
   // 9. Seed Notifications
   console.log('9. Seeding Notifications...');
-  await sql`
-    INSERT INTO notifications (
-      user_id,
-      type,
-      title,
-      message,
-      link_url
-    ) VALUES (
-      ${adminId},
-      'SYSTEM_ALERT',
-      'SafarPK Enterprise System Live',
-      'All 5 verticals, Row-Level Security, and cryptographic audit chains are fully active on Neon PostgreSQL 16.',
-      '/admin'
-    ), (
-      ${customerId},
-      'KYC_APPROVED',
-      'Account Verified',
-      'Welcome to SafarPK! Your phone and identity verification are complete. Enjoy seamless direct bookings.',
-      '/customer'
-    );
-  `;
+  const seedNotifications = [
+    {
+      userId: adminId,
+      type: 'SYSTEM_ALERT',
+      title: 'SafarPK Enterprise System Live',
+      message: 'All 5 verticals, Row-Level Security, and cryptographic audit chains are fully active on Neon PostgreSQL 16.',
+      linkUrl: '/admin',
+    },
+    {
+      userId: customerId,
+      type: 'KYC_APPROVED',
+      title: 'Account Verified',
+      message: 'Welcome to SafarPK! Your phone and identity verification are complete. Enjoy seamless direct bookings.',
+      linkUrl: '/customer',
+    },
+  ];
+  for (const n of seedNotifications) {
+    const existingNotif = await sql`
+      SELECT id FROM notifications
+      WHERE user_id = ${n.userId} AND title = ${n.title}
+      LIMIT 1;
+    `;
+    if (existingNotif.length === 0) {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (${n.userId}, ${n.type}, ${n.title}, ${n.message}, ${n.linkUrl});
+      `;
+    }
+  }
   console.log('   Notifications seeded.');
 
   console.log('🎉 SafarPK Enterprise Database successfully seeded across all 5 verticals!');

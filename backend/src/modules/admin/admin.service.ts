@@ -1,11 +1,19 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import bcrypt from 'bcrypt';
 import { PrismaService } from '../../database/prisma.service.js';
+import { SAFE_USER_SELECT, sanitizeRecordUsers, sanitizeUser } from '../../common/utils/sanitize.js';
 
 @Injectable()
 export class AdminService {
   constructor(private prisma: PrismaService) {}
 
-  async togglePlatformMode(mode: 'PAKISTAN_ONLY' | 'INTERNATIONAL') {
+  async togglePlatformMode(mode: 'PAKISTAN_ONLY' | 'INTERNATIONAL', adminId?: string) {
     await this.prisma.platformSettings.upsert({
       where: { key: 'PLATFORM_OPERATION_MODE' },
       update: { value: JSON.stringify({ mode }) },
@@ -16,13 +24,14 @@ export class AdminService {
       action: 'PLATFORM_MODE_CHANGE',
       resourceType: 'PLATFORM_SETTINGS',
       resourceId: 'PLATFORM_OPERATION_MODE',
+      userId: adminId,
       newState: { mode },
     });
 
     return { success: true, mode };
   }
 
-  async toggleDriverPortal(enabled: boolean) {
+  async toggleDriverPortal(enabled: boolean, adminId?: string) {
     await this.prisma.platformSettings.upsert({
       where: { key: 'DRIVER_PORTAL_ENABLED' },
       update: { value: JSON.stringify({ enabled }) },
@@ -33,16 +42,32 @@ export class AdminService {
       action: 'DRIVER_PORTAL_TOGGLE',
       resourceType: 'PLATFORM_SETTINGS',
       resourceId: 'DRIVER_PORTAL_ENABLED',
+      userId: adminId,
       newState: { enabled },
     });
 
     return { success: true, driverPortalEnabled: enabled };
   }
 
-  async updateCountryStatus(code: string, status: string) {
-    const validStatuses = ['DRAFT', 'CONFIGURED', 'PENDING_REVIEW', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'DISABLED'];
+  async updateCountryStatus(code: string, status: string, adminId?: string) {
+    const validStatuses = [
+      'DRAFT',
+      'CONFIGURED',
+      'PENDING_REVIEW',
+      'APPROVED',
+      'ACTIVE',
+      'SUSPENDED',
+      'DISABLED',
+    ];
     if (!validStatuses.includes(status)) {
       throw new BadRequestException(`Invalid country status: ${status}`);
+    }
+
+    const existing = await this.prisma.country.findUnique({
+      where: { code: code.toUpperCase() },
+    });
+    if (!existing || existing.deletedAt) {
+      throw new NotFoundException(`Country '${code.toUpperCase()}' not found`);
     }
 
     const country = await this.prisma.country.update({
@@ -50,6 +75,7 @@ export class AdminService {
       data: {
         status,
         activatedAt: status === 'ACTIVE' ? new Date() : undefined,
+        activatedById: status === 'ACTIVE' ? adminId || null : undefined,
       },
     });
 
@@ -57,6 +83,7 @@ export class AdminService {
       action: 'COUNTRY_STATUS_CHANGE',
       resourceType: 'COUNTRY',
       resourceId: country.id,
+      userId: adminId,
       newState: { status },
     });
 
@@ -67,7 +94,7 @@ export class AdminService {
     const payments = await this.prisma.paymentRecord.findMany({
       where: { status: 'SUBMITTED' },
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         subscription: { include: { plan: true } },
         paymentMethod: true,
         proofs: true,
@@ -77,10 +104,18 @@ export class AdminService {
     return { success: true, data: payments };
   }
 
-  async actionPayment(id: string, action: 'APPROVE' | 'REJECT', rejectionReason?: string, agentId?: string) {
+  async actionPayment(
+    id: string,
+    action: 'APPROVE' | 'REJECT',
+    rejectionReason?: string,
+    agentId?: string,
+  ) {
     const payment = await this.prisma.paymentRecord.findUnique({
       where: { id },
-      include: { user: true, subscription: true },
+      include: {
+        user: { select: SAFE_USER_SELECT },
+        subscription: { include: { plan: true } },
+      },
     });
 
     if (!payment) {
@@ -88,36 +123,38 @@ export class AdminService {
     }
 
     if (action === 'APPROVE') {
-      // 1. Mark payment verified
       await this.prisma.paymentRecord.update({
         where: { id },
         data: { status: 'VERIFIED', verifiedAt: new Date(), verifiedById: agentId || null },
       });
 
-      // 2. Activate subscription
       if (payment.subscriptionId) {
+        const now = new Date();
+        const cycleDays = payment.subscription?.plan?.cycleDays || 30;
+        const expiresAt = new Date(now.getTime() + cycleDays * 24 * 60 * 60 * 1000);
+
         await this.prisma.subscription.update({
           where: { id: payment.subscriptionId },
           data: {
             status: 'ACTIVE',
-            startsAt: new Date(),
-            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+            startsAt: now,
+            expiresAt,
           },
         });
       }
 
-      // 3. Activate user account
       await this.prisma.user.update({
         where: { id: payment.userId },
-        data: { accountStatus: 'APPROVED' },
+        data: { accountStatus: 'APPROVED', approvedById: agentId || null, approvedAt: new Date() },
       });
 
-      // 4. Activate any draft listings waiting for payment
-      const lister = await this.prisma.listerProfile.findUnique({ where: { userId: payment.userId } });
+      const lister = await this.prisma.listerProfile.findUnique({
+        where: { userId: payment.userId },
+      });
       if (lister) {
         await this.prisma.vehicleListing.updateMany({
           where: { listerId: lister.id, status: 'PENDING_PAYMENT' },
-          data: { status: 'LIVE' },
+          data: { status: 'PENDING_APPROVAL' },
         });
       }
 
@@ -130,11 +167,12 @@ export class AdminService {
 
       return {
         success: true,
-        message: 'Payment verified, subscription activated, and pending listings moved to LIVE successfully!',
+        message: 'Payment verified, subscription activated, and pending listings moved to verification queue.',
       };
     } else {
-      // REJECT Payment
-      const reason = rejectionReason || 'Payment receipt unclear or transaction ID not found on bank statement.';
+      const reason =
+        rejectionReason ||
+        'Payment receipt unclear or transaction ID not found on bank statement.';
       await this.prisma.paymentRecord.update({
         where: { id },
         data: {
@@ -170,20 +208,25 @@ export class AdminService {
 
   async getPendingListings() {
     const listings = await this.prisma.vehicleListing.findMany({
-      where: { status: 'PENDING_APPROVAL' },
+      where: { status: 'PENDING_APPROVAL', deletedAt: null },
       include: {
         category: true,
         manufacturer: true,
         model: true,
         images: true,
-        lister: { include: { user: true } },
+        lister: { include: { user: { select: SAFE_USER_SELECT } } },
       },
       orderBy: { createdAt: 'desc' },
     });
     return { success: true, data: listings };
   }
 
-  async actionListing(id: string, action: 'APPROVE' | 'REJECT', rejectionReason?: string, agentId?: string) {
+  async actionListing(
+    id: string,
+    action: 'APPROVE' | 'REJECT',
+    rejectionReason?: string,
+    agentId?: string,
+  ) {
     const listing = await this.prisma.vehicleListing.findUnique({ where: { id } });
     if (!listing) throw new NotFoundException('Listing not found');
 
@@ -191,7 +234,9 @@ export class AdminService {
       where: { id },
       data: {
         status: action === 'APPROVE' ? 'LIVE' : 'REJECTED',
-        rejectionReason: action === 'REJECT' ? rejectionReason : null,
+        rejectionReason: action === 'REJECT' ? rejectionReason || 'Rejected by admin' : null,
+        approvedById: action === 'APPROVE' ? agentId || null : undefined,
+        approvedAt: action === 'APPROVE' ? new Date() : undefined,
       },
     });
 
@@ -207,12 +252,13 @@ export class AdminService {
 
   async getPendingUsers() {
     const users = await this.prisma.user.findMany({
-      where: { accountStatus: 'PENDING_APPROVAL' },
-      include: {
+      where: { accountStatus: 'PENDING_APPROVAL', deletedAt: null },
+      select: {
+        ...SAFE_USER_SELECT,
         customerProfile: true,
         listerProfile: true,
         driverProfile: true,
-        documents: true,
+        documentUploads: true,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -220,10 +266,21 @@ export class AdminService {
   }
 
   async actionUser(userId: string, action: 'APPROVE' | 'REJECT', agentId?: string) {
+    if (!['APPROVE', 'REJECT'].includes(action)) {
+      throw new BadRequestException(`Invalid user action: ${action}`);
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!existing || existing.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
         accountStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+        approvedById: action === 'APPROVE' ? agentId || null : undefined,
+        approvedAt: action === 'APPROVE' ? new Date() : undefined,
       },
     });
 
@@ -234,12 +291,20 @@ export class AdminService {
       userId: agentId,
     });
 
-    return { success: true, data: user, message: `User account is now ${user.accountStatus}` };
+    return {
+      success: true,
+      data: sanitizeUser(user),
+      message: `User account is now ${user.accountStatus}`,
+    };
   }
 
   async getAuditLogs(limit: number = 50) {
+    if (!Number.isFinite(limit) || limit < 1) {
+      throw new BadRequestException('limit must be a positive number.');
+    }
+    const safeLimit = Math.min(Math.floor(limit), 500);
     const logs = await this.prisma.auditLog.findMany({
-      take: limit,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
     });
     return { success: true, data: logs };
@@ -273,7 +338,7 @@ export class AdminService {
     return { success: true, modules };
   }
 
-  async toggleModule(moduleKey: string, enabled: boolean) {
+  async toggleModule(moduleKey: string, enabled: boolean, adminId?: string) {
     await this.prisma.platformSettings.upsert({
       where: { key: moduleKey },
       update: { value: JSON.stringify({ enabled }) },
@@ -284,6 +349,7 @@ export class AdminService {
       action: 'MODULE_TOGGLE',
       resourceType: 'PLATFORM_SETTINGS',
       resourceId: moduleKey,
+      userId: adminId,
       newState: { enabled },
     });
 
@@ -307,12 +373,13 @@ export class AdminService {
           manufacturer: true,
           model: true,
           images: { take: 1 },
-          lister: { include: { user: true } },
+          lister: { include: { user: { select: SAFE_USER_SELECT } } },
         },
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.user.findMany({
-        include: {
+        select: {
+          ...SAFE_USER_SELECT,
           customerProfile: true,
           listerProfile: true,
           driverProfile: true,
@@ -322,12 +389,12 @@ export class AdminService {
       }),
       this.prisma.booking.findMany({
         include: {
-          customer: true,
+          customer: { select: SAFE_USER_SELECT },
           listing: {
             include: {
               manufacturer: true,
               model: true,
-              lister: { include: { user: true } },
+              lister: { include: { user: { select: SAFE_USER_SELECT } } },
             },
           },
           driver: true,
@@ -336,14 +403,14 @@ export class AdminService {
       }),
       this.prisma.lead.findMany({
         include: {
-          customer: true,
+          customer: { select: SAFE_USER_SELECT },
           listing: {
             include: {
               manufacturer: true,
               model: true,
             },
           },
-          lister: { include: { user: true } },
+          lister: { include: { user: { select: SAFE_USER_SELECT } } },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -351,7 +418,7 @@ export class AdminService {
         orderBy: { displayOrder: 'asc' },
       }),
       this.prisma.complaint.findMany({
-        include: { user: true, messages: true },
+        include: { user: { select: SAFE_USER_SELECT }, messages: true },
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.platformSettings.findUnique({ where: { key: 'LEGAL_TERMS_CONTENT' } }),
@@ -418,7 +485,8 @@ export class AdminService {
       enabled: true,
       title: '🎉 Welcome to SafarPK Marketplace',
       badge: 'Pakistan Official Launch',
-      message: 'Direct connections with local car hosts, daily pick & drop shuttles, intercity rides, and home shifting cargo across Pakistan.',
+      message:
+        'Direct connections with local car hosts, daily pick & drop shuttles, intercity rides, and home shifting cargo across Pakistan.',
       linkText: 'Explore Fleet',
       linkUrl: '#',
     };
@@ -430,18 +498,34 @@ export class AdminService {
 
     return {
       success: true,
-      allListings,
-      allUsers,
+      allListings: sanitizeRecordUsers(allListings),
+      allUsers: sanitizeRecordUsers(allUsers),
       connections,
       plans,
-      complaints: complaints || [],
+      complaints: sanitizeRecordUsers(complaints || []),
       terms,
       privacy,
       promotionalPopup: popup,
     };
   }
 
-  async toggleListingStatus(id: string, status: string) {
+  async toggleListingStatus(id: string, status: string, adminId?: string) {
+    const validStatuses = [
+      'DRAFT',
+      'PENDING_PAYMENT',
+      'PENDING_APPROVAL',
+      'LIVE',
+      'REJECTED',
+      'SUSPENDED',
+      'ARCHIVED',
+    ];
+    if (!validStatuses.includes(status)) {
+      throw new BadRequestException(`Invalid listing status: ${status}`);
+    }
+
+    const existing = await this.prisma.vehicleListing.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Listing not found');
+
     const listing = await this.prisma.vehicleListing.update({
       where: { id },
       data: { status },
@@ -450,6 +534,7 @@ export class AdminService {
       action: 'ADMIN_TOGGLE_LISTING_STATUS',
       resourceType: 'VEHICLE_LISTING',
       resourceId: id,
+      userId: adminId,
       newState: { status },
     });
     return { success: true, listing };
@@ -458,40 +543,69 @@ export class AdminService {
   async getAgents() {
     return this.prisma.agentProfile.findMany({
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
       },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async createAgent(dto: {
-    name: string;
-    phone: string;
-    email?: string;
-    permissions: string[];
-    department?: string;
-    employeeId?: string;
-  }) {
-    const pk = await this.prisma.country.findFirst({ where: { code: 'PK' } });
+  async createAgent(
+    dto: {
+      name: string;
+      phone: string;
+      email?: string;
+      permissions: string[];
+      department?: string;
+      employeeId?: string;
+    },
+    adminId?: string,
+  ) {
+    const pk = await this.prisma.country.findFirst({ where: { code: 'PK', deletedAt: null } });
+    if (!pk) {
+      throw new BadRequestException('Active PK country record is required to create an agent.');
+    }
+
+    const existingPhone = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+    if (existingPhone) {
+      throw new ConflictException(`A user with phone '${dto.phone}' already exists.`);
+    }
+
+    const normalizedEmail = dto.email?.trim().toLowerCase() || null;
+    if (normalizedEmail) {
+      const existingEmail = await this.prisma.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+      if (existingEmail) {
+        throw new ConflictException(`A user with email '${normalizedEmail}' already exists.`);
+      }
+    }
+
+    const tempKey = `SafarAgent-${crypto.randomBytes(6).toString('hex')}`;
+    const passwordHash = await bcrypt.hash(tempKey, 10);
+
     const user = await this.prisma.user.create({
       data: {
         phone: dto.phone,
-        phoneCountryCode: '+92',
-        email: dto.email || null,
+        phoneCountryCode: pk.phoneCode || '+92',
+        email: normalizedEmail,
+        passwordHash,
         userType: 'AGENT',
         accountStatus: 'APPROVED',
-        countryId: pk ? pk.id : 'demo-country-pk',
+        countryId: pk.id,
+        approvedById: adminId || null,
+        approvedAt: new Date(),
       },
     });
 
-    const nameParts = dto.name.split(' ');
+    const nameParts = dto.name.trim().split(/\s+/);
     const agent = await this.prisma.agentProfile.create({
       data: {
         userId: user.id,
         firstName: nameParts[0] || 'Agent',
         lastName: nameParts.slice(1).join(' ') || 'Staff',
-        employeeId: dto.employeeId || `AGY-PK-${Math.floor(100 + Math.random() * 900)}`,
+        employeeId: dto.employeeId || `AGY-PK-${crypto.randomInt(100, 999)}`,
         department: JSON.stringify(dto.permissions || ['customer.view', 'listing.view']),
+        assignedById: adminId || null,
       },
     });
 
@@ -499,13 +613,22 @@ export class AdminService {
       action: 'ADMIN_CREATE_AGENT',
       resourceType: 'AGENT_PROFILE',
       resourceId: agent.id,
-      newState: dto,
+      userId: adminId,
+      newState: { phone: dto.phone, permissionsCount: dto.permissions?.length || 0 },
     });
 
-    return { success: true, agent, user };
+    return {
+      success: true,
+      agent,
+      user: sanitizeUser(user),
+      tempKey,
+    };
   }
 
-  async updateAgentPermissions(agentId: string, permissions: string[]) {
+  async updateAgentPermissions(agentId: string, permissions: string[], adminId?: string) {
+    const existing = await this.prisma.agentProfile.findUnique({ where: { id: agentId } });
+    if (!existing) throw new NotFoundException('Agent not found');
+
     const updated = await this.prisma.agentProfile.update({
       where: { id: agentId },
       data: { department: JSON.stringify(permissions) },
@@ -514,16 +637,20 @@ export class AdminService {
       action: 'ADMIN_UPDATE_AGENT_PERMISSIONS',
       resourceType: 'AGENT_PROFILE',
       resourceId: agentId,
+      userId: adminId,
       newState: { permissionsCount: permissions.length },
     });
     return { success: true, agent: updated };
   }
 
-  async setAgentStatus(agentId: string, isActive: boolean) {
+  async setAgentStatus(agentId: string, isActive: boolean, adminId?: string) {
+    const existing = await this.prisma.agentProfile.findUnique({ where: { id: agentId } });
+    if (!existing) throw new NotFoundException('Agent not found');
+
     const agent = await this.prisma.agentProfile.update({
       where: { id: agentId },
       data: { isActive },
-      include: { user: true },
+      include: { user: { select: SAFE_USER_SELECT } },
     });
 
     await this.prisma.user.update({
@@ -535,30 +662,33 @@ export class AdminService {
       action: isActive ? 'ADMIN_ACTIVATE_AGENT' : 'ADMIN_SUSPEND_AGENT',
       resourceType: 'AGENT_PROFILE',
       resourceId: agentId,
+      userId: adminId,
       newState: { isActive },
     });
 
     return { success: true, agent };
   }
 
-  async resetAgentPassword(agentId: string, tempSecret?: string) {
+  async resetAgentPassword(agentId: string, tempSecret?: string, adminId?: string) {
     const agent = await this.prisma.agentProfile.findUnique({
       where: { id: agentId },
-      include: { user: true },
+      include: { user: { select: SAFE_USER_SELECT } },
     });
     if (!agent) throw new NotFoundException('Agent not found');
 
-    const generatedKey = tempSecret || `SafarAgent-${Math.floor(100000 + Math.random() * 900000)}`;
+    const generatedKey = tempSecret || `SafarAgent-${crypto.randomBytes(6).toString('hex')}`;
+    const passwordHash = await bcrypt.hash(generatedKey, 10);
 
     await this.prisma.user.update({
       where: { id: agent.userId },
-      data: { passwordHash: generatedKey },
+      data: { passwordHash },
     });
 
     await this.logAudit({
       action: 'ADMIN_RESET_AGENT_CREDENTIALS',
       resourceType: 'AGENT_PROFILE',
       resourceId: agentId,
+      userId: adminId,
     });
 
     return {
@@ -580,8 +710,20 @@ export class AdminService {
 
     if (startDate || endDate) {
       whereClause.createdAt = {};
-      if (startDate) whereClause.createdAt.gte = new Date(startDate);
-      if (endDate) whereClause.createdAt.lte = new Date(endDate);
+      if (startDate) {
+        const start = new Date(startDate);
+        if (Number.isNaN(start.getTime())) {
+          throw new BadRequestException('Invalid startDate');
+        }
+        whereClause.createdAt.gte = start;
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        if (Number.isNaN(end.getTime())) {
+          throw new BadRequestException('Invalid endDate');
+        }
+        whereClause.createdAt.lte = end;
+      }
     }
 
     const logs = await this.prisma.auditLog.findMany({
@@ -598,18 +740,40 @@ export class AdminService {
     };
   }
 
-  async adjustListerQuota(listerId: string, newQuota: number) {
+  async adjustListerQuota(listerId: string, newQuota: number, adminId?: string) {
+    if (!Number.isFinite(newQuota) || newQuota < 0) {
+      throw new BadRequestException('Quota must be a non-negative finite number.');
+    }
+
+    const existing = await this.prisma.listerProfile.findUnique({ where: { id: listerId } });
+    if (!existing) throw new NotFoundException('Lister profile not found');
+
+    let mergedHours: Record<string, any> = {};
+    if (existing.operatingHours) {
+      try {
+        const parsed = JSON.parse(existing.operatingHours);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          mergedHours = parsed;
+        }
+      } catch {
+        mergedHours = {};
+      }
+    }
+    mergedHours.customListingQuota = Math.floor(newQuota);
+
     const lister = await this.prisma.listerProfile.update({
       where: { id: listerId },
       data: {
-        operatingHours: JSON.stringify({ customListingQuota: newQuota }),
+        operatingHours: JSON.stringify(mergedHours),
       },
     });
+
     await this.logAudit({
       action: 'ADMIN_ADJUST_LISTER_QUOTA',
       resourceType: 'LISTER_PROFILE',
       resourceId: listerId,
-      newState: { customListingQuota: newQuota },
+      userId: adminId,
+      newState: { customListingQuota: mergedHours.customListingQuota },
     });
     return { success: true, lister };
   }
@@ -621,28 +785,51 @@ export class AdminService {
     maxListings?: number;
     isActive?: boolean;
     targetType?: string;
+    cycleDays?: number;
   }) {
+    const price = Number(dto.price);
+    if (!Number.isFinite(price) || price < 0) {
+      throw new BadRequestException('Subscription plan price must be a non-negative finite number.');
+    }
+
+    if (dto.maxListings !== undefined && (!Number.isFinite(Number(dto.maxListings)) || Number(dto.maxListings) < 0)) {
+      throw new BadRequestException('maxListings must be a non-negative finite number.');
+    }
+
     if (dto.id) {
+      const existing = await this.prisma.subscriptionPlan.findUnique({
+        where: { id: dto.id },
+      });
+      if (!existing || existing.deletedAt) {
+        throw new NotFoundException('Subscription plan not found');
+      }
+
       const updated = await this.prisma.subscriptionPlan.update({
         where: { id: dto.id },
         data: {
           name: dto.name,
-          price: Number(dto.price),
+          price,
           maxListings: dto.maxListings !== undefined ? Number(dto.maxListings) : null,
           isActive: dto.isActive !== undefined ? dto.isActive : true,
+          cycleDays: dto.cycleDays !== undefined ? Number(dto.cycleDays) : existing.cycleDays,
         },
       });
       return { success: true, plan: updated };
     } else {
-      const pk = await this.prisma.country.findFirst({ where: { code: 'PK' } });
+      const pk = await this.prisma.country.findFirst({ where: { code: 'PK', deletedAt: null } });
+      if (!pk) {
+        throw new BadRequestException('Active PK country record is required to create a plan.');
+      }
+
       const created = await this.prisma.subscriptionPlan.create({
         data: {
-          countryId: pk!.id,
+          countryId: pk.id,
           targetType: dto.targetType || 'LISTER',
           name: dto.name,
-          price: Number(dto.price),
-          currencyCode: 'PKR',
-          maxListings: dto.maxListings ? Number(dto.maxListings) : 10,
+          price,
+          currencyCode: pk.currencyCode || 'PKR',
+          cycleDays: dto.cycleDays !== undefined ? Number(dto.cycleDays) : 30,
+          maxListings: dto.maxListings !== undefined ? Number(dto.maxListings) : 10,
           isActive: dto.isActive !== undefined ? dto.isActive : true,
         },
       });
@@ -650,7 +837,7 @@ export class AdminService {
     }
   }
 
-  async saveLegalContent(type: 'TERMS' | 'PRIVACY', content: string) {
+  async saveLegalContent(type: 'TERMS' | 'PRIVACY', content: string, adminId?: string) {
     const key = type === 'TERMS' ? 'LEGAL_TERMS_CONTENT' : 'LEGAL_PRIVACY_CONTENT';
     await this.prisma.platformSettings.upsert({
       where: { key },
@@ -661,11 +848,12 @@ export class AdminService {
       action: `ADMIN_UPDATE_LEGAL_${type}`,
       resourceType: 'PLATFORM_SETTINGS',
       resourceId: key,
+      userId: adminId,
     });
     return { success: true, type, content };
   }
 
-  async savePromotionalPopup(popup: any) {
+  async savePromotionalPopup(popup: any, adminId?: string) {
     await this.prisma.platformSettings.upsert({
       where: { key: 'PROMOTIONAL_POPUP_CONFIG' },
       update: { value: JSON.stringify(popup) },
@@ -675,6 +863,7 @@ export class AdminService {
       action: 'ADMIN_UPDATE_PROMOTIONAL_POPUP',
       resourceType: 'PLATFORM_SETTINGS',
       resourceId: 'PROMOTIONAL_POPUP_CONFIG',
+      userId: adminId,
       newState: popup,
     });
     return { success: true, popup };

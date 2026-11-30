@@ -1,48 +1,39 @@
-import { Controller, Post, Body, Get, Param, Query, UseGuards } from '@nestjs/common';
-import { DocumentService, FileUploadPayload } from './document.service.js';
+import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { DocumentService } from './document.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import {
+  FileUploadPayload,
+  PerformOcrDto,
+  UploadVehicleImagesDto,
+} from './dto/document.dto.js';
 
+@UseGuards(JwtAuthGuard)
 @Controller('documents')
 export class DocumentController {
   constructor(private readonly documentService: DocumentService) {}
 
-  /**
-   * Upload a single file (Vehicle photo, Payment screenshot, ID document)
-   */
   @Post('upload')
   async uploadFile(
     @Body() payload: FileUploadPayload,
-    @Body('userId') bodyUserId?: string,
+    @CurrentUser('sub') userId: string,
   ) {
-    const userId = bodyUserId || 'demo-user-id';
     return this.documentService.uploadFile(userId, payload);
   }
 
-  /**
-   * Batch Upload Vehicle Photographs:
-   * Enforces Min 2, Max 8, <= 2MB images
-   */
   @Post('upload-vehicle-images')
   async uploadVehicleImages(
-    @Body('images') images: FileUploadPayload[],
-    @Body('userId') bodyUserId?: string,
+    @Body() body: UploadVehicleImagesDto,
+    @CurrentUser('sub') userId: string,
   ) {
-    const userId = bodyUserId || 'demo-user-id';
-    return this.documentService.uploadVehicleImages(userId, images);
+    return this.documentService.uploadVehicleImages(userId, body.images);
   }
 
-  /**
-   * OCR document scanner endpoint
-   */
   @Post('ocr')
   async performOcr(
-    @Body('documentType') documentType: string,
-    @Body('fileUrl') fileUrl: string,
-    @Body('userId') bodyUserId?: string,
+    @Body() body: PerformOcrDto,
+    @CurrentUser('sub') userId: string,
   ) {
-    const userId = bodyUserId || 'demo-user-id';
-    return this.documentService.performOcr(userId, documentType, fileUrl);
+    return this.documentService.performOcr(userId, body.documentType, body.fileUrl);
   }
 }
-

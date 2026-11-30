@@ -1,237 +1,268 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
-import { setSessionCookie } from '@/lib/session';
+import { setSessionCookie, SessionRole } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
-import crypto from 'crypto';
+import { hashPasswordV2, verifyPasswordServer } from '@/lib/passwordServer';
+import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  validateCsrfOrigin,
+  normalizePakistaniPhone,
+  isValidUuid,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const VAULT_SALT = 'safarpk_sec_v2_9f83b1c8e2d4a7f05b19e6c384d2a1f7';
-
-function timingSafeEqual(a: string, b: string): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
-function verifyPasswordPbkdf2(plainPassword: string, storedHash: string): boolean {
-  if (!plainPassword || !storedHash) return false;
-
-  // 1. Check if hash is in standard format pbkdf2_sha256$<iter>$<salt>$<hash>
-  if (storedHash.startsWith('pbkdf2_sha256$')) {
-    const parts = storedHash.split('$');
-    if (parts.length === 4) {
-      const iterations = parseInt(parts[1], 10) || 100000;
-      const salt = parts[2];
-      const expectedHash = parts[3];
-
-      const derived = crypto.pbkdf2Sync(plainPassword, salt + VAULT_SALT, iterations, 32, 'sha256');
-      return timingSafeEqual(derived.toString('hex'), expectedHash);
-    }
-  }
-
-  // 2. Fallback check for legacy SHA-256 or demo passwords
-  const enc = crypto.createHash('sha256').update(plainPassword + 'safarpk_salt_2026').digest('hex');
-  if (timingSafeEqual(enc, storedHash)) return true;
-
-  return timingSafeEqual(plainPassword, storedHash);
-}
-
 export async function GET() {
-  return NextResponse.json({ status: 'healthy', route: 'auth/login' });
+  return NextResponse.json({ status: 'healthy', route: 'auth/login' }, { headers: NO_STORE_HEADERS });
 }
 
 export async function POST(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const clientIp = getClientIp(req);
+  const ipLimit = checkRateLimit(`login_ip:${clientIp}`, 25, 15 * 60_000);
+  if (!ipLimit.allowed) {
+    return rateLimitExceededResponse(ipLimit.retryAfterSec, 'Too many login attempts. Please wait and try again.');
+  }
+
   try {
-    let body: any = {};
-    try {
-      body = await req.json();
-    } catch {
-      body = {};
-    }
-    const { identifier, password } = body;
-
-    if (!identifier || typeof identifier !== 'string') {
-      return NextResponse.json(
-        { success: false, error: 'Please enter your phone number or email address.' },
-        { status: 400 }
-      );
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON request payload.', 400);
     }
 
-    if (!password) {
-      return NextResponse.json(
-        { success: false, error: 'Please enter your account password.' },
-        { status: 400 }
-      );
+    const { identifier, password } = body as { identifier?: unknown; password?: unknown };
+
+    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
+      return jsonError('Please enter your phone number or email address.', 400);
+    }
+
+    if (!password || typeof password !== 'string' || password.length === 0) {
+      return jsonError('Please enter your account password.', 400);
     }
 
     const trimmed = identifier.trim();
-    const cleanPhone = trimmed.replace(/[\s\-\(\)]/g, '');
-    const phoneSuffix = cleanPhone.replace(/^\+92|^0092|^0/, '').slice(-9);
+    if (trimmed.length > 150 || password.length > 128) {
+      return jsonError('Invalid credential length.', 400);
+    }
+
     const cleanEmail = trimmed.toLowerCase();
+    const idLimit = checkRateLimit(`login_id:${clientIp}:${cleanEmail}`, 10, 15 * 60_000);
+    if (!idLimit.allowed) {
+      return rateLimitExceededResponse(idLimit.retryAfterSec, 'Too many failed login attempts for this account. Please try again later.');
+    }
+
+    const normPhone = normalizePakistaniPhone(trimmed);
+    const hasPhoneDigits = normPhone.clean.length >= 7;
 
     const sql = getNeonSqlClient();
 
-    // 1. First check enterprise `users` table
-    let users = await sql`
-      SELECT 
-        id, 
-        phone, 
-        email, 
-        password_hash, 
-        full_name, 
-        business_name, 
-        role, 
-        provider_subtype, 
-        city, 
-        country_code, 
-        kyc_status, 
-        is_blocked, 
-        created_at
+    // 1. Check canonical `users` table (exact normalized phone candidates or exact email)
+    const users = await sql`
+      SELECT
+        id,
+        phone,
+        email,
+        password_hash,
+        full_name,
+        business_name,
+        role,
+        provider_subtype,
+        city,
+        country_code,
+        kyc_status,
+        is_blocked,
+        is_deactivated,
+        deleted_at
       FROM users
-      WHERE 
-        phone = ${cleanPhone}
-        OR phone LIKE ${'%' + phoneSuffix}
-        OR (email IS NOT NULL AND email = ${cleanEmail})
+      WHERE
+        (email IS NOT NULL AND LOWER(email) = ${cleanEmail})
+        OR (${hasPhoneDigits} AND (
+          phone = ${normPhone.waStandard}
+          OR phone = ${normPhone.local}
+          OR phone = ${normPhone.plusStandard}
+          OR phone = ${normPhone.clean}
+        ))
       LIMIT 1;
     `;
 
-    let matchedUser: any = null;
+    let matchedUser: {
+      id: string;
+      phone: string;
+      email?: string;
+      name: string;
+      businessName?: string;
+      role: SessionRole;
+      providerSubtype?: 'PICK_AND_DROP' | 'COMMERCIAL_CARGO' | 'CITY_TO_CITY' | null;
+      city?: string;
+      countryCode?: string;
+      kycStatus?: string;
+    } | null = null;
 
     if (users.length > 0) {
       const u = users[0];
-      if (u.is_blocked) {
-        return NextResponse.json(
-          { success: false, error: 'This account has been temporarily suspended. Please contact SafarPK support.' },
-          { status: 403 }
-        );
+      if (u.is_blocked || u.is_deactivated || u.deleted_at) {
+        return jsonError('This account has been suspended or deactivated. Please contact SafarPK support.', 403);
       }
 
-      const isValid = verifyPasswordPbkdf2(password, u.password_hash);
-      if (!isValid) {
-        await logAuditEvent({
+      const check = verifyPasswordServer(password, u.password_hash);
+      if (!check.valid) {
+        logAuditEvent({
           actorId: u.id,
           actorRole: u.role,
           actionType: 'USER_LOGIN_FAILED',
           targetResource: 'USER',
           resourceId: u.id,
-          ipAddress: req.headers.get('x-forwarded-for') || null,
+          ipAddress: clientIp,
           userAgent: req.headers.get('user-agent') || null,
           stateDelta: { reason: 'INVALID_CREDENTIALS' },
-        });
+        }).catch(() => {});
 
-        return NextResponse.json(
-          { success: false, error: 'Incorrect password. Please verify and try again.' },
-          { status: 401 }
-        );
+        return jsonError('Invalid credentials. Please verify your phone/email and password.', 401);
+      }
+
+      // Transparently upgrade legacy PBKDF2 hashes to pure-salt v2
+      if (check.needsUpgrade) {
+        const upgradedHash = hashPasswordV2(password);
+        await sql`UPDATE users SET password_hash = ${upgradedHash}, updated_at = NOW() WHERE id = ${u.id};`.catch(() => {});
       }
 
       matchedUser = {
         id: u.id,
         phone: u.phone,
-        email: u.email,
+        email: u.email || undefined,
         name: u.full_name,
-        businessName: u.business_name,
-        role: u.role,
-        providerSubtype: u.provider_subtype,
+        businessName: u.business_name || undefined,
+        role: u.role as SessionRole,
+        providerSubtype: u.provider_subtype || undefined,
         city: u.city,
         countryCode: u.country_code || 'PK',
         kycStatus: u.kyc_status,
       };
     } else {
-      // 2. Fallback check legacy `User` table
-      const legacyUsers = await sql`
-        SELECT 
-          u.id, 
-          u.phone, 
-          u.email, 
-          u."passwordHash", 
-          u."userType", 
-          u."accountStatus", 
-          u.metadata,
-          cp.city as cp_city,
-          lp."businessName" as lp_business_name
-        FROM "User" u
-        LEFT JOIN "CustomerProfile" cp ON cp."userId" = u.id
-        LEFT JOIN "ListerProfile" lp ON lp."userId" = u.id
-        WHERE 
-          u.phone = ${cleanPhone}
-          OR u.phone LIKE ${'%' + phoneSuffix}
-          OR (u.email IS NOT NULL AND LOWER(u.email) = ${cleanEmail})
+      // 2. Check platform_staff table (agents/admins logging in)
+      const staffRows = await sql`
+        SELECT id, username, email, phone, password_hash, role, full_name, is_active, city
+        FROM platform_staff
+        WHERE
+          LOWER(username) = ${cleanEmail}
+          OR (email IS NOT NULL AND LOWER(email) = ${cleanEmail})
+          OR (${hasPhoneDigits} AND (
+            phone = ${normPhone.waStandard}
+            OR phone = ${normPhone.local}
+            OR phone = ${normPhone.plusStandard}
+            OR phone = ${normPhone.clean}
+          ))
         LIMIT 1;
       `;
 
-      if (legacyUsers.length === 0) {
-        // 3. Check platform_staff table (for agents logging in via regular login)
-        const staffRows = await sql`
-          SELECT id, username, email, phone, password_hash, role, full_name, is_active
-          FROM platform_staff
-          WHERE 
-            LOWER(username) = ${cleanEmail}
-            OR (email IS NOT NULL AND LOWER(email) = ${cleanEmail})
-            OR phone = ${cleanPhone}
-            OR phone LIKE ${'%' + phoneSuffix}
+      if (staffRows.length > 0) {
+        const staff = staffRows[0];
+        if (!staff.is_active) {
+          return jsonError('This administrative account has been deactivated.', 403);
+        }
+
+        const staffCheck = verifyPasswordServer(password, staff.password_hash);
+        if (!staffCheck.valid) {
+          return jsonError('Invalid credentials. Please verify your email/phone and password.', 401);
+        }
+
+        if (staffCheck.needsUpgrade) {
+          const upgradedHash = hashPasswordV2(password);
+          await sql`UPDATE platform_staff SET password_hash = ${upgradedHash}, updated_at = NOW() WHERE id = ${staff.id};`.catch(() => {});
+        }
+
+        await sql`UPDATE platform_staff SET last_login_at = NOW(), updated_at = NOW() WHERE id = ${staff.id};`.catch(() => {});
+
+        matchedUser = {
+          id: staff.id,
+          phone: staff.phone,
+          email: staff.email || undefined,
+          name: staff.full_name,
+          role: staff.role as SessionRole,
+          city: staff.city || 'Islamabad',
+          countryCode: 'PK',
+        };
+      } else {
+        // 3. Legacy "User" table fallback: validate status & migrate into canonical `users` UUID
+        const legacyUsers = await sql`
+          SELECT
+            u.id, u.phone, u.email, u."passwordHash", u."userType", u."accountStatus", u.metadata,
+            cp.city as cp_city, lp."businessName" as lp_business_name
+          FROM "User" u
+          LEFT JOIN "CustomerProfile" cp ON cp."userId" = u.id
+          LEFT JOIN "ListerProfile" lp ON lp."userId" = u.id
+          WHERE
+            (u.email IS NOT NULL AND LOWER(u.email) = ${cleanEmail})
+            OR (${hasPhoneDigits} AND (
+              u.phone = ${normPhone.waStandard}
+              OR u.phone = ${normPhone.local}
+              OR u.phone = ${normPhone.plusStandard}
+              OR u.phone = ${normPhone.clean}
+            ))
           LIMIT 1;
         `;
 
-        if (staffRows.length > 0) {
-          const staff = staffRows[0];
-          if (!staff.is_active) {
-            return NextResponse.json(
-              { success: false, error: 'This administrative account has been deactivated.' },
-              { status: 403 }
-            );
-          }
-
-          const isValidStaff = verifyPasswordPbkdf2(password, staff.password_hash);
-          if (!isValidStaff) {
-            return NextResponse.json(
-              { success: false, error: 'Incorrect password. Please verify and try again.' },
-              { status: 401 }
-            );
-          }
-
-          matchedUser = {
-            id: staff.id,
-            phone: staff.phone,
-            email: staff.email,
-            name: staff.full_name,
-            role: staff.role,
-            city: 'Islamabad',
-            countryCode: 'PK',
-          };
-        } else {
-          return NextResponse.json(
-            { success: false, error: 'No account found with this phone number or email address.' },
-            { status: 404 }
-          );
+        if (legacyUsers.length === 0) {
+          return jsonError('Invalid credentials. Please verify your phone/email and password.', 401);
         }
-      } else {
+
         const lu = legacyUsers[0];
-        const isValid = verifyPasswordPbkdf2(password, lu.passwordHash || '');
-        if (!isValid) {
-          return NextResponse.json(
-            { success: false, error: 'Incorrect password. Please verify and try again.' },
-            { status: 401 }
-          );
+        const statusUpper = String(lu.accountStatus || '').toUpperCase();
+        if (!['ACTIVE', 'APPROVED'].includes(statusUpper)) {
+          return jsonError('This account is suspended or pending approval.', 403);
+        }
+
+        const legacyCheck = verifyPasswordServer(password, lu.passwordHash || '');
+        if (!legacyCheck.valid) {
+          return jsonError('Invalid credentials. Please verify your phone/email and password.', 401);
         }
 
         const meta = typeof lu.metadata === 'string' ? JSON.parse(lu.metadata || '{}') : (lu.metadata || {});
-        const role = lu.userType || 'CUSTOMER';
+        const role = (['CUSTOMER', 'LISTER', 'DRIVER', 'PROVIDER'].includes(String(lu.userType).toUpperCase())
+          ? String(lu.userType).toUpperCase()
+          : 'CUSTOMER') as SessionRole;
         const name = meta.name || 'SafarPK Member';
         const city = meta.city || lu.cp_city || 'Lahore';
-        const businessName = meta.businessName || lu.lp_business_name || undefined;
+        const businessName = meta.businessName || lu.lp_business_name || null;
+        const luNormPhone = normalizePakistaniPhone(lu.phone).waStandard || lu.phone;
+        const upgradedHash = hashPasswordV2(password);
+
+        let canonicalId = isValidUuid(lu.id) ? lu.id : '';
+        if (!canonicalId) {
+          const insertedCanonical = await sql`
+            INSERT INTO users (
+              phone, phone_verified, email, password_hash, full_name, business_name,
+              role, city, country_code, kyc_status
+            ) VALUES (
+              ${luNormPhone},
+              TRUE,
+              ${lu.email ? String(lu.email).toLowerCase() : null},
+              ${upgradedHash},
+              ${name},
+              ${businessName},
+              ${role}::user_role_enum,
+              ${city},
+              'PK',
+              'UNVERIFIED'
+            )
+            ON CONFLICT (phone) DO UPDATE SET password_hash = EXCLUDED.password_hash
+            RETURNING id;
+          `;
+          canonicalId = insertedCanonical[0].id;
+        }
 
         matchedUser = {
-          id: lu.id,
-          phone: lu.phone,
-          email: lu.email,
+          id: canonicalId,
+          phone: luNormPhone,
+          email: lu.email || undefined,
           name,
-          businessName,
+          businessName: businessName || undefined,
           role,
           city,
           countryCode: 'PK',
@@ -239,39 +270,36 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Log audit event asynchronously without blocking login response (<150ms instant login)
     logAuditEvent({
       actorId: matchedUser.id,
       actorRole: matchedUser.role,
       actionType: 'USER_LOGIN_SUCCESS',
       targetResource: 'USER',
       resourceId: matchedUser.id,
-      ipAddress: req.headers.get('x-forwarded-for') || null,
+      ipAddress: clientIp,
       userAgent: req.headers.get('user-agent') || null,
     }).catch((e) => console.warn('Login audit log note:', e));
 
-    // 4. Set HttpOnly, Secure, SameSite=Strict cookie
     const res = NextResponse.json(
       {
         success: true,
         user: matchedUser,
         message: 'Authentication successful.',
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          Pragma: 'no-cache',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
 
-    await setSessionCookie(res, matchedUser);
+    await setSessionCookie(res, {
+      id: matchedUser.id,
+      phone: matchedUser.phone,
+      email: matchedUser.email,
+      name: matchedUser.name,
+      role: matchedUser.role,
+      providerSubtype: matchedUser.providerSubtype,
+      city: matchedUser.city,
+    });
     return res;
-  } catch (error: any) {
-    console.error('Login API error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Internal database authentication failure.' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Authentication failed. Please try again.');
   }
 }

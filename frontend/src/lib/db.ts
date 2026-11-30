@@ -8,7 +8,7 @@
  * - Provides connection health test and diagnostics.
  */
 
-import { neon, neonConfig } from '@neondatabase/serverless';
+import { neon, neonConfig, type NeonQueryFunction } from '@neondatabase/serverless';
 
 // Suppress browser direct-query warning in Next.js Server Components / Route Handlers
 neonConfig.disableWarningInBrowsers = true;
@@ -56,18 +56,24 @@ export function getDatabaseConnectionInfo(): DatabaseConnectionInfo {
   }
 }
 
-let cachedSqlClient: ReturnType<typeof neon> | null = null;
+export type NeonSqlClient = NeonQueryFunction<false, false>;
+
+let cachedSqlClient: NeonSqlClient | null = null;
+let cachedConnectionString: string | null = null;
 
 /**
  * Returns a cached Neon Serverless HTTP query client (optimized for Vercel Fluid Compute)
  */
-export function getNeonSqlClient() {
-  if (cachedSqlClient) return cachedSqlClient;
+export function getNeonSqlClient(): NeonSqlClient {
   const connectionString = process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED;
   if (!connectionString) {
     throw new Error('DATABASE_URL is not set in environment.');
   }
+  if (cachedSqlClient && cachedConnectionString === connectionString) {
+    return cachedSqlClient;
+  }
   cachedSqlClient = neon(connectionString);
+  cachedConnectionString = connectionString;
   return cachedSqlClient;
 }
 

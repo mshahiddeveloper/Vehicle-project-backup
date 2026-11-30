@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
-import { getSessionFromRequest } from '@/lib/session';
+import { SessionPayload } from '@/lib/session';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireSession,
+  validateCsrfOrigin,
+  sanitizePlainText,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-
-const NO_STORE_HEADERS = {
-  'Cache-Control': 'no-store, max-age=0',
-  Pragma: 'no-cache',
-};
 
 function normPhoneDigits(p: string | null | undefined): string {
   const digits = String(p || '').replace(/\D/g, '');
@@ -17,16 +20,30 @@ function normPhoneDigits(p: string | null | undefined): string {
   return digits;
 }
 
+function isParticipant(conv: any, session: SessionPayload): boolean {
+  if (session.role === 'SUPER_ADMIN' || session.role === 'AGENT') return true;
+  const pIds: string[] = Array.isArray(conv.participant_ids) ? conv.participant_ids : [];
+  if (pIds.includes(session.id)) return true;
+
+  const userPhoneNorm = normPhoneDigits(session.phone);
+  if (userPhoneNorm.length >= 9) {
+    const phonesObj = conv.participant_phones || {};
+    return Object.values(phonesObj).some((ph: any) => {
+      const d = normPhoneDigits(String(ph));
+      return d.length >= 9 && d.slice(-9) === userPhoneNorm.slice(-9);
+    });
+  }
+  return false;
+}
+
 /**
  * GET /api/chat?conversationId=...
- * Fetches conversations for the authenticated user (matched by userId OR normalized phone)
- * or messages for a specific conversationId.
+ * Enforces strict participant/admin authorization.
  */
 export async function GET(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const { searchParams } = new URL(req.url);
@@ -34,6 +51,21 @@ export async function GET(req: NextRequest) {
     const sql = getNeonSqlClient();
 
     if (conversationId) {
+      const convRows = await sql`
+        SELECT id, participant_ids, participant_phones
+        FROM chat_conversations
+        WHERE id = ${conversationId}
+        LIMIT 1;
+      `;
+
+      if (convRows.length === 0) {
+        return jsonError('Conversation not found.', 404);
+      }
+
+      if (!isParticipant(convRows[0], session)) {
+        return jsonError('Forbidden: You are not a participant of this conversation.', 403);
+      }
+
       const msgs = await sql`
         SELECT * FROM chat_messages
         WHERE conversation_id = ${conversationId} AND COALESCE(deleted, false) = false
@@ -58,24 +90,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, messages: mapped }, { headers: NO_STORE_HEADERS });
     }
 
-    const userPhoneNorm = normPhoneDigits(session.phone);
     const allConvs = await sql`
       SELECT * FROM chat_conversations
       ORDER BY last_message_timestamp DESC
       LIMIT 150;
     `;
 
-    const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
-    const userConvs = allConvs.filter((c: any) => {
-      if (isAdmin) return true;
-      const pIds: string[] = Array.isArray(c.participant_ids) ? c.participant_ids : [];
-      if (pIds.includes(session.id)) return true;
-      const phonesObj = c.participant_phones || {};
-      return Object.values(phonesObj).some((ph: any) => {
-        const d = normPhoneDigits(String(ph));
-        return d.length >= 9 && userPhoneNorm.length >= 9 && d.slice(-9) === userPhoneNorm.slice(-9);
-      });
-    });
+    const userConvs = allConvs.filter((c: any) => isParticipant(c, session));
 
     const mappedConvs = userConvs.map((c: any) => ({
       id: c.id,
@@ -96,33 +117,51 @@ export async function GET(req: NextRequest) {
     }));
 
     return NextResponse.json({ success: true, conversations: mappedConvs }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Chat GET error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to load chat' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to load chat.');
   }
 }
 
 /**
- * POST /api/chat
- * action='start_or_open' -> upserts conversation + optional initial message
- * action='send_message'  -> inserts message + updates conversation metadata
+ * POST /api/chat - start_or_open or send_message (derives sender identity strictly from session)
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
     const sql = getNeonSqlClient();
 
     if (body.action === 'start_or_open') {
       const conv = body.conversation;
       const initialMsg = body.initialMessage;
-      if (!conv?.id) {
-        return NextResponse.json({ success: false, error: 'Conversation payload required' }, { status: 400, headers: NO_STORE_HEADERS });
+      if (!conv?.id || typeof conv.id !== 'string') {
+        return jsonError('Conversation payload required.', 400);
       }
+
+      const convId = sanitizePlainText(conv.id, 120);
+      const existingRows = await sql`
+        SELECT id, participant_ids, participant_phones
+        FROM chat_conversations
+        WHERE id = ${convId}
+        LIMIT 1;
+      `;
+
+      if (existingRows.length > 0 && !isParticipant(existingRows[0], session)) {
+        return jsonError('Forbidden: You cannot modify another user\'s conversation.', 403);
+      }
+
+      const rawPIds: string[] = Array.isArray(conv.participantIds) ? conv.participantIds.map(String) : [];
+      const participantIds = Array.from(new Set([session.id, ...rawPIds])).slice(0, 10);
 
       await sql`
         INSERT INTO chat_conversations (
@@ -130,18 +169,18 @@ export async function POST(req: NextRequest) {
           about, booking_ref, booking_status, item_details, dates, booking_metadata,
           last_message_text, last_message_timestamp, unread_count_for, updated_at
         ) VALUES (
-          ${conv.id},
-          ${conv.participantIds || [session.id]},
+          ${convId},
+          ${participantIds},
           ${JSON.stringify(conv.participantNames || {})}::jsonb,
           ${JSON.stringify(conv.participantRoles || {})}::jsonb,
           ${JSON.stringify(conv.participantPhones || {})}::jsonb,
-          ${conv.about || ''},
-          ${conv.bookingRef || null},
-          ${conv.bookingStatus || 'Waiting for owner'},
-          ${conv.itemDetails || null},
-          ${conv.dates || null},
+          ${sanitizePlainText(conv.about, 200)},
+          ${conv.bookingRef ? sanitizePlainText(conv.bookingRef, 60) : null},
+          ${sanitizePlainText(conv.bookingStatus, 50) || 'Waiting for owner'},
+          ${conv.itemDetails ? sanitizePlainText(conv.itemDetails, 250) : null},
+          ${conv.dates ? sanitizePlainText(conv.dates, 100) : null},
           ${conv.bookingMetadata ? JSON.stringify(conv.bookingMetadata) : null}::jsonb,
-          ${conv.lastMessageText || ''},
+          ${sanitizePlainText(conv.lastMessageText, 500)},
           ${Number(conv.lastMessageTimestamp || Date.now())},
           ${JSON.stringify(conv.unreadCountFor || {})}::jsonb,
           NOW()
@@ -154,68 +193,92 @@ export async function POST(req: NextRequest) {
       `;
 
       if (initialMsg?.id && initialMsg?.text) {
-        await sql`
-          INSERT INTO chat_messages (
-            id, conversation_id, sender_id, sender_name, sender_role,
-            receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
-          ) VALUES (
-            ${initialMsg.id},
-            ${conv.id},
-            ${initialMsg.senderId || session.id},
-            ${initialMsg.senderName || session.name},
-            ${initialMsg.senderRole || session.role},
-            ${initialMsg.receiverId || ''},
-            ${initialMsg.receiverName || ''},
-            ${initialMsg.text},
-            ${Number(initialMsg.timestamp || Date.now())},
-            ${initialMsg.timeStr || ''},
-            false,
-            ${initialMsg.ref || null},
-            ${Number(initialMsg.expiresAt || Date.now() + 7 * 86400000)}
-          )
-          ON CONFLICT (id) DO NOTHING;
-        `;
+        const cleanText = sanitizePlainText(initialMsg.text, 2000);
+        if (cleanText) {
+          await sql`
+            INSERT INTO chat_messages (
+              id, conversation_id, sender_id, sender_name, sender_role,
+              receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
+            ) VALUES (
+              ${sanitizePlainText(initialMsg.id, 100)},
+              ${convId},
+              ${session.id},
+              ${session.name},
+              ${session.role},
+              ${sanitizePlainText(initialMsg.receiverId, 100)},
+              ${sanitizePlainText(initialMsg.receiverName, 100)},
+              ${cleanText},
+              ${Number(initialMsg.timestamp || Date.now())},
+              ${sanitizePlainText(initialMsg.timeStr, 40)},
+              false,
+              ${initialMsg.ref ? sanitizePlainText(initialMsg.ref, 100) : null},
+              ${Number(initialMsg.expiresAt || Date.now() + 7 * 86400000)}
+            )
+            ON CONFLICT (id) DO NOTHING;
+          `;
+        }
       }
 
-      return NextResponse.json({ success: true, conversationId: conv.id }, { headers: NO_STORE_HEADERS });
+      return NextResponse.json({ success: true, conversationId: convId }, { headers: NO_STORE_HEADERS });
     }
 
     // Default: send_message
     const msg = body.message;
     if (!msg?.conversationId || !msg?.text) {
-      return NextResponse.json({ success: false, error: 'conversationId and text are required' }, { status: 400, headers: NO_STORE_HEADERS });
+      return jsonError('conversationId and text are required.', 400);
     }
 
-    const msgId = msg.id || `msg-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const ts = Number(msg.timestamp || Date.now());
+    const convId = sanitizePlainText(msg.conversationId, 120);
+    const cleanText = sanitizePlainText(msg.text, 2000);
+    if (!cleanText) {
+      return jsonError('Message text cannot be empty.', 400);
+    }
 
-    // Ensure conversation row exists if created locally earlier
-    if (body.conversation) {
+    const msgId = sanitizePlainText(msg.id, 100) || `msg-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ts = Date.now();
+
+    const existingConv = await sql`
+      SELECT id, participant_ids, participant_phones
+      FROM chat_conversations
+      WHERE id = ${convId}
+      LIMIT 1;
+    `;
+
+    if (existingConv.length > 0) {
+      if (!isParticipant(existingConv[0], session)) {
+        return jsonError('Forbidden: You are not a participant of this conversation.', 403);
+      }
+    } else if (body.conversation) {
       const c = body.conversation;
+      const rawPIds: string[] = Array.isArray(c.participantIds) ? c.participantIds.map(String) : [];
+      const participantIds = Array.from(new Set([session.id, ...rawPIds])).slice(0, 10);
+
       await sql`
         INSERT INTO chat_conversations (
           id, participant_ids, participant_names, participant_roles, participant_phones,
           about, booking_ref, booking_status, item_details, dates, booking_metadata,
           last_message_text, last_message_timestamp, unread_count_for, updated_at
         ) VALUES (
-          ${c.id},
-          ${c.participantIds || [session.id]},
+          ${convId},
+          ${participantIds},
           ${JSON.stringify(c.participantNames || {})}::jsonb,
           ${JSON.stringify(c.participantRoles || {})}::jsonb,
           ${JSON.stringify(c.participantPhones || {})}::jsonb,
-          ${c.about || ''},
-          ${c.bookingRef || null},
-          ${c.bookingStatus || 'Waiting for owner'},
-          ${c.itemDetails || null},
-          ${c.dates || null},
+          ${sanitizePlainText(c.about, 200)},
+          ${c.bookingRef ? sanitizePlainText(c.bookingRef, 60) : null},
+          ${sanitizePlainText(c.bookingStatus, 50) || 'Waiting for owner'},
+          ${c.itemDetails ? sanitizePlainText(c.itemDetails, 250) : null},
+          ${c.dates ? sanitizePlainText(c.dates, 100) : null},
           ${c.bookingMetadata ? JSON.stringify(c.bookingMetadata) : null}::jsonb,
-          ${msg.text},
+          ${cleanText},
           ${ts},
           ${JSON.stringify(c.unreadCountFor || {})}::jsonb,
           NOW()
         )
         ON CONFLICT (id) DO NOTHING;
       `;
+    } else {
+      return jsonError('Conversation not found.', 404);
     }
 
     await sql`
@@ -224,59 +287,75 @@ export async function POST(req: NextRequest) {
         receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
       ) VALUES (
         ${msgId},
-        ${msg.conversationId},
-        ${msg.senderId || session.id},
-        ${msg.senderName || session.name},
-        ${msg.senderRole || session.role},
-        ${msg.receiverId || ''},
-        ${msg.receiverName || ''},
-        ${msg.text},
+        ${convId},
+        ${session.id},
+        ${session.name},
+        ${session.role},
+        ${sanitizePlainText(msg.receiverId, 100)},
+        ${sanitizePlainText(msg.receiverName, 100)},
+        ${cleanText},
         ${ts},
-        ${msg.timeStr || ''},
+        ${sanitizePlainText(msg.timeStr, 40)},
         false,
-        ${msg.ref || null},
+        ${msg.ref ? sanitizePlainText(msg.ref, 100) : null},
         ${Number(msg.expiresAt || Date.now() + 7 * 86400000)}
       )
       ON CONFLICT (id) DO NOTHING;
     `;
 
+    const receiverKey = sanitizePlainText(msg.receiverId, 100) || 'other';
     await sql`
       UPDATE chat_conversations
       SET
-        last_message_text = ${msg.text},
+        last_message_text = ${cleanText},
         last_message_timestamp = ${ts},
         unread_count_for = jsonb_set(
           COALESCE(unread_count_for, '{}'::jsonb),
-          ARRAY[${msg.receiverId || 'other'}],
-          to_jsonb(COALESCE((unread_count_for->>${msg.receiverId || 'other'})::int, 0) + 1)
+          ARRAY[${receiverKey}],
+          to_jsonb(COALESCE((unread_count_for->>${receiverKey})::int, 0) + 1)
         ),
         updated_at = NOW()
-      WHERE id = ${msg.conversationId};
+      WHERE id = ${convId};
     `;
 
     return NextResponse.json({ success: true, id: msgId }, { status: 201, headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Chat POST error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to send message' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to send message.');
   }
 }
 
 /**
- * PATCH /api/chat - Mark conversation messages as read
+ * PATCH /api/chat - Mark conversation messages as read (participant/admin only)
  */
 export async function PATCH(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const { conversationId } = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    const conversationId = body?.conversationId ? sanitizePlainText(body.conversationId, 120) : '';
     if (!conversationId) {
-      return NextResponse.json({ success: false, error: 'conversationId required' }, { status: 400, headers: NO_STORE_HEADERS });
+      return jsonError('conversationId required.', 400);
     }
 
     const sql = getNeonSqlClient();
+    const convRows = await sql`
+      SELECT id, participant_ids, participant_phones
+      FROM chat_conversations
+      WHERE id = ${conversationId}
+      LIMIT 1;
+    `;
+    if (convRows.length === 0) {
+      return jsonError('Conversation not found.', 404);
+    }
+    if (!isParticipant(convRows[0], session)) {
+      return jsonError('Forbidden: You are not a participant of this conversation.', 403);
+    }
+
     await sql`
       UPDATE chat_messages
       SET read = true
@@ -289,31 +368,46 @@ export async function PATCH(req: NextRequest) {
     `;
 
     return NextResponse.json({ success: true }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update read status.');
   }
 }
 
 /**
- * DELETE /api/chat?conversationId=...
+ * DELETE /api/chat?conversationId=... (participant/admin only)
  */
 export async function DELETE(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const conversationId = new URL(req.url).searchParams.get('conversationId');
+    const conversationId = sanitizePlainText(new URL(req.url).searchParams.get('conversationId'), 120);
     if (!conversationId) {
-      return NextResponse.json({ success: false, error: 'conversationId required' }, { status: 400, headers: NO_STORE_HEADERS });
+      return jsonError('conversationId required.', 400);
     }
+
     const sql = getNeonSqlClient();
+    const convRows = await sql`
+      SELECT id, participant_ids, participant_phones
+      FROM chat_conversations
+      WHERE id = ${conversationId}
+      LIMIT 1;
+    `;
+    if (convRows.length === 0) {
+      return jsonError('Conversation not found.', 404);
+    }
+    if (!isParticipant(convRows[0], session)) {
+      return jsonError('Forbidden: You are not a participant of this conversation.', 403);
+    }
+
     await sql`UPDATE chat_messages SET deleted = true WHERE conversation_id = ${conversationId};`;
     await sql`UPDATE chat_conversations SET last_message_text = 'Chat history cleared' WHERE id = ${conversationId};`;
     return NextResponse.json({ success: true }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to clear chat history.');
   }
 }
-

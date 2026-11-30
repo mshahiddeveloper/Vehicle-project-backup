@@ -38,12 +38,6 @@
       }
     },
     {
-      "source": "/sadmin",
-      "destination": {
-        "service": "frontend"
-      }
-    },
-    {
       "source": "/api/(.*)",
       "destination": {
         "service": "frontend"

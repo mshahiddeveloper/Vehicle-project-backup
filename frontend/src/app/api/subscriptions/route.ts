@@ -1,0 +1,396 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getNeonSqlClient } from '@/lib/db';
+import { getSessionFromRequest } from '@/lib/session';
+import { logAuditEvent } from '@/lib/auditLogServer';
+import { getClientIp } from '@/lib/rateLimit';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireSession,
+  requireRoles,
+  validateCsrfOrigin,
+  isValidUuid,
+  hasStaffPermission,
+  sanitizePlainText,
+  sanitizeSafeUrl,
+  parseIntInRange,
+  parseEnum,
+} from '@/lib/apiSecurity';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const VALID_SUB_ACTIONS = ['APPROVE', 'REJECT', 'EXTEND', 'PAUSE', 'RESUME'] as const;
+
+/**
+ * GET /api/subscriptions - Plans, payment methods, and user/admin subscriptions
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const session = await getSessionFromRequest(req);
+    const sql = getNeonSqlClient();
+
+    const [plans, paymentMethods] = await Promise.all([
+      sql`
+        SELECT * FROM subscription_plans
+        WHERE is_active = true
+        ORDER BY display_order ASC, price_pkr ASC;
+      `,
+      sql`
+        SELECT id, method_key, method_type, title, account_title, account_number, iban, bank_name, instructions, is_active
+        FROM payment_methods
+        WHERE is_active = true
+        ORDER BY title ASC;
+      `.catch(() => []),
+    ]);
+
+    let subscriptions: any[] = [];
+    if (session && isValidUuid(session.id)) {
+      const isStaff = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+      subscriptions = isStaff
+        ? await sql`
+            SELECT s.*, u.full_name, u.phone, u.role, p.plan_name as catalog_plan_name, p.price_pkr
+            FROM user_subscriptions s
+            LEFT JOIN users u ON u.id = s.user_id
+            LEFT JOIN subscription_plans p ON p.id = s.plan_id
+            ORDER BY s.created_at DESC
+            LIMIT 200;
+          `
+        : await sql`
+            SELECT s.*, p.plan_name as catalog_plan_name, p.price_pkr, p.billing_cycle
+            FROM user_subscriptions s
+            LEFT JOIN subscription_plans p ON p.id = s.plan_id
+            WHERE s.user_id = ${session.id}::uuid
+            ORDER BY s.created_at DESC
+            LIMIT 20;
+          `;
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        plans,
+        paymentMethods,
+        subscriptions,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch subscriptions.');
+  }
+}
+
+/**
+ * POST /api/subscriptions - Submit subscription purchase with server-side promo calculation
+ */
+export async function POST(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const { planId, promoCode, paymentMode, paymentReference, paymentSlipUrl } =
+      body as Record<string, unknown>;
+
+    if (!isValidUuid(planId)) {
+      return jsonError('Valid planId UUID is required.', 400);
+    }
+
+    const hasSlipUrl = paymentSlipUrl !== undefined && paymentSlipUrl !== null && String(paymentSlipUrl).trim() !== '';
+    let cleanSlip: string | null = null;
+    if (hasSlipUrl) {
+      cleanSlip = sanitizeSafeUrl(paymentSlipUrl, 1000);
+      if (!cleanSlip) {
+        return jsonError('Invalid paymentSlipUrl. Only https:// or relative / paths are allowed.', 400);
+      }
+    }
+
+    const sql = getNeonSqlClient();
+    const planRows = await sql`
+      SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+      FROM subscription_plans
+      WHERE id = ${planId}::uuid AND is_active = true
+      LIMIT 1;
+    `;
+
+    if (planRows.length === 0) {
+      return jsonError('Selected subscription plan was not found or is inactive.', 404);
+    }
+
+    const plan = planRows[0];
+    let finalAmount = Number(plan.price_pkr || 0);
+    let extraDays = 0;
+    let appliedPromo: string | null = null;
+    let promoIdToIncrement: string | null = null;
+
+    if (promoCode && typeof promoCode === 'string' && promoCode.trim()) {
+      const codeClean = sanitizePlainText(promoCode, 50).toUpperCase();
+      const promoRows = await sql`
+        SELECT id, code, discount_type, discount_value, max_uses, used_count, target_role, expires_at, is_active, extra_duration_days
+        FROM promo_codes
+        WHERE UPPER(code) = ${codeClean} AND is_active = true
+        LIMIT 1;
+      `;
+      if (promoRows.length === 0) {
+        return jsonError('Invalid or inactive promo code.', 400);
+      }
+      const promo = promoRows[0];
+      if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
+        return jsonError('This promo code has expired.', 400);
+      }
+      if (promo.max_uses && promo.used_count >= promo.max_uses) {
+        return jsonError('This promo code has reached its maximum usage limit.', 400);
+      }
+      if (promo.target_role && promo.target_role !== 'ALL' && promo.target_role !== session.role) {
+        return jsonError(`Promo code ${promo.code} is not valid for your role.`, 400);
+      }
+
+      if (promo.discount_type === 'PERCENT') {
+        finalAmount = Math.max(0, finalAmount * (1 - Number(promo.discount_value || 0) / 100));
+      } else {
+        finalAmount = Math.max(0, finalAmount - Number(promo.discount_value || 0));
+      }
+      extraDays = Number(promo.extra_duration_days || 0);
+      appliedPromo = promo.code;
+      promoIdToIncrement = promo.id;
+    }
+
+    const isFreeWaiver = finalAmount <= 0;
+    const subStatus = isFreeWaiver ? 'ACTIVE' : 'PENDING_APPROVAL';
+    const baseDays = String(plan.billing_cycle || '').toUpperCase() === 'ANNUAL' ? 365 : 30;
+    const totalDays = baseDays + extraDays;
+    const cleanRef = sanitizePlainText(paymentReference, 100) || (isFreeWaiver ? `PROMO-${Date.now().toString().slice(-6)}` : `PAY-${Date.now().toString().slice(-6)}`);
+    const cleanMode = sanitizePlainText(paymentMode, 80) || (isFreeWaiver ? '100% Promo Waiver' : 'Bank Transfer');
+
+    if (!isFreeWaiver && !cleanRef) {
+      return jsonError('paymentReference is required for paid plans.', 400);
+    }
+
+    // Atomic conditional increment after all payload & plan checks pass
+    if (promoIdToIncrement) {
+      const incremented = await sql`
+        UPDATE promo_codes
+        SET used_count = used_count + 1
+        WHERE id = ${promoIdToIncrement}::uuid
+          AND is_active = true
+          AND (expires_at IS NULL OR expires_at > NOW())
+          AND (max_uses IS NULL OR used_count < max_uses)
+        RETURNING id;
+      `;
+      if (incremented.length === 0) {
+        return jsonError('This promo code is inactive, expired, or has reached its maximum usage limit.', 400);
+      }
+    }
+
+    const startedAtVal = isFreeWaiver ? new Date().toISOString() : null;
+    const expiresAtVal = isFreeWaiver ? new Date(Date.now() + totalDays * 86_400_000).toISOString() : null;
+
+    const insertedSub = await sql`
+      INSERT INTO user_subscriptions (
+        user_id, plan_id, plan_name, status, max_quota, current_used_quota,
+        amount_paid_pkr, promo_code, payment_mode, payment_reference, payment_slip_url,
+        started_at, expires_at
+      ) VALUES (
+        ${session.id}::uuid,
+        ${plan.id}::uuid,
+        ${plan.plan_name},
+        ${subStatus}::subscription_status_enum,
+        ${Number(plan.max_listings_quota || 1)},
+        0,
+        ${finalAmount},
+        ${appliedPromo},
+        ${cleanMode},
+        ${cleanRef},
+        ${cleanSlip},
+        ${startedAtVal}::timestamptz,
+        ${expiresAtVal}::timestamptz
+      )
+      RETURNING *;
+    `;
+
+    const sub = insertedSub[0];
+
+    await sql`
+      INSERT INTO subscription_payments (
+        user_id, subscription_id, plan_id, plan_name, amount_pkr,
+        payment_mode, payment_reference, slip_url, promo_code, status, recorded_by
+      ) VALUES (
+        ${session.id}::uuid,
+        ${sub.id}::uuid,
+        ${plan.id}::uuid,
+        ${plan.plan_name},
+        ${finalAmount},
+        ${cleanMode},
+        ${cleanRef},
+        ${cleanSlip},
+        ${appliedPromo},
+        ${isFreeWaiver ? 'CONFIRMED' : 'PENDING_APPROVAL'},
+        ${session.id}::uuid
+      );
+    `;
+
+    await logAuditEvent({
+      actorId: session.id,
+      actorRole: session.role,
+      actionType: 'SUBSCRIPTION_SUBMITTED',
+      targetResource: 'USER_SUBSCRIPTION',
+      resourceId: sub.id,
+      ipAddress: getClientIp(req),
+      stateDelta: { planId: plan.id, finalAmount, promoCode: appliedPromo, status: subStatus },
+    }).catch(() => {});
+
+    return NextResponse.json(
+      {
+        success: true,
+        subscription: sub,
+        message: isFreeWaiver
+          ? 'Promotional subscription activated immediately.'
+          : 'Subscription payment submitted for Admin verification.',
+      },
+      { status: 201, headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to submit subscription.');
+  }
+}
+
+/**
+ * PATCH /api/subscriptions - Admin/Agent approves, rejects, extends, pauses, or resumes a subscription
+ */
+export async function PATCH(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const { id, action, rejectionReason, extendDays = 30 } = body as Record<string, unknown>;
+    if (!isValidUuid(id)) {
+      return jsonError('Valid subscription UUID is required.', 400);
+    }
+
+    const cleanAction = parseEnum(action, VALID_SUB_ACTIONS);
+    if (!cleanAction) {
+      return jsonError('action must be APPROVE, REJECT, EXTEND, PAUSE, or RESUME.', 400);
+    }
+
+    const sql = getNeonSqlClient();
+    const permitted = await hasStaffPermission(sql, session, ['subscription.approve', 'subscription.reject', 'billing.manage']);
+    if (!permitted) {
+      return jsonError('Forbidden: Staff account lacks subscription management permission.', 403);
+    }
+
+    let updated: any[] = [];
+
+    if (cleanAction === 'APPROVE') {
+      const days = parseIntInRange(extendDays, 1, 1095) ?? 30;
+      updated = await sql`
+        UPDATE user_subscriptions
+        SET status = 'ACTIVE'::subscription_status_enum,
+            approved_by = ${session.id}::uuid,
+            started_at = COALESCE(started_at, NOW()),
+            expires_at = NOW() + (${days} * INTERVAL '1 day'),
+            rejection_reason = NULL,
+            updated_at = NOW()
+        WHERE id = ${id}::uuid
+        RETURNING *;
+      `;
+      if (updated[0]) {
+        await sql`
+          UPDATE subscription_payments
+          SET status = 'CONFIRMED', verified_by = ${session.id}::uuid, verified_at = NOW(), updated_at = NOW()
+          WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
+        `.catch(() => {});
+      }
+    } else if (cleanAction === 'REJECT') {
+      const reason = sanitizePlainText(rejectionReason || 'Payment could not be verified.', 500);
+      updated = await sql`
+        UPDATE user_subscriptions
+        SET status = 'REJECTED'::subscription_status_enum,
+            approved_by = ${session.id}::uuid,
+            rejection_reason = ${reason},
+            updated_at = NOW()
+        WHERE id = ${id}::uuid
+        RETURNING *;
+      `;
+      if (updated[0]) {
+        await sql`
+          UPDATE subscription_payments
+          SET status = 'REJECTED', verified_by = ${session.id}::uuid, verified_at = NOW(), rejection_reason = ${reason}, updated_at = NOW()
+          WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
+        `.catch(() => {});
+      }
+    } else if (cleanAction === 'EXTEND') {
+      const days = parseIntInRange(extendDays, 1, 1095);
+      if (days === null) return jsonError('extendDays must be between 1 and 1095.', 400);
+      updated = await sql`
+        UPDATE user_subscriptions
+        SET status = 'ACTIVE'::subscription_status_enum,
+            expires_at = COALESCE(GREATEST(expires_at, NOW()), NOW()) + (${days} * INTERVAL '1 day'),
+            updated_at = NOW()
+        WHERE id = ${id}::uuid
+        RETURNING *;
+      `;
+    } else if (cleanAction === 'PAUSE') {
+      updated = await sql`
+        UPDATE user_subscriptions
+        SET status = 'PAUSED'::subscription_status_enum, updated_at = NOW()
+        WHERE id = ${id}::uuid
+        RETURNING *;
+      `;
+    } else if (cleanAction === 'RESUME') {
+      updated = await sql`
+        UPDATE user_subscriptions
+        SET status = 'ACTIVE'::subscription_status_enum, updated_at = NOW()
+        WHERE id = ${id}::uuid
+        RETURNING *;
+      `;
+    }
+
+    if (updated.length === 0) {
+      return jsonError('Subscription record not found.', 404);
+    }
+
+    const sub = updated[0];
+    await sql`
+      INSERT INTO notifications (user_id, type, title, message, link_url)
+      VALUES (
+        ${sub.user_id}::uuid,
+        'SUBSCRIPTION_UPDATE',
+        ${`Subscription ${cleanAction}`},
+        ${`Your subscription (${sub.plan_name || 'Partner Plan'}) status is now ${sub.status}.`},
+        '/subscription'
+      );
+    `.catch(() => {});
+
+    await logAuditEvent({
+      actorId: session.id,
+      actorRole: session.role,
+      actionType: `SUBSCRIPTION_${cleanAction}`,
+      targetResource: 'USER_SUBSCRIPTION',
+      resourceId: sub.id,
+      ipAddress: getClientIp(req),
+      stateDelta: { action: cleanAction, newStatus: sub.status },
+    }).catch(() => {});
+
+    return NextResponse.json({ success: true, subscription: sub }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update subscription.');
+  }
+}

@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
 
 @Injectable()
@@ -6,11 +12,11 @@ export class PaymentService {
   constructor(private prisma: PrismaService) {}
 
   async getMethods(countryCode: string) {
-    const country = await this.prisma.country.findUnique({
-      where: { code: countryCode.toUpperCase() },
+    const country = await this.prisma.country.findFirst({
+      where: { code: countryCode.toUpperCase(), deletedAt: null },
       include: {
         paymentMethods: {
-          where: { isActive: true },
+          where: { isActive: true, deletedAt: null },
           orderBy: { displayOrder: 'asc' },
         },
       },
@@ -34,14 +40,20 @@ export class PaymentService {
   }) {
     const { userId, planId, paymentMethodId, transactionRef, proofUrl } = dto;
 
+    const paymentMethod = await this.prisma.paymentMethod.findUnique({
+      where: { id: paymentMethodId },
+    });
+    if (!paymentMethod || paymentMethod.deletedAt || !paymentMethod.isActive) {
+      throw new NotFoundException('Payment method not found');
+    }
+
     let subId = dto.subscriptionId;
     let finalAmount = dto.amount;
-    let currency = 'PKR';
+    let currency = paymentMethod.currencyCode || 'PKR';
 
-    // If subscriptionId not provided, create/find pending subscription
     if (!subId && planId) {
       const plan = await this.prisma.subscriptionPlan.findUnique({ where: { id: planId } });
-      if (!plan) throw new NotFoundException('Subscription plan not found');
+      if (!plan || plan.deletedAt) throw new NotFoundException('Subscription plan not found');
 
       finalAmount = plan.price;
       currency = plan.currencyCode;
@@ -60,13 +72,24 @@ export class PaymentService {
         where: { id: subId },
         include: { plan: true },
       });
-      if (sub && sub.plan) {
+      if (!sub) {
+        throw new NotFoundException('Subscription not found');
+      }
+      if (sub.userId !== userId) {
+        throw new ForbiddenException('You are not authorized to submit payment for this subscription.');
+      }
+      if (sub.plan) {
         finalAmount = sub.plan.price;
         currency = sub.plan.currencyCode;
       }
     }
 
-    const referenceNumber = `PAY-${Date.now().toString().slice(-6)}`;
+    const resolvedAmount = finalAmount ?? 2500;
+    if (!Number.isFinite(resolvedAmount) || resolvedAmount < 0) {
+      throw new BadRequestException('Invalid payment amount');
+    }
+
+    const referenceNumber = `PAY-${Date.now().toString().slice(-6)}-${randomBytes(3).toString('hex').toUpperCase()}`;
 
     const payment = await this.prisma.paymentRecord.create({
       data: {
@@ -75,9 +98,9 @@ export class PaymentService {
         subscriptionId: subId || null,
         paymentMethodId,
         paymentType: 'SUBSCRIPTION',
-        amount: finalAmount || 2500,
+        amount: resolvedAmount,
         currencyCode: currency,
-        finalAmount: finalAmount || 2500,
+        finalAmount: resolvedAmount,
         status: 'SUBMITTED',
         submittedAt: new Date(),
       },
@@ -99,7 +122,8 @@ export class PaymentService {
         referenceNumber,
         paymentId: payment.id,
         status: 'SUBMITTED',
-        message: 'Payment proof submitted successfully! Awaiting Super Admin / Verification Agent review.',
+        message:
+          'Payment proof submitted successfully! Awaiting Super Admin / Verification Agent review.',
       },
     };
   }

@@ -1,29 +1,49 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireRoles,
+  parseIsoDate,
+  parseEnum,
+  sanitizePlainText,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const NO_STORE_HEADERS = {
-  'Cache-Control': 'no-store, max-age=0',
-  Pragma: 'no-cache',
-};
+const VALID_RANGES = ['TODAY', '7D', '30D', 'MONTH', 'YEAR', 'ALL', 'CUSTOM'] as const;
 
 /**
  * GET /api/analytics?range=TODAY|7D|30D|MONTH|YEAR|ALL|CUSTOM&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
- * Returns live date-filtered Neon DB analytics for Super Admin, Agents, and Listers/Drivers/Providers.
+ * Protected RBAC analytics:
+ * - CUSTOMER -> 403
+ * - LISTER / DRIVER / PROVIDER -> strictly scoped to own listings/phone
+ * - SUPER_ADMIN / AGENT -> full view with optional filters
  */
 export async function GET(req: NextRequest) {
+  const auth = await requireRoles(req, ['SUPER_ADMIN', 'AGENT', 'LISTER', 'DRIVER', 'PROVIDER']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
   try {
     const { searchParams } = new URL(req.url);
-    const range = (searchParams.get('range') || '30D').toUpperCase();
+    const rawRange = (searchParams.get('range') || '30D').toUpperCase();
+    const range = parseEnum(rawRange, VALID_RANGES);
+    if (!range) {
+      return jsonError('Invalid range parameter.', 400);
+    }
+
     const startDateParam = searchParams.get('startDate');
     const endDateParam = searchParams.get('endDate');
-    const category = searchParams.get('category');
-    const listerPhone = searchParams.get('listerPhone');
+    const category = searchParams.get('category') ? sanitizePlainText(searchParams.get('category'), 50) : null;
+    const requestedListerPhone = searchParams.get('listerPhone')
+      ? sanitizePlainText(searchParams.get('listerPhone'), 80)
+      : null;
 
     const now = new Date();
-    let startDate: Date | null = null;
+    let startDate: Date;
     let endDate: Date = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
     if (range === 'TODAY') {
@@ -36,10 +56,21 @@ export async function GET(req: NextRequest) {
       startDate = new Date(now.getFullYear(), now.getMonth(), 1);
     } else if (range === 'YEAR') {
       startDate = new Date(now.getFullYear(), 0, 1);
-    } else if (range === 'CUSTOM' && startDateParam) {
-      startDate = new Date(startDateParam + 'T00:00:00.000Z');
+    } else if (range === 'CUSTOM') {
+      const validStart = parseIsoDate(startDateParam);
+      if (!validStart) {
+        return jsonError('Valid startDate (YYYY-MM-DD) is required for CUSTOM range.', 400);
+      }
+      startDate = new Date(validStart.slice(0, 10) + 'T00:00:00.000Z');
       if (endDateParam) {
-        endDate = new Date(endDateParam + 'T23:59:59.999Z');
+        const validEnd = parseIsoDate(endDateParam);
+        if (!validEnd) {
+          return jsonError('Invalid endDate format (expected YYYY-MM-DD).', 400);
+        }
+        endDate = new Date(validEnd.slice(0, 10) + 'T23:59:59.999Z');
+      }
+      if (startDate.getTime() > endDate.getTime()) {
+        return jsonError('startDate cannot be after endDate.', 400);
       }
     } else {
       startDate = new Date('2020-01-01T00:00:00.000Z');
@@ -49,26 +80,45 @@ export async function GET(req: NextRequest) {
     const startIso = startDate.toISOString();
     const endIso = endDate.toISOString();
 
-    const rows = await sql`
-      SELECT
-        id, event_type, listing_id, listing_title, category,
-        lister_id, lister_name, lister_phone, city,
-        user_id, user_role, client_ip, created_at
-      FROM analytics_events
-      WHERE created_at >= ${startIso}::timestamptz
-        AND created_at <= ${endIso}::timestamptz
-      ORDER BY created_at DESC
-      LIMIT 2000;
-    `;
+    const isStaff = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    const sessionPhoneSuffix = String(session.phone || '').replace(/\D/g, '').slice(-9);
+
+    const rows = isStaff
+      ? await sql`
+          SELECT
+            id, event_type, listing_id, listing_title, category,
+            lister_id, lister_name, lister_phone, city,
+            client_ip, created_at
+          FROM analytics_events
+          WHERE created_at >= ${startIso}::timestamptz
+            AND created_at <= ${endIso}::timestamptz
+          ORDER BY created_at DESC
+          LIMIT 2000;
+        `
+      : await sql`
+          SELECT
+            id, event_type, listing_id, listing_title, category,
+            lister_id, lister_name, city,
+            client_ip, created_at
+          FROM analytics_events
+          WHERE created_at >= ${startIso}::timestamptz
+            AND created_at <= ${endIso}::timestamptz
+            AND (
+              lister_id = ${session.id}
+              OR (${sessionPhoneSuffix.length >= 9} AND RIGHT(REGEXP_REPLACE(COALESCE(lister_phone, ''), '[^0-9]', '', 'g'), 9) = ${sessionPhoneSuffix})
+            )
+          ORDER BY created_at DESC
+          LIMIT 2000;
+        `;
 
     const filtered = rows.filter((r: any) => {
       if (category && category !== 'ALL' && (r.category || '').toUpperCase() !== category.toUpperCase()) {
         return false;
       }
-      if (listerPhone) {
-        const pNorm = listerPhone.replace(/\D/g, '').slice(-9);
+      if (isStaff && requestedListerPhone) {
+        const pNorm = requestedListerPhone.replace(/\D/g, '').slice(-9);
         const rNorm = String(r.lister_phone || '').replace(/\D/g, '').slice(-9);
-        const nameMatch = String(r.lister_name || '').toLowerCase() === listerPhone.toLowerCase();
+        const nameMatch = String(r.lister_name || '').toLowerCase() === requestedListerPhone.toLowerCase();
         if (!nameMatch && (!pNorm || pNorm !== rNorm)) return false;
       }
       return true;
@@ -87,7 +137,6 @@ export async function GET(req: NextRequest) {
       category: string;
       city: string;
       ownerName: string;
-      ownerPhone: string;
       views: number;
       inAppChatClicks: number;
       whatsappClicks: number;
@@ -119,7 +168,6 @@ export async function GET(req: NextRequest) {
           category: r.category || 'CAR_RENTAL',
           city: r.city || 'Pakistan',
           ownerName: r.lister_name || 'Verified Host',
-          ownerPhone: r.lister_phone || '',
           views: 0,
           inAppChatClicks: 0,
           whatsappClicks: 0,
@@ -168,7 +216,6 @@ export async function GET(req: NextRequest) {
           category: l.category,
           city: l.city,
           ownerName: l.ownerName,
-          ownerPhone: l.ownerPhone,
           views: l.views,
           inAppChatClicks: l.inAppChatClicks,
           whatsappClicks: l.whatsappClicks,
@@ -180,6 +227,18 @@ export async function GET(req: NextRequest) {
         };
       })
       .sort((a, b) => b.totalActions + b.views - (a.totalActions + a.views));
+
+    // Never expose raw client_ip or visitor user_id in API responses
+    const recentEvents = filtered.slice(0, 50).map((e: any) => ({
+      id: e.id,
+      event_type: e.event_type,
+      listing_id: e.listing_id,
+      listing_title: e.listing_title,
+      category: e.category,
+      lister_name: e.lister_name,
+      city: e.city,
+      created_at: e.created_at,
+    }));
 
     return NextResponse.json(
       {
@@ -198,13 +257,11 @@ export async function GET(req: NextRequest) {
         },
         series,
         listings,
-        recentEvents: filtered.slice(0, 50),
+        recentEvents,
       },
       { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('Analytics GET error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to compute analytics' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to load analytics.');
   }
 }
-

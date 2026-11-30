@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 
 @Injectable()
@@ -6,10 +6,10 @@ export class SubscriptionService {
   constructor(private prisma: PrismaService) {}
 
   async getPlans(countryCode?: string, targetType?: string) {
-    const where: any = { isActive: true };
+    const where: any = { isActive: true, deletedAt: null };
     if (countryCode) {
-      const country = await this.prisma.country.findUnique({
-        where: { code: countryCode.toUpperCase() },
+      const country = await this.prisma.country.findFirst({
+        where: { code: countryCode.toUpperCase(), deletedAt: null },
       });
       if (country) {
         where.countryId = country.id;
@@ -40,14 +40,14 @@ export class SubscriptionService {
     const plan = await this.prisma.subscriptionPlan.findUnique({
       where: { id: planId },
     });
-    if (!plan) {
+    if (!plan || plan.deletedAt || !plan.isActive) {
       throw new NotFoundException('Subscription plan not found');
     }
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new NotFoundException('User not found');
     }
 
@@ -83,13 +83,20 @@ export class SubscriptionService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const activeSub = subscriptions.find((s) => s.status === 'ACTIVE');
+    const now = new Date();
+    const activeSub = subscriptions.find(
+      (s) => s.status === 'ACTIVE' && (!s.expiresAt || s.expiresAt > now),
+    );
 
     let currentListingsCount = 0;
     const lister = await this.prisma.listerProfile.findUnique({ where: { userId } });
     if (lister) {
       currentListingsCount = await this.prisma.vehicleListing.count({
-        where: { listerId: lister.id, status: { in: ['LIVE', 'PENDING_APPROVAL'] } },
+        where: {
+          listerId: lister.id,
+          status: { in: ['LIVE', 'PENDING_APPROVAL'] },
+          deletedAt: null,
+        },
       });
     }
 
@@ -101,7 +108,11 @@ export class SubscriptionService {
         usage: {
           currentListingsCount,
           maxAllowedListings: activeSub?.plan?.maxListings ?? 0,
-          canAddMore: activeSub ? (activeSub.plan.maxListings ? currentListingsCount < activeSub.plan.maxListings : true) : false,
+          canAddMore: activeSub
+            ? activeSub.plan.maxListings !== null && activeSub.plan.maxListings !== undefined
+              ? currentListingsCount < activeSub.plan.maxListings
+              : true
+            : false,
         },
       },
     };

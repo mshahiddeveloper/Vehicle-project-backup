@@ -2,6 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { DEFAULT_PARTNER_CITY_POLICY, PartnerCityPolicy } from '@/data/countries';
+import { DEFAULT_LISTING_MODERATION_POLICY, ListingModerationPolicy } from '@/lib/listingModeration';
+import { getClientIp } from '@/lib/rateLimit';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireSession,
+  validateCsrfOrigin,
+  sanitizePlainText,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -9,39 +19,59 @@ export const runtime = 'nodejs';
 let memorySettingsCache: {
   whatsappVerificationEnabled: boolean;
   partnerCityPolicy: PartnerCityPolicy;
+  listingModerationPolicy: ListingModerationPolicy;
+  moduleSwitches: Record<string, boolean>;
+  platformPolicies: Record<string, unknown>;
+  promoAnnouncement: Record<string, unknown> | null;
+  docMasterAsk: Record<string, unknown> | null;
+  subscriptionFollowupEnabled: boolean;
   updatedAt: string;
   updatedBy: string;
 } = {
   whatsappVerificationEnabled: false,
   partnerCityPolicy: DEFAULT_PARTNER_CITY_POLICY,
+  listingModerationPolicy: DEFAULT_LISTING_MODERATION_POLICY,
+  moduleSwitches: {
+    RENT_A_CAR: true,
+    HIRE_A_DRIVER: true,
+    CITY_TO_CITY: true,
+    PICK_AND_DROP: true,
+    HOME_SHIFTING: true,
+  },
+  platformPolicies: {},
+  promoAnnouncement: null,
+  docMasterAsk: null,
+  subscriptionFollowupEnabled: true,
   updatedAt: new Date().toISOString(),
   updatedBy: 'system',
 };
 
-async function ensureSystemSettingsTable(sql: any) {
-  try {
-    await sql`
-      CREATE TABLE IF NOT EXISTS system_settings (
-        key TEXT PRIMARY KEY,
-        value JSONB NOT NULL,
-        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-    `;
-  } catch (err) {
-    console.warn('Could not ensure system_settings table:', err);
-  }
-}
+const CITY_NAME_REGEX = /^[a-zA-Z\s\-]{2,50}$/;
+const COUNTRY_CODE_REGEX = /^[A-Z]{2}$/;
+
+const MANAGED_SETTING_KEYS = [
+  'whatsapp_verification',
+  'partner_city_policy',
+  'module_switches',
+  'platform_policies',
+  'promo_announcement',
+  'doc_master_ask',
+  'subscription_followup_enabled',
+  'admin_contact_email',
+  'category_promo_policies',
+  'listing_moderation_policy',
+] as const;
 
 export async function GET() {
   try {
     const sql = getNeonSqlClient();
-    await ensureSystemSettingsTable(sql);
-
     const rows = await sql`
-      SELECT key, value, updated_at 
-      FROM system_settings 
-      WHERE key IN ('whatsapp_verification', 'partner_city_policy');
+      SELECT key, value, updated_at
+      FROM system_settings
+      WHERE key = ANY(${MANAGED_SETTING_KEYS as unknown as string[]});
     `;
+
+    const extraSettings: Record<string, unknown> = {};
 
     for (const r of rows) {
       if (r.key === 'whatsapp_verification') {
@@ -57,46 +87,103 @@ export async function GET() {
           allowCustomCity: Boolean(r.value.allowCustomCity),
           updatedAt: r.updated_at || new Date().toISOString(),
         };
+      } else if (r.key === 'module_switches' && r.value) {
+        memorySettingsCache.moduleSwitches = r.value;
+      } else if (r.key === 'platform_policies' && r.value) {
+        memorySettingsCache.platformPolicies = r.value;
+      } else if (r.key === 'promo_announcement' && r.value) {
+        memorySettingsCache.promoAnnouncement = r.value;
+      } else if (r.key === 'doc_master_ask' && r.value) {
+        memorySettingsCache.docMasterAsk = r.value;
+      } else if (r.key === 'subscription_followup_enabled' && r.value !== undefined) {
+        memorySettingsCache.subscriptionFollowupEnabled = Boolean(r.value?.enabled ?? r.value);
+      } else if (r.key === 'category_promo_policies') {
+        extraSettings.categoryPromoPolicies = r.value;
+      } else if (r.key === 'listing_moderation_policy' && r.value) {
+        memorySettingsCache.listingModerationPolicy = {
+          autoApprovePaidSubscribers: Boolean(r.value.autoApprovePaidSubscribers),
+          autoApproveDelayMinutes: Math.max(0, Number(r.value.autoApproveDelayMinutes || 0)),
+          updatedAt: r.updated_at || new Date().toISOString(),
+        };
       }
     }
 
     return NextResponse.json(
       {
         success: true,
-        settings: memorySettingsCache,
-      },
-      {
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        settings: {
+          ...memorySettingsCache,
+          ...extraSettings,
         },
-      }
+      },
+      { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.warn('Error reading system settings from DB, using cache fallback:', error?.message);
+  } catch (error) {
+    console.warn('Error reading system settings from DB, using cache fallback:', error);
     return NextResponse.json(
       {
         success: true,
         settings: memorySettingsCache,
         fallback: true,
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json().catch(() => ({}));
-    const nowIso = new Date().toISOString();
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
 
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  const isSuperAdmin = session.role === 'SUPER_ADMIN';
+  const isStaff = isSuperAdmin || session.role === 'AGENT';
+  const isPartner = session.role === 'LISTER' || session.role === 'DRIVER' || session.role === 'PROVIDER';
+  const clientIp = getClientIp(req);
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const nowIso = new Date().toISOString();
     const sql = getNeonSqlClient();
-    await ensureSystemSettingsTable(sql);
+
+    if (!isStaff && !isPartner) {
+      return jsonError('Forbidden: Customers cannot modify platform or partner settings.', 403);
+    }
+
+    const requiresSuperAdmin =
+      typeof body.whatsappVerificationEnabled === 'boolean' ||
+      body.partnerCityPolicy !== undefined ||
+      body.moduleSwitches !== undefined ||
+      body.platformPolicies !== undefined ||
+      body.promoAnnouncement !== undefined ||
+      body.docMasterAsk !== undefined ||
+      body.subscriptionFollowupEnabled !== undefined ||
+      body.adminContactEmail !== undefined ||
+      body.categoryPromoPolicies !== undefined ||
+      body.listingModerationPolicy !== undefined;
+
+    if (requiresSuperAdmin && !isSuperAdmin) {
+      return jsonError('Forbidden: Only Super Admin can modify platform system settings.', 403);
+    }
+
+    const hasPartnerCityAction =
+      typeof body.addPartnerCustomCity === 'string' && body.addPartnerCustomCity.trim().length > 0;
+
+    if (!requiresSuperAdmin && !hasPartnerCityAction) {
+      return jsonError('No valid setting keys provided.', 400);
+    }
+
+    let didMutate = false;
 
     if (typeof body.whatsappVerificationEnabled === 'boolean') {
+      didMutate = true;
       const enabled = Boolean(body.whatsappVerificationEnabled);
       memorySettingsCache.whatsappVerificationEnabled = enabled;
       memorySettingsCache.updatedAt = nowIso;
@@ -104,7 +191,7 @@ export async function POST(req: NextRequest) {
       const jsonPayload = JSON.stringify({
         enabled,
         updatedAt: nowIso,
-        updatedBy: 'superadmin',
+        updatedBy: session.id,
       });
 
       await sql`
@@ -115,21 +202,40 @@ export async function POST(req: NextRequest) {
       `;
 
       logAuditEvent({
-        action: 'UPDATE_SYSTEM_SETTINGS',
+        actorId: session.id,
+        actorRole: session.role,
+        actionType: 'UPDATE_SYSTEM_SETTINGS',
         targetResource: 'system_settings/whatsapp_verification',
-        actorRole: 'SUPER_ADMIN',
-        details: { whatsappVerificationEnabled: enabled },
+        ipAddress: clientIp,
+        userAgent: req.headers.get('user-agent') || null,
+        stateDelta: { whatsappVerificationEnabled: enabled },
       }).catch(() => {});
     }
 
-    if (body.partnerCityPolicy) {
+    if (body.partnerCityPolicy && typeof body.partnerCityPolicy === 'object') {
+      didMutate = true;
       const p = body.partnerCityPolicy;
+      const activeCountry = String(p.activeCountry || 'PK').trim().toUpperCase();
+      if (!COUNTRY_CODE_REGEX.test(activeCountry)) {
+        return jsonError('activeCountry must be a 2-letter ISO code.', 400);
+      }
+
+      const rawCities: unknown[] = Array.isArray(p.allowedPartnerCities)
+        ? p.allowedPartnerCities
+        : DEFAULT_PARTNER_CITY_POLICY.allowedPartnerCities;
+
+      if (rawCities.length > 150) {
+        return jsonError('allowedPartnerCities cannot exceed 150 cities.', 400);
+      }
+
+      const cleanedCities = rawCities
+        .map((c) => sanitizePlainText(c, 50))
+        .filter((c) => CITY_NAME_REGEX.test(c));
+
       const cleanPolicy: PartnerCityPolicy = {
-        activeCountry: String(p.activeCountry || 'PK').toUpperCase(),
+        activeCountry,
         partnerCityMode: p.partnerCityMode === 'SELECTED' ? 'SELECTED' : 'ALL',
-        allowedPartnerCities: Array.isArray(p.allowedPartnerCities)
-          ? p.allowedPartnerCities.map((c: any) => String(c).trim()).filter(Boolean)
-          : DEFAULT_PARTNER_CITY_POLICY.allowedPartnerCities,
+        allowedPartnerCities: cleanedCities.length > 0 ? cleanedCities : DEFAULT_PARTNER_CITY_POLICY.allowedPartnerCities,
         allowCustomCity: Boolean(p.allowCustomCity),
         updatedAt: nowIso,
       };
@@ -144,21 +250,123 @@ export async function POST(req: NextRequest) {
       `;
 
       logAuditEvent({
-        action: 'UPDATE_PARTNER_CITY_POLICY',
+        actorId: session.id,
+        actorRole: session.role,
+        actionType: 'UPDATE_PARTNER_CITY_POLICY',
         targetResource: 'system_settings/partner_city_policy',
-        actorRole: 'SUPER_ADMIN',
-        details: cleanPolicy,
+        ipAddress: clientIp,
+        userAgent: req.headers.get('user-agent') || null,
+        stateDelta: cleanPolicy as unknown as Record<string, unknown>,
       }).catch(() => {});
     }
 
+    if (body.moduleSwitches && typeof body.moduleSwitches === 'object') {
+      didMutate = true;
+      const cleanSwitches: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(body.moduleSwitches)) {
+        const key = sanitizePlainText(k, 40);
+        if (key) cleanSwitches[key] = Boolean(v);
+      }
+      memorySettingsCache.moduleSwitches = cleanSwitches;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('module_switches', ${JSON.stringify(cleanSwitches)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.platformPolicies && typeof body.platformPolicies === 'object') {
+      didMutate = true;
+      memorySettingsCache.platformPolicies = body.platformPolicies;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('platform_policies', ${JSON.stringify(body.platformPolicies)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.promoAnnouncement && typeof body.promoAnnouncement === 'object') {
+      didMutate = true;
+      memorySettingsCache.promoAnnouncement = body.promoAnnouncement;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('promo_announcement', ${JSON.stringify(body.promoAnnouncement)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.docMasterAsk && typeof body.docMasterAsk === 'object') {
+      didMutate = true;
+      memorySettingsCache.docMasterAsk = body.docMasterAsk;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('doc_master_ask', ${JSON.stringify(body.docMasterAsk)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (typeof body.subscriptionFollowupEnabled === 'boolean') {
+      didMutate = true;
+      const enabled = Boolean(body.subscriptionFollowupEnabled);
+      memorySettingsCache.subscriptionFollowupEnabled = enabled;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('subscription_followup_enabled', ${JSON.stringify({ enabled, updatedAt: nowIso })}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (typeof body.adminContactEmail === 'string' && body.adminContactEmail.trim()) {
+      didMutate = true;
+      const cleanEmail = body.adminContactEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        return jsonError('Invalid adminContactEmail format.', 400);
+      }
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('admin_contact_email', ${JSON.stringify({ email: cleanEmail, updatedAt: nowIso })}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.categoryPromoPolicies !== undefined) {
+      didMutate = true;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('category_promo_policies', ${JSON.stringify(body.categoryPromoPolicies)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.listingModerationPolicy && typeof body.listingModerationPolicy === 'object') {
+      didMutate = true;
+      const m = body.listingModerationPolicy;
+      const cleanModPolicy: ListingModerationPolicy = {
+        autoApprovePaidSubscribers: Boolean(m.autoApprovePaidSubscribers),
+        autoApproveDelayMinutes: Math.max(0, Math.min(1440, Number(m.autoApproveDelayMinutes || 0))),
+        updatedAt: nowIso,
+      };
+      memorySettingsCache.listingModerationPolicy = cleanModPolicy;
+      memorySettingsCache.updatedAt = nowIso;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('listing_moderation_policy', ${JSON.stringify(cleanModPolicy)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
     if (typeof body.addPartnerCustomCity === 'string' && body.addPartnerCustomCity.trim()) {
-      const rawCity = body.addPartnerCustomCity.trim();
+      didMutate = true;
+      if (!isStaff && !isPartner) {
+        return jsonError('Forbidden: Only verified partners or staff can add a city.', 403);
+      }
+      const rawCity = sanitizePlainText(body.addPartnerCustomCity, 50);
+      if (!CITY_NAME_REGEX.test(rawCity)) {
+        return jsonError('Invalid city name. Only letters, spaces, and hyphens (2-50 chars) are allowed.', 400);
+      }
       const formattedCity = rawCity.charAt(0).toUpperCase() + rawCity.slice(1);
-      if (!memorySettingsCache.partnerCityPolicy.allowCustomCity) {
-        return NextResponse.json(
-          { success: false, error: 'Custom city addition is disabled by Super Admin.' },
-          { status: 403, headers: { 'Cache-Control': 'no-store' } }
-        );
+      if (!isSuperAdmin && !memorySettingsCache.partnerCityPolicy.allowCustomCity) {
+        return jsonError('Custom city addition is disabled by Super Admin.', 403);
       }
       const current = memorySettingsCache.partnerCityPolicy;
       if (!current.allowedPartnerCities.some((c) => c.toLowerCase() === formattedCity.toLowerCase())) {
@@ -177,30 +385,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (!didMutate) {
+      return jsonError('No valid setting values provided.', 400);
+    }
+
     return NextResponse.json(
       {
         success: true,
         message: 'System settings saved to Neon PostgreSQL.',
         settings: memorySettingsCache,
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: error?.message || 'Failed to update system settings.',
-      },
-      {
-        status: 500,
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-        },
-      }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to update system settings.');
   }
 }

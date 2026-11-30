@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
-import { getSessionFromRequest } from '@/lib/session';
 import { CARS_DATA } from '@/data/marketplaceData';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireSession,
+  validateCsrfOrigin,
+  sanitizePlainText,
+  sanitizeSafeUrl,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -10,15 +18,14 @@ export const runtime = 'nodejs';
  * GET /api/wishlist - Fetch user wishlist items with full vehicle details
  */
 export async function GET(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized: Login required' }, { status: 401 });
-  }
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const sql = getNeonSqlClient();
     const rows = await sql`
-      SELECT 
+      SELECT
         w.id as wishlist_id,
         w.vehicle_id,
         w.created_at as saved_at,
@@ -39,16 +46,12 @@ export async function GET(req: NextRequest) {
         v.transmission as db_transmission,
         v.fuel_type as db_fuel_type
       FROM wishlists w
-      LEFT JOIN vehicle_listings v ON (
-        w.vehicle_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' 
-        AND v.id = w.vehicle_id::uuid
-      )
-      WHERE w.user_id = ${session.id}
+      LEFT JOIN vehicle_listings v ON v.id::text = w.vehicle_id
+      WHERE w.user_id = ${session.id}::uuid
       ORDER BY w.created_at DESC;
     `;
 
     const mappedItems = rows.map((r: any) => {
-      // 1. If it's a DB vehicle
       if (r.db_title) {
         return {
           wishlist_id: r.wishlist_id,
@@ -63,7 +66,6 @@ export async function GET(req: NextRequest) {
         };
       }
 
-      // 2. If it's a catalog vehicle (l-1, l-2, l-3, etc.)
       const foundCatalog = CARS_DATA.find((c) => c.id === r.vehicle_id);
       if (foundCatalog) {
         return {
@@ -79,7 +81,6 @@ export async function GET(req: NextRequest) {
         };
       }
 
-      // 3. Fallback to stored item metadata
       return {
         wishlist_id: r.wishlist_id,
         vehicle_id: r.vehicle_id,
@@ -93,17 +94,16 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({
-      success: true,
-      items: mappedItems,
-      count: mappedItems.length,
-    });
-  } catch (error: any) {
-    console.error('Wishlist GET error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch wishlist' },
-      { status: 500 }
+      {
+        success: true,
+        items: mappedItems,
+        count: mappedItems.length,
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch wishlist.');
   }
 }
 
@@ -111,28 +111,38 @@ export async function GET(req: NextRequest) {
  * POST /api/wishlist - Add vehicle to wishlist or bulk sync from guest session
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized: Login required' }, { status: 401 });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const { vehicleId, vehicleIds, category, title, city, price, specs, image } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const { vehicleId, vehicleIds, category, title, city, price, specs, image } =
+      body as Record<string, unknown>;
 
     const sql = getNeonSqlClient();
 
-    // 1. Bulk sync mode (from guest session migration)
     if (Array.isArray(vehicleIds) && vehicleIds.length > 0) {
+      if (vehicleIds.length > 100) {
+        return jsonError('Cannot bulk sync more than 100 wishlist items at once.', 400);
+      }
       let syncedCount = 0;
-      for (const vId of vehicleIds) {
-        if (vId && typeof vId === 'string') {
+      for (const rawId of vehicleIds) {
+        if (typeof rawId === 'string' && rawId.trim().length > 0 && rawId.trim().length <= 100) {
+          const vId = sanitizePlainText(rawId, 100);
           const found = CARS_DATA.find((c) => c.id === vId);
           await sql`
             INSERT INTO wishlists (
               user_id, vehicle_id, item_category, item_title, item_city, item_price, item_specs, item_image
             ) VALUES (
-              ${session.id},
+              ${session.id}::uuid,
               ${vId},
               ${'car'},
               ${found?.name || 'Saved Vehicle'},
@@ -146,35 +156,43 @@ export async function POST(req: NextRequest) {
           syncedCount++;
         }
       }
-      return NextResponse.json({
-        success: true,
-        message: `Synced ${syncedCount} wishlist item(s) to account.`,
-        syncedCount,
-      });
-    }
-
-    // 2. Single item save
-    if (!vehicleId) {
       return NextResponse.json(
-        { success: false, error: 'vehicleId is required' },
-        { status: 400 }
+        {
+          success: true,
+          message: `Synced ${syncedCount} wishlist item(s) to account.`,
+          syncedCount,
+        },
+        { headers: NO_STORE_HEADERS }
       );
     }
 
-    const foundCatalog = CARS_DATA.find((c) => c.id === vehicleId);
-    const saveCategory = category || 'car';
-    const saveTitle = title || foundCatalog?.name || 'Saved Listing';
-    const saveCity = city || foundCatalog?.city || 'Karachi';
-    const savePrice = price || foundCatalog?.price || 'PKR 10,000 / day';
-    const saveSpecs = specs || foundCatalog?.specs || 'Verified Listing';
-    const saveImage = image || foundCatalog?.image || null;
+    const cleanVehicleId = typeof vehicleId === 'string' ? sanitizePlainText(vehicleId, 100) : '';
+    if (!cleanVehicleId) {
+      return jsonError('vehicleId is required.', 400);
+    }
+
+    const foundCatalog = CARS_DATA.find((c) => c.id === cleanVehicleId);
+    const saveCategory = sanitizePlainText(category, 40) || 'car';
+    const saveTitle = sanitizePlainText(title, 150) || foundCatalog?.name || 'Saved Listing';
+    const saveCity = sanitizePlainText(city, 50) || foundCatalog?.city || 'Karachi';
+    const savePrice = sanitizePlainText(price, 60) || foundCatalog?.price || 'PKR 10,000 / day';
+    const saveSpecs = sanitizePlainText(specs, 200) || foundCatalog?.specs || 'Verified Listing';
+    const hasCustomImage = image !== undefined && image !== null && String(image).trim() !== '';
+    let saveImage: string | null = foundCatalog?.image || null;
+    if (hasCustomImage) {
+      const cleanImage = sanitizeSafeUrl(image, 500);
+      if (!cleanImage) {
+        return jsonError('Invalid image URL. Only https:// or relative / paths are allowed.', 400);
+      }
+      saveImage = cleanImage;
+    }
 
     await sql`
       INSERT INTO wishlists (
         user_id, vehicle_id, item_category, item_title, item_city, item_price, item_specs, item_image
       ) VALUES (
-        ${session.id},
-        ${vehicleId},
+        ${session.id}::uuid,
+        ${cleanVehicleId},
         ${saveCategory},
         ${saveTitle},
         ${saveCity},
@@ -182,7 +200,7 @@ export async function POST(req: NextRequest) {
         ${saveSpecs},
         ${saveImage}
       )
-      ON CONFLICT (user_id, vehicle_id) 
+      ON CONFLICT (user_id, vehicle_id)
       DO UPDATE SET
         item_title = EXCLUDED.item_title,
         item_city = EXCLUDED.item_city,
@@ -190,18 +208,17 @@ export async function POST(req: NextRequest) {
         created_at = NOW();
     `;
 
-    return NextResponse.json({
-      success: true,
-      saved: true,
-      vehicleId,
-      message: 'Vehicle saved to your wishlist.',
-    });
-  } catch (error: any) {
-    console.error('Wishlist POST error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to update wishlist' },
-      { status: 500 }
+      {
+        success: true,
+        saved: true,
+        vehicleId: cleanVehicleId,
+        message: 'Vehicle saved to your wishlist.',
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error) {
+    return safeApiError(error, 'Failed to update wishlist.');
   }
 }
 
@@ -209,10 +226,12 @@ export async function POST(req: NextRequest) {
  * DELETE /api/wishlist - Remove vehicle from wishlist
  */
 export async function DELETE(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized: Login required' }, { status: 401 });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const { searchParams } = new URL(req.url);
@@ -220,30 +239,30 @@ export async function DELETE(req: NextRequest) {
 
     if (!vehicleId) {
       const body = await req.json().catch(() => ({}));
-      vehicleId = body.vehicleId;
+      vehicleId = typeof body?.vehicleId === 'string' ? body.vehicleId : null;
     }
 
-    if (!vehicleId) {
-      return NextResponse.json({ success: false, error: 'vehicleId is required' }, { status: 400 });
+    const cleanVehicleId = vehicleId ? sanitizePlainText(vehicleId, 100) : '';
+    if (!cleanVehicleId) {
+      return jsonError('vehicleId is required.', 400);
     }
 
     const sql = getNeonSqlClient();
     await sql`
-      DELETE FROM wishlists 
-      WHERE user_id = ${session.id} AND vehicle_id = ${vehicleId};
+      DELETE FROM wishlists
+      WHERE user_id = ${session.id}::uuid AND vehicle_id = ${cleanVehicleId};
     `;
 
-    return NextResponse.json({
-      success: true,
-      removed: true,
-      vehicleId,
-      message: 'Vehicle removed from your wishlist.',
-    });
-  } catch (error: any) {
-    console.error('Wishlist DELETE error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to remove from wishlist' },
-      { status: 500 }
+      {
+        success: true,
+        removed: true,
+        vehicleId: cleanVehicleId,
+        message: 'Vehicle removed from your wishlist.',
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error) {
+    return safeApiError(error, 'Failed to remove from wishlist.');
   }
 }

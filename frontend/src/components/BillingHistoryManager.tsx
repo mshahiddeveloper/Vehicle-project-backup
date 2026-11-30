@@ -88,22 +88,16 @@ export function BillingHistoryManager({
     setCurrentUser(user);
     const all = getAllSubscriptionPayments();
 
-    // Filter payments for this user or role
+    // Filter payments strictly for this authenticated user (never leak demo/other users' receipts!)
     if (user) {
       const userPayments = all.filter(
         (p) =>
           p.userId === user.id ||
-          (user.phone && p.phone === user.phone) ||
-          (user.businessName && p.businessName === user.businessName)
+          (user.phone && p.phone === user.phone)
       );
-      if (userPayments.length > 0) {
-        setPayments(userPayments);
-      } else {
-        // Fallback to role-matching payments
-        setPayments(all.filter((p) => p.role === (role === 'CAR_RENTAL' ? 'LISTER' : role)));
-      }
+      setPayments(userPayments);
     } else {
-      setPayments(all.filter((p) => p.role === (role === 'CAR_RENTAL' ? 'LISTER' : role)));
+      setPayments([]);
     }
   };
 

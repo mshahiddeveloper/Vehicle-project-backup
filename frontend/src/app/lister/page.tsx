@@ -269,12 +269,54 @@ export default function ListerDashboardPage() {
 
     // Load user's personal fleet, driver team & bookings if registered non-demo
     if (user.id !== 'usr-demo-lister') {
+      setPersonalFullName(user.name || '');
+      setPersonalPrimaryNumber(user.phone || '');
+      setPersonalSecondaryNumber('');
+      setShopName(user.businessName || (user.name ? `${user.name} Fleet` : ''));
+      setPersonalCity(user.city || '');
+      setPersonalSearchLocation('');
+      setOperatingArea('');
+      setListerAddress('');
+      setListerWebsite('');
+      setListerGoogleMaps('');
+      setConfirmedMapLocation(user.city ? `${user.city}` : '');
+      setListerSecondaryPhone('');
       try {
         const userFleet = localStorage.getItem(`safarpk_fleet_${user.id}`);
         setFleetList(userFleet ? JSON.parse(userFleet) : []);
       } catch (e) {
         setFleetList([]);
       }
+      // Also hydrate from Neon DB so listings sync across browsers/devices
+      fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.success && Array.isArray(data.listings) && data.listings.length > 0) {
+            const dbMapped = data.listings.map((l: any) => ({
+              id: String(l.id),
+              title: l.title || `${l.brand} ${l.model} ${l.model_year || ''}`.trim(),
+              reg: l.registration_number || 'Pending',
+              city: l.city || user.city || 'Pakistan',
+              dailyRate: Number(l.daily_rate_pkr || 0),
+              withDriverRate: Number(l.with_driver_rate_pkr || l.daily_rate_pkr || 0),
+              status: l.moderation_status || (l.is_paused ? 'PAUSED' : 'LIVE'),
+              isPaused: Boolean(l.is_paused),
+              pauseReason: l.pause_reason,
+              isSuspicious: Boolean(l.is_suspicious),
+              flaggedWords: l.flagged_words || [],
+              adTier: l.ad_tier || 'NORMAL',
+              views: 0,
+              leads: 0,
+              img: (Array.isArray(l.image_gallery) && l.image_gallery[0]) || 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
+              youtubeUrl: l.youtube_url || undefined,
+            }));
+            setFleetList((prev) => {
+              const seen = new Set(dbMapped.map((d: any) => d.id));
+              return [...dbMapped, ...prev.filter((p) => !seen.has(p.id))];
+            });
+          }
+        })
+        .catch(() => {});
       try {
         const userDrivers = localStorage.getItem(`safarpk_lister_drivers_${user.id}`);
         setListerDriverTeam(userDrivers ? JSON.parse(userDrivers) : []);
@@ -935,7 +977,7 @@ export default function ListerDashboardPage() {
     setTimeout(() => {
       const hasActiveSub = currentUser?.subscription?.status === 'ACTIVE';
       // If user has no active subscription or chooses draft, strictly save as DRAFT/PAUSED
-      const vehicleStatus = (!hasActiveSub || isDraft) ? 'DRAFT' : 'PENDING_APPROVAL';
+      const vehicleStatus = (!hasActiveSub || isDraft) ? 'PENDING_SUBSCRIPTION' : 'PENDING_APPROVAL';
       const vehicleImg =
         carPhotoSlots.find((p) => p.url)?.url ||
         uploadedPhotos[0]?.url ||
@@ -977,7 +1019,7 @@ export default function ListerDashboardPage() {
           selectedInfotainmentFeatures.length > 0 ? selectedInfotainmentFeatures : undefined,
         status: vehicleStatus,
         isPaused: !hasActiveSub || isDraft,
-        pauseReason: !hasActiveSub ? 'Awaiting Active Subscription Payment' : undefined,
+        pauseReason: !hasActiveSub ? 'Pending — Awaiting Subscription Approval' : undefined,
         views: 0,
         leads: 0,
         img: vehicleImg,
@@ -1039,7 +1081,7 @@ export default function ListerDashboardPage() {
         setWizardSuccessMsg('💾 Saved as Draft in your Fleet Roster!');
         setActiveTab('fleet');
       } else if (!hasActiveSub) {
-        setWizardSuccessMsg('⚠️ Vehicle saved as Draft / Paused! Active subscription is required before listings can be published LIVE.');
+        setWizardSuccessMsg('⚠️ Vehicle saved as Pending! Your listing will go live after your subscription is approved by the SafarPK team.');
         setShowSubscriptionRequiredModal(true);
         setActiveTab('fleet');
       } else {

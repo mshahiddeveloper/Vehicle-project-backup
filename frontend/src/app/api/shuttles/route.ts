@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import {
+  jsonError,
+  safeApiError,
+  requireRoles,
+  validateCsrfOrigin,
+  isValidUuid,
+  sanitizePlainText,
+  parsePositiveNumber,
+  parseNonNegativeNumber,
+  parseIntInRange,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -16,9 +27,19 @@ const NO_STORE_HEADERS = {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const city = searchParams.get('city');
+    const city = searchParams.get('city') ? sanitizePlainText(searchParams.get('city'), 50) : null;
     const providerId = searchParams.get('providerId');
-    const includeInactive = searchParams.get('includeInactive') === 'true';
+    const requestedIncludeInactive = searchParams.get('includeInactive') === 'true';
+
+    if (providerId && !isValidUuid(providerId)) {
+      return jsonError('Invalid providerId UUID format.', 400);
+    }
+
+    const session = await getSessionFromRequest(req);
+    const isStaff = session?.role === 'SUPER_ADMIN' || session?.role === 'AGENT';
+    const isOwnerQuery = Boolean(providerId && session?.id === providerId);
+    const canSeeInactive = isStaff || isOwnerQuery;
+    const includeInactive = requestedIncludeInactive && canSeeInactive;
 
     const sql = getNeonSqlClient();
 
@@ -31,7 +52,8 @@ export async function GET(req: NextRequest) {
           COALESCE(s.phone, u.phone) as operator_phone
         FROM shuttle_routes s
         LEFT JOIN users u ON u.id = s.provider_id
-        WHERE s.provider_id::text = ${providerId}
+        WHERE s.provider_id = ${providerId}::uuid
+          AND (${canSeeInactive} OR (s.is_active = true AND COALESCE(u.is_blocked, false) = false))
         ORDER BY s.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
@@ -62,9 +84,8 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, shuttles: rows, count: rows.length }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Shuttles GET error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to fetch shuttle routes' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch shuttle routes.');
   }
 }
 
@@ -72,13 +93,19 @@ export async function GET(req: NextRequest) {
  * POST /api/shuttles - Create a Pick & Drop shuttle route in Neon DB
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
     const {
       city,
       routeName,
@@ -90,80 +117,161 @@ export async function POST(req: NextRequest) {
       morningDepartureTime,
       eveningReturnTime,
       monthlyFarePkr,
+      dailyFarePkr,
+      acStatus,
+      stopTimings,
       operatorName,
       phone,
       category,
-    } = body;
+    } = body as Record<string, unknown>;
 
-    if (!routeName) {
-      return NextResponse.json({ success: false, error: 'Route name is required.' }, { status: 400, headers: NO_STORE_HEADERS });
+    const cleanRouteName = sanitizePlainText(routeName, 150);
+    if (!cleanRouteName) {
+      return jsonError('Route name is required.', 400);
     }
+
+    const parsedTotalSeats = totalSeats !== undefined ? parseIntInRange(totalSeats, 1, 100) : 14;
+    if (parsedTotalSeats === null) {
+      return jsonError('totalSeats must be between 1 and 100.', 400);
+    }
+
+    const parsedAvailSeats = availableSeats !== undefined ? parseIntInRange(availableSeats, 0, parsedTotalSeats) : parsedTotalSeats;
+    if (parsedAvailSeats === null) {
+      return jsonError('availableSeats must be between 0 and totalSeats.', 400);
+    }
+
+    const parsedMonthlyFare = monthlyFarePkr !== undefined ? parsePositiveNumber(monthlyFarePkr, 1_000_000) : 14000;
+    if (parsedMonthlyFare === null) {
+      return jsonError('monthlyFarePkr must be positive.', 400);
+    }
+
+    const parsedDailyFare = dailyFarePkr !== undefined && dailyFarePkr !== null ? parseNonNegativeNumber(dailyFarePkr, 100_000) : null;
+
+    const cleanPickup = Array.isArray(pickupStops)
+      ? pickupStops.map((s) => sanitizePlainText(s, 100)).filter(Boolean).slice(0, 30)
+      : ['Main Stop'];
+    const cleanDropoff = Array.isArray(dropoffStops)
+      ? dropoffStops.map((s) => sanitizePlainText(s, 100)).filter(Boolean).slice(0, 30)
+      : ['Destination Hub'];
 
     const sql = getNeonSqlClient();
     const inserted = await sql`
       INSERT INTO shuttle_routes (
         provider_id, city, route_name, vehicle_model, total_seats, available_seats,
         pickup_stops, dropoff_stops, morning_departure_time, evening_return_time,
-        monthly_fare_pkr, is_active, operator_name, phone, category, rating
+        monthly_fare_pkr, daily_fare_pkr, ac_status, stop_timings,
+        is_active, operator_name, phone, category, rating
       ) VALUES (
         ${session.id}::uuid,
-        ${city || session.city || 'Karachi'},
-        ${routeName},
-        ${vehicleModel || 'Toyota Hiace AC'},
-        ${Number(totalSeats || 14)},
-        ${Number(availableSeats || totalSeats || 14)},
-        ${Array.isArray(pickupStops) ? pickupStops : ['Main Stop']},
-        ${Array.isArray(dropoffStops) ? dropoffStops : ['Destination Hub']},
-        ${morningDepartureTime || '07:45'},
-        ${eveningReturnTime || '17:30'},
-        ${Number(monthlyFarePkr || 14000)},
+        ${sanitizePlainText(city, 50) || session.city || 'Karachi'},
+        ${cleanRouteName},
+        ${sanitizePlainText(vehicleModel, 100) || 'Toyota Hiace AC'},
+        ${parsedTotalSeats},
+        ${parsedAvailSeats},
+        ${cleanPickup.length ? cleanPickup : ['Main Stop']},
+        ${cleanDropoff.length ? cleanDropoff : ['Destination Hub']},
+        ${sanitizePlainText(morningDepartureTime, 20) || '07:45'},
+        ${sanitizePlainText(eveningReturnTime, 20) || '17:30'},
+        ${parsedMonthlyFare},
+        ${parsedDailyFare},
+        ${sanitizePlainText(acStatus, 50) || 'Chilled Dual AC'},
+        ${JSON.stringify(Array.isArray(stopTimings) ? stopTimings.slice(0, 40) : [])}::jsonb,
         true,
-        ${operatorName || session.name},
-        ${phone || session.phone},
-        ${category || 'Office & Corporate'},
+        ${sanitizePlainText(operatorName, 150) || session.name},
+        ${sanitizePlainText(phone, 30) || session.phone},
+        ${sanitizePlainText(category, 80) || 'Office & Corporate'},
         4.8
       )
       RETURNING *;
     `;
 
     return NextResponse.json({ success: true, shuttle: inserted[0] }, { status: 201, headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Shuttles POST error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to create shuttle route' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to create shuttle route.');
   }
 }
 
 /**
- * PATCH /api/shuttles - Toggle active/paused or update fare/seats
+ * PATCH /api/shuttles - Update shuttle route fields or active status
  */
 export async function PATCH(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const { id, isActive, availableSeats, monthlyFarePkr } = body;
-    if (!id) return NextResponse.json({ success: false, error: 'Shuttle ID required' }, { status: 400, headers: NO_STORE_HEADERS });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const {
+      id,
+      isActive,
+      availableSeats,
+      totalSeats,
+      monthlyFarePkr,
+      dailyFarePkr,
+      routeName,
+      city,
+      vehicleModel,
+      pickupStops,
+      dropoffStops,
+      morningDepartureTime,
+      eveningReturnTime,
+      acStatus,
+      category,
+      stopTimings,
+    } = body as Record<string, unknown>;
+
+    if (!isValidUuid(id)) {
+      return jsonError('Valid shuttle route UUID is required.', 400);
+    }
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+    const cleanPickup = Array.isArray(pickupStops)
+      ? pickupStops.map((s) => sanitizePlainText(s, 100)).filter(Boolean).slice(0, 30)
+      : null;
+    const cleanDropoff = Array.isArray(dropoffStops)
+      ? dropoffStops.map((s) => sanitizePlainText(s, 100)).filter(Boolean).slice(0, 30)
+      : null;
 
     const updated = await sql`
       UPDATE shuttle_routes
       SET
         is_active = COALESCE(${typeof isActive === 'boolean' ? isActive : null}, is_active),
-        available_seats = COALESCE(${availableSeats !== undefined ? Number(availableSeats) : null}, available_seats),
-        monthly_fare_pkr = COALESCE(${monthlyFarePkr !== undefined ? Number(monthlyFarePkr) : null}, monthly_fare_pkr)
-      WHERE id::text = ${id}
-        AND (${isAdmin} OR provider_id::text = ${session.id})
+        available_seats = COALESCE(${availableSeats !== undefined ? parseIntInRange(availableSeats, 0, 100) : null}, available_seats),
+        total_seats = COALESCE(${totalSeats !== undefined ? parseIntInRange(totalSeats, 1, 100) : null}, total_seats),
+        monthly_fare_pkr = COALESCE(${monthlyFarePkr !== undefined ? parsePositiveNumber(monthlyFarePkr, 1_000_000) : null}, monthly_fare_pkr),
+        daily_fare_pkr = COALESCE(${dailyFarePkr !== undefined ? parseNonNegativeNumber(dailyFarePkr, 100_000) : null}, daily_fare_pkr),
+        route_name = COALESCE(${routeName ? sanitizePlainText(routeName, 150) : null}, route_name),
+        city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
+        vehicle_model = COALESCE(${vehicleModel ? sanitizePlainText(vehicleModel, 100) : null}, vehicle_model),
+        pickup_stops = COALESCE(${cleanPickup}, pickup_stops),
+        dropoff_stops = COALESCE(${cleanDropoff}, dropoff_stops),
+        morning_departure_time = COALESCE(${morningDepartureTime ? sanitizePlainText(morningDepartureTime, 20) : null}, morning_departure_time),
+        evening_return_time = COALESCE(${eveningReturnTime ? sanitizePlainText(eveningReturnTime, 20) : null}, evening_return_time),
+        ac_status = COALESCE(${acStatus ? sanitizePlainText(acStatus, 50) : null}, ac_status),
+        category = COALESCE(${category ? sanitizePlainText(category, 80) : null}, category),
+        stop_timings = COALESCE(${Array.isArray(stopTimings) ? JSON.stringify(stopTimings.slice(0, 40)) : null}::jsonb, stop_timings),
+        updated_at = NOW()
+      WHERE id = ${id}::uuid
+        AND (${isAdmin} OR provider_id = ${session.id}::uuid)
       RETURNING *;
     `;
 
-    return NextResponse.json({ success: updated.length > 0, shuttle: updated[0] || null }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to update shuttle' }, { status: 500, headers: NO_STORE_HEADERS });
+    if (updated.length === 0) {
+      return jsonError('Shuttle route not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, shuttle: updated[0] }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update shuttle route.');
   }
 }
 
@@ -171,20 +279,33 @@ export async function PATCH(req: NextRequest) {
  * DELETE /api/shuttles?id=...
  */
 export async function DELETE(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const id = new URL(req.url).searchParams.get('id');
-    if (!id) return NextResponse.json({ success: false, error: 'ID required' }, { status: 400, headers: NO_STORE_HEADERS });
+    if (!isValidUuid(id)) {
+      return jsonError('Valid shuttle route UUID is required.', 400);
+    }
+
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
-    const del = await sql`DELETE FROM shuttle_routes WHERE id::text = ${id} AND (${isAdmin} OR provider_id::text = ${session.id}) RETURNING id;`;
-    return NextResponse.json({ success: del.length > 0 }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message }, { status: 500, headers: NO_STORE_HEADERS });
+    const del = await sql`
+      DELETE FROM shuttle_routes
+      WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)
+      RETURNING id;
+    `;
+
+    if (del.length === 0) {
+      return jsonError('Shuttle route not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, deletedId: id }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to delete shuttle route.');
   }
 }
-

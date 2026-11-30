@@ -27,6 +27,11 @@ const nextConfig = {
         destination: '/demo-accounts',
         permanent: false,
       },
+      {
+        source: '/sadmin',
+        destination: '/admin',
+        permanent: true,
+      },
     ];
   },
   async headers() {
@@ -61,6 +66,10 @@ const nextConfig = {
           {
             key: 'X-XSS-Protection',
             value: '1; mode=block',
+          },
+          {
+            key: 'Content-Security-Policy',
+            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://res.cloudinary.com https://images.unsplash.com https://*.amazonaws.com https://*.neon.tech; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https://api.cloudinary.com https://res.cloudinary.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
           },
         ],
       },

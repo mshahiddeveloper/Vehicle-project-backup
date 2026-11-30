@@ -1,29 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
-import * as path from 'path';
-import * as fs from 'fs';
+import { configureApp } from './app.setup.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-
-  app.enableCors({
-    origin: '*',
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
-  });
-
-  const uploadsDir = path.join(process.cwd(), 'uploads');
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
-  app.useStaticAssets(uploadsDir, {
-    prefix: '/uploads/',
-  });
-
-  app.setGlobalPrefix('api/v1', {
-    exclude: ['health', 'api/health', ''],
-  });
+  configureApp(app);
 
   const port = process.env.PORT || 3001;
   await app.listen(port);

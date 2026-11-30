@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
-import { getSessionFromRequest } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireSession,
+  validateCsrfOrigin,
+  isValidUuid,
+  parseIntInRange,
+  sanitizePlainText,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,33 +27,39 @@ export async function GET(req: NextRequest) {
     const sql = getNeonSqlClient();
 
     if (bookingId) {
+      if (!isValidUuid(bookingId)) {
+        return jsonError('Invalid bookingId UUID format.', 400);
+      }
       const rows = await sql`
         SELECT r.id, r.booking_id, r.rating, r.comment, r.created_at, u.full_name as reviewer_name
         FROM reviews r
         JOIN users u ON u.id = r.customer_id
-        WHERE r.booking_id = ${bookingId}
+        WHERE r.booking_id = ${bookingId}::uuid
         LIMIT 1;
       `;
-      return NextResponse.json({ success: true, review: rows[0] || null });
+      return NextResponse.json({ success: true, review: rows[0] || null }, { headers: NO_STORE_HEADERS });
     }
 
     if (targetUserId) {
+      if (!isValidUuid(targetUserId)) {
+        return jsonError('Invalid targetUserId UUID format.', 400);
+      }
       const rows = await sql`
-        SELECT 
-          r.id, 
-          r.rating, 
-          r.comment, 
-          r.created_at, 
+        SELECT
+          r.id,
+          r.rating,
+          r.comment,
+          r.created_at,
           u.full_name as reviewer_name,
           b.service_type
         FROM reviews r
         JOIN users u ON u.id = r.customer_id
         JOIN bookings b ON b.id = r.booking_id
-        WHERE r.target_user_id = ${targetUserId}
+        WHERE r.target_user_id = ${targetUserId}::uuid
         ORDER BY r.created_at DESC;
       `;
 
-      const avgRating = rows.length > 0 
+      const avgRating = rows.length > 0
         ? (rows.reduce((acc: number, cur: any) => acc + cur.rating, 0) / rows.length).toFixed(1)
         : null;
 
@@ -55,79 +70,71 @@ export async function GET(req: NextRequest) {
           count: rows.length,
           averageRating: avgRating,
         },
-        {
-          headers: {
-            'Cache-Control': 'no-store, max-age=0',
-            Pragma: 'no-cache',
-          },
-        }
+        { headers: NO_STORE_HEADERS }
       );
     }
 
-    return NextResponse.json(
-      { success: false, error: 'targetUserId or bookingId query param is required' },
-      { status: 400 }
-    );
-  } catch (error: any) {
-    console.error('Reviews GET error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch reviews' },
-      { status: 500 }
-    );
+    return jsonError('targetUserId or bookingId query param is required.', 400);
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch reviews.');
   }
 }
 
 /**
- * POST /api/reviews - Submit verified review for completed booking
+ * POST /api/reviews - Submit verified review for a COMPLETED booking
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized: Login required to submit review' }, { status: 401 });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const { bookingId, rating, comment } = body;
-
-    if (!bookingId || !rating || typeof rating !== 'number' || rating < 1 || rating > 5) {
-      return NextResponse.json(
-        { success: false, error: 'Valid bookingId and integer rating between 1 and 5 are required.' },
-        { status: 400 }
-      );
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
     }
 
+    const { bookingId, rating, comment } = body as Record<string, unknown>;
+    if (!isValidUuid(bookingId)) {
+      return jsonError('Valid bookingId UUID is required.', 400);
+    }
+
+    const parsedRating = parseIntInRange(rating, 1, 5);
+    if (parsedRating === null) {
+      return jsonError('Rating must be an integer between 1 and 5.', 400);
+    }
+
+    const cleanComment = comment ? sanitizePlainText(comment, 1000) : null;
     const sql = getNeonSqlClient();
 
-    // 1. Verify that booking belongs to customer
     const bookingRows = await sql`
       SELECT id, customer_id, lister_id, driver_id, booking_status, booking_reference
       FROM bookings
-      WHERE id = ${bookingId}
+      WHERE id = ${bookingId}::uuid
       LIMIT 1;
     `;
 
     if (bookingRows.length === 0) {
-      return NextResponse.json({ success: false, error: 'Booking not found.' }, { status: 404 });
+      return jsonError('Booking not found.', 404);
     }
 
     const booking = bookingRows[0];
     if (booking.customer_id !== session.id && session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { success: false, error: 'You are not authorized to review this booking.' },
-        { status: 403 }
-      );
+      return jsonError('Forbidden: You are not authorized to review this booking.', 403);
+    }
+
+    if (String(booking.booking_status || '').toUpperCase() !== 'COMPLETED') {
+      return jsonError('Only COMPLETED bookings can be reviewed.', 400);
     }
 
     const targetUserId = booking.lister_id || booking.driver_id;
     if (!targetUserId) {
-      return NextResponse.json(
-        { success: false, error: 'No host or driver is linked to this booking to review.' },
-        { status: 400 }
-      );
+      return jsonError('No host or driver is linked to this booking to review.', 400);
     }
 
-    // 2. Insert into reviews table (enforcing UNIQUE booking_id)
     const reviewRows = await sql`
       INSERT INTO reviews (
         booking_id,
@@ -137,11 +144,11 @@ export async function POST(req: NextRequest) {
         comment,
         created_at
       ) VALUES (
-        ${bookingId},
-        ${session.id},
-        ${targetUserId},
-        ${rating},
-        ${comment ? comment.trim() : null},
+        ${bookingId}::uuid,
+        ${session.id}::uuid,
+        ${targetUserId}::uuid,
+        ${parsedRating},
+        ${cleanComment},
         NOW()
       )
       RETURNING id, rating, created_at;
@@ -149,7 +156,6 @@ export async function POST(req: NextRequest) {
 
     const reviewId = reviewRows[0].id;
 
-    // 3. Emitting notification to target host/driver
     await sql`
       INSERT INTO notifications (
         user_id,
@@ -158,42 +164,33 @@ export async function POST(req: NextRequest) {
         message,
         link_url
       ) VALUES (
-        ${targetUserId},
+        ${targetUserId}::uuid,
         'SYSTEM_ALERT',
-        ${`New ${rating}★ Review Received`},
-        ${`A customer left a ${rating}-star verified review for booking #${booking.booking_reference}: "${comment || 'Verified customer feedback'}"`},
-        ${`/reviews?bookingId=${bookingId}`}
+        ${`New ${parsedRating}★ Review Received`},
+        ${`A customer left a ${parsedRating}-star verified review for booking #${booking.booking_reference}: "${cleanComment || 'Verified customer feedback'}"`},
+        ${`/lister?tab=requests&bookingId=${bookingId}`}
       );
     `.catch((e) => console.warn('Failed to dispatch review notification:', e));
 
-    // 4. Log audit event
     await logAuditEvent({
       actorId: session.id,
       actorRole: session.role,
       actionType: 'BOOKING_REVIEW_SUBMITTED',
       targetResource: 'BOOKING',
       resourceId: bookingId,
-      stateDelta: { rating, reviewId },
-    });
+      stateDelta: { rating: parsedRating, reviewId },
+    }).catch(() => {});
 
-    return NextResponse.json({
-      success: true,
-      reviewId,
-      rating,
-      message: 'Review successfully submitted and verified.',
-    });
-  } catch (error: any) {
-    if (error?.message?.includes('reviews_booking_id_key')) {
-      return NextResponse.json(
-        { success: false, error: 'You have already submitted a review for this booking.' },
-        { status: 409 }
-      );
-    }
-    console.error('Reviews POST error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Internal review submission error' },
-      { status: 500 }
+      {
+        success: true,
+        reviewId,
+        rating: parsedRating,
+        message: 'Review successfully submitted and verified.',
+      },
+      { status: 201, headers: NO_STORE_HEADERS }
     );
+  } catch (error) {
+    return safeApiError(error, 'Failed to submit review.');
   }
 }
-

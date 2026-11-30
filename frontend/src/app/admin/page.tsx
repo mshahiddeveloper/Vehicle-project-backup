@@ -144,7 +144,7 @@ import {
 
 export default function SuperAdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding'
+    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding' | 'subscription_approvals'
   >('overview');
 
   // Directory category & role filters
@@ -521,6 +521,60 @@ export default function SuperAdminDashboardPage() {
     payment: SubscriptionPaymentRecord;
     passwordText: string;
   } | null>(null);
+
+  // Unified Account + Subscription + Listings Inspection Modal
+  const [accountListingsModalUser, setAccountListingsModalUser] = useState<any | null>(null);
+  const [accountListingsData, setAccountListingsData] = useState<any[]>([]);
+  const [accountListingsLoading, setAccountListingsLoading] = useState(false);
+
+  const handleOpenAccountListingsModal = async (user: any) => {
+    setAccountListingsModalUser(user);
+    setAccountListingsLoading(true);
+    const localFleet: any[] = [];
+    try {
+      const raw = localStorage.getItem(`safarpk_fleet_${user.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) localFleet.push(...parsed);
+      }
+    } catch {}
+    try {
+      const res = await fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}&includePaused=true`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      const dbRows = res.ok && data?.success && Array.isArray(data.listings) ? data.listings : [];
+      const seen = new Set(dbRows.map((d: any) => String(d.id)));
+      setAccountListingsData([...dbRows, ...localFleet.filter((l) => !seen.has(String(l.id)))]);
+    } catch {
+      setAccountListingsData(localFleet);
+    } finally {
+      setAccountListingsLoading(false);
+    }
+  };
+
+  const handleAccountListingAction = async (
+    listingId: string,
+    payload: { moderationStatus?: string; adTier?: string; isPaused?: boolean }
+  ) => {
+    try {
+      const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.listing) {
+        setAccountListingsData((prev) =>
+          prev.map((item) => (String(item.id) === String(listingId) ? { ...item, ...data.listing } : item))
+        );
+        setAdminNotice('✅ Listing moderation / tier updated in Neon DB!');
+        setTimeout(() => setAdminNotice(null), 3500);
+      }
+    } catch {}
+  };
 
   useEffect(() => {
     setSubscriptionPayments(getAllSubscriptionPayments());
@@ -1785,9 +1839,9 @@ export default function SuperAdminDashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('plans')}
+            onClick={() => setActiveTab('subscription_approvals')}
             className={`py-1.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
-              activeTab === 'plans'
+              activeTab === 'subscription_approvals'
                 ? 'bg-white text-[#101828] shadow-xs'
                 : 'text-slate-300 hover:text-white'
             }`}
@@ -1812,6 +1866,7 @@ export default function SuperAdminDashboardPage() {
           <div className="flex items-center gap-1.5 min-w-max text-xs font-semibold">
             {[
               { id: 'overview', label: 'Overview' },
+              { id: 'subscription_approvals', label: '🔔 Approvals' },
               { id: 'system', label: 'System & DB' },
               { id: 'directory', label: 'Directory' },
               { id: 'listings', label: 'Listings' },
@@ -1913,6 +1968,12 @@ export default function SuperAdminDashboardPage() {
                 label: 'Staff agents & creation',
                 icon: Headphones,
                 badge: agents.length,
+              },
+              {
+                id: 'subscription_approvals',
+                label: 'Subscription approvals',
+                icon: Receipt,
+                pendingCount: registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
               },
               {
                 id: 'plans',
@@ -4328,6 +4389,19 @@ export default function SuperAdminDashboardPage() {
                         <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
                         <span>Services</span>
                       </button>
+
+                      {/* View Account Subscription & Listings Modal Button */}
+                      {user.role !== 'CUSTOMER' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAccountListingsModal(user)}
+                          className="px-3 py-1.5 bg-sky-950 hover:bg-sky-900 text-sky-200 border border-sky-700/70 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer text-xs"
+                          title="Inspect Subscription Status & All Posted Listings for this Account"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Account &amp; Ads</span>
+                        </button>
+                      )}
 
                       {/* Grant 100% Free Subscription Waiver Button */}
                       {user.role !== 'CUSTOMER' && (
@@ -7804,6 +7878,202 @@ export default function SuperAdminDashboardPage() {
               >
                 Save Category Policy
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Account Subscription & Listings Modal */}
+      {accountListingsModalUser && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-3xl w-full p-6 space-y-4 my-8 shadow-2xl text-xs">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div>
+                <h3 className="font-extrabold text-base text-white">
+                  {accountListingsModalUser.name} — Subscription &amp; Listings
+                </h3>
+                <p className="text-slate-400 mt-0.5">
+                  Role: <strong className="text-slate-200">{accountListingsModalUser.role}</strong> · Phone:{' '}
+                  <strong className="text-slate-200">{accountListingsModalUser.phone}</strong> · City:{' '}
+                  <strong className="text-slate-200">{accountListingsModalUser.city}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountListingsModalUser(null)}
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Subscription Status</span>
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                      accountListingsModalUser.subscriptionStatus === 'ACTIVE'
+                        ? 'bg-emerald-950 text-emerald-300 border border-emerald-700'
+                        : accountListingsModalUser.subscriptionStatus === 'PENDING_APPROVAL'
+                        ? 'bg-amber-950 text-amber-300 border border-amber-700'
+                        : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
+                        ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                        : 'bg-slate-800 text-slate-300 border border-slate-700'
+                    }`}
+                  >
+                    {accountListingsModalUser.subscriptionStatus === 'ACTIVE'
+                      ? 'PAID / ACTIVE'
+                      : accountListingsModalUser.subscriptionStatus === 'PENDING_APPROVAL'
+                      ? 'PENDING APPROVAL'
+                      : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
+                      ? 'EXPIRED'
+                      : 'UNPAID / NEW PROFILE'}
+                  </span>
+                  {accountListingsModalUser.rawUser?.subscription?.expiresAt && (
+                    <span className="text-slate-400">
+                      Expires: <strong className="text-slate-200">{String(accountListingsModalUser.rawUser.subscription.expiresAt).slice(0, 10)}</strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {accountListingsModalUser.subscriptionStatus !== 'ACTIVE' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleApproveUserSubscription(accountListingsModalUser.id);
+                    setAccountListingsModalUser((prev: any) => (prev ? { ...prev, subscriptionStatus: 'ACTIVE' } : prev));
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer shrink-0"
+                >
+                  ✓ Approve Subscription
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-sm text-white">
+                  Listings Posted by This Account ({accountListingsData.length})
+                </h4>
+                {accountListingsData.some((l) => l.moderation_status !== 'APPROVED' && !l.is_suspicious) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      for (const l of accountListingsData) {
+                        if (l.moderation_status !== 'APPROVED' && !l.is_suspicious) {
+                          await handleAccountListingAction(String(l.id), { moderationStatus: 'APPROVED', isPaused: false });
+                        }
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer text-[11px]"
+                  >
+                    ✓ Approve All Clean Pending Ads
+                  </button>
+                )}
+              </div>
+
+              {accountListingsLoading ? (
+                <div className="p-6 text-center text-slate-400">Loading listings from Neon DB...</div>
+              ) : accountListingsData.length === 0 ? (
+                <div className="p-6 text-center bg-slate-950/60 rounded-2xl border border-slate-800 text-slate-400">
+                  No listings posted by this account yet.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {accountListingsData.map((item) => {
+                    const modStatus = item.moderation_status || item.status || 'PENDING_APPROVAL';
+                    const isSusp = Boolean(item.is_suspicious);
+                    const tier = item.ad_tier || item.adTier || (item.is_featured ? 'FEATURED' : 'NORMAL');
+                    return (
+                      <div key={item.id} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-white">{item.title}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  modStatus === 'APPROVED' || modStatus === 'LIVE'
+                                    ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                                    : isSusp || modStatus === 'SUSPICIOUS'
+                                    ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                                    : 'bg-amber-950 text-amber-300 border border-amber-800'
+                                }`}
+                              >
+                                {isSusp ? '⚠️ SUSPICIOUS' : modStatus}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  tier === 'FEATURED'
+                                    ? 'bg-purple-950 text-purple-300 border border-purple-700'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                {tier}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {item.city} · PKR {formatPKR(Number(item.daily_rate_pkr ?? item.dailyRate ?? 0))}/day
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {modStatus !== 'APPROVED' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleAccountListingAction(String(item.id), {
+                                    moderationStatus: 'APPROVED',
+                                    isPaused: false,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer text-[11px]"
+                              >
+                                Approve Live
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAccountListingAction(String(item.id), {
+                                  adTier: tier === 'FEATURED' ? 'NORMAL' : 'FEATURED',
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-purple-900 hover:bg-purple-800 text-purple-200 font-bold cursor-pointer text-[11px]"
+                            >
+                              {tier === 'FEATURED' ? 'Set Normal' : 'Make Featured'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAccountListingAction(String(item.id), {
+                                  moderationStatus: 'REJECTED',
+                                  isPaused: true,
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800 font-bold cursor-pointer text-[11px]"
+                            >
+                              Reject / Pause
+                            </button>
+                          </div>
+                        </div>
+
+                        {isSusp && (
+                          <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-200 text-[11px]">
+                            <strong>⚠️ Policy Warning:</strong> {item.moderation_note || 'Flagged for suspicious content'}{' '}
+                            {Array.isArray(item.flagged_words) && item.flagged_words.length > 0 && (
+                              <span>
+                                · Matched words: <strong className="text-white">{item.flagged_words.join(', ')}</strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

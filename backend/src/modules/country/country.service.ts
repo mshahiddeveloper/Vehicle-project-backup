@@ -17,7 +17,7 @@ export class CountryService {
     });
 
     const activeCountries = await this.prisma.country.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', deletedAt: null },
       orderBy: { displayOrder: 'asc' },
     });
 
@@ -34,21 +34,21 @@ export class CountryService {
 
   async getCountries(all: boolean = false) {
     const countries = await this.prisma.country.findMany({
-      where: all ? {} : { status: 'ACTIVE' },
+      where: all ? { deletedAt: null } : { status: 'ACTIVE', deletedAt: null },
       orderBy: { displayOrder: 'asc' },
     });
     return { success: true, data: countries };
   }
 
   async getCountryByCode(code: string) {
-    const country = await this.prisma.country.findUnique({
-      where: { code: code.toUpperCase() },
+    const country = await this.prisma.country.findFirst({
+      where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         phoneCountryCodes: true,
         documentRequirements: true,
         formFields: true,
-        paymentMethods: { where: { isActive: true } },
-        subscriptionPlans: { where: { isActive: true } },
+        paymentMethods: { where: { isActive: true, deletedAt: null } },
+        subscriptionPlans: { where: { isActive: true, deletedAt: null } },
       },
     });
 
@@ -60,15 +60,21 @@ export class CountryService {
   }
 
   async getCountryRequirements(code: string, userType?: string) {
-    const country = await this.prisma.country.findUnique({
-      where: { code: code.toUpperCase() },
+    const country = await this.prisma.country.findFirst({
+      where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         documentRequirements: userType ? { where: { userType } } : true,
         formFields: userType ? { where: { userType } } : true,
-        paymentMethods: { where: { isActive: true } },
+        paymentMethods: { where: { isActive: true, deletedAt: null } },
         subscriptionPlans: userType
-          ? { where: { isActive: true, targetType: userType === 'DRIVER' ? 'DRIVER' : 'LISTER' } }
-          : { where: { isActive: true } },
+          ? {
+              where: {
+                isActive: true,
+                deletedAt: null,
+                targetType: userType === 'DRIVER' ? 'DRIVER' : 'LISTER',
+              },
+            }
+          : { where: { isActive: true, deletedAt: null } },
       },
     });
 
@@ -103,4 +109,3 @@ export class CountryService {
     };
   }
 }
-

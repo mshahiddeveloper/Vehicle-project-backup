@@ -1,4 +1,4 @@
-import { PrismaClient, CountryStatus, UserType, BillingCycle, TargetType, PaymentMethodType } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -11,7 +11,7 @@ async function main() {
     update: {},
     create: {
       key: 'PLATFORM_OPERATION_MODE',
-      value: { mode: 'PAKISTAN_ONLY' }, // 'PAKISTAN_ONLY' or 'INTERNATIONAL'
+      value: JSON.stringify({ mode: 'PAKISTAN_ONLY' }), // 'PAKISTAN_ONLY' or 'INTERNATIONAL'
       description: 'Platform country operation mode: PAKISTAN_ONLY or INTERNATIONAL',
     },
   });
@@ -21,7 +21,7 @@ async function main() {
     update: {},
     create: {
       key: 'DRIVER_PORTAL_ENABLED',
-      value: { enabled: true },
+      value: JSON.stringify({ enabled: true }),
       description: 'Global master toggle for Driver Portal and subscriptions',
     },
   });
@@ -31,7 +31,7 @@ async function main() {
     update: {},
     create: {
       key: 'MAX_ACTIVE_COUNTRIES',
-      value: { limit: 10 },
+      value: JSON.stringify({ limit: 10 }),
       description: 'Maximum number of simultaneously active countries',
     },
   });
@@ -50,32 +50,32 @@ async function main() {
       currencyCode: 'PKR',
       currencySymbol: 'Rs',
       flagEmoji: '🇵🇰',
-      status: CountryStatus.ACTIVE,
+      status: 'ACTIVE',
       displayOrder: 1,
       isDefault: true,
-      registrationConfig: {
+      registrationConfig: JSON.stringify({
         customerIdentity: 'CNIC',
         individualListerIdentity: 'CNIC',
         businessListerIdentity: 'CNIC + NTN + Business Certificate',
         driverIdentity: 'CNIC + Driving Licence',
         vehicleDocuments: 'Registration Card / Book',
-      },
-      identityRequirements: {
+      }),
+      identityRequirements: JSON.stringify({
         customer: { idType: 'CNIC', regex: '^[0-9]{5}-[0-9]{7}-[0-9]{1}$', mask: 'XXXXX-XXXXXXX-X' },
         lister: { idType: 'CNIC', regex: '^[0-9]{5}-[0-9]{7}-[0-9]{1}$', mask: 'XXXXX-XXXXXXX-X' },
         driver: { idType: 'CNIC', regex: '^[0-9]{5}-[0-9]{7}-[0-9]{1}$', mask: 'XXXXX-XXXXXXX-X' },
-      },
-      businessRequirements: {
+      }),
+      businessRequirements: JSON.stringify({
         taxIdentifierLabel: 'NTN (National Tax Number)',
         requiresRegistrationCertificate: true,
         requiresRepresentativeAuth: true,
-      },
-      vehicleRequirements: {
+      }),
+      vehicleRequirements: JSON.stringify({
         documents: ['REGISTRATION_CARD', 'REGISTRATION_BOOK', 'TOKEN_TAX'],
-      },
-      driverRequirements: {
+      }),
+      driverRequirements: JSON.stringify({
         documents: ['DRIVING_LICENCE', 'CNIC'],
-      },
+      }),
       activatedAt: new Date(),
     },
   });
@@ -95,73 +95,74 @@ async function main() {
 
   // 3. Document Requirements for Pakistan
   const docReqs = [
-    { userType: UserType.CUSTOMER, docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
-    { userType: UserType.INDIVIDUAL_LISTER, docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
-    { userType: UserType.BUSINESS_LISTER, docType: 'CNIC', label: 'Owner / Rep CNIC', mandatory: true, hasExpiry: true },
-    { userType: UserType.BUSINESS_LISTER, docType: 'NTN', label: 'NTN Certificate', mandatory: true, hasExpiry: false },
-    { userType: UserType.BUSINESS_LISTER, docType: 'BUSINESS_REG', label: 'Company Registration / Incorporation', mandatory: true, hasExpiry: false },
-    { userType: UserType.DRIVER, docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
-    { userType: UserType.DRIVER, docType: 'DRIVING_LICENCE', label: 'Valid Driving Licence', mandatory: true, hasExpiry: true },
+    { userType: 'CUSTOMER', docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
+    { userType: 'INDIVIDUAL_LISTER', docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
+    { userType: 'BUSINESS_LISTER', docType: 'CNIC', label: 'Owner / Rep CNIC', mandatory: true, hasExpiry: true },
+    { userType: 'BUSINESS_LISTER', docType: 'NTN', label: 'NTN Certificate', mandatory: true, hasExpiry: false },
+    { userType: 'BUSINESS_LISTER', docType: 'BUSINESS_REG', label: 'Company Registration / Incorporation', mandatory: true, hasExpiry: false },
+    { userType: 'DRIVER', docType: 'CNIC', label: 'CNIC (Front & Back)', mandatory: true, hasExpiry: true },
+    { userType: 'DRIVER', docType: 'DRIVING_LICENCE', label: 'Valid Driving Licence', mandatory: true, hasExpiry: true },
   ];
 
   for (const doc of docReqs) {
-    await prisma.countryDocumentRequirement.upsert({
+    const existingDoc = await prisma.countryDocumentRequirement.findFirst({
       where: {
-        countryId_userType_documentType: {
-          countryId: pakistan.id,
-          userType: doc.userType,
-          documentType: doc.docType,
-        },
-      },
-      update: {},
-      create: {
         countryId: pakistan.id,
         userType: doc.userType,
         documentType: doc.docType,
-        documentLabel: doc.label,
-        isMandatory: doc.mandatory,
-        hasExpiry: doc.hasExpiry,
       },
     });
+    if (!existingDoc) {
+      await prisma.countryDocumentRequirement.create({
+        data: {
+          countryId: pakistan.id,
+          userType: doc.userType,
+          documentType: doc.docType,
+          documentLabel: doc.label,
+          isMandatory: doc.mandatory,
+          hasExpiry: doc.hasExpiry,
+        },
+      });
+    }
   }
 
   // 4. Subscription Plans for Pakistan (Listers & Drivers separate)
   const plans = [
     {
       countryId: pakistan.id,
-      targetType: TargetType.LISTER,
+      targetType: 'LISTER',
       name: 'Standard Lister Plan',
       description: 'Starter plan for individual vehicle owners',
-      billingCycle: BillingCycle.MONTHLY,
+      billingCycle: 'MONTHLY',
       price: 2500.00,
       currencyCode: 'PKR',
       maxListings: 3,
       maxFeaturedListings: 0,
-      features: { prioritySupport: false, whatsappLeads: true, callLeads: true },
+      features: JSON.stringify({ prioritySupport: false, whatsappLeads: true, callLeads: true }),
     },
     {
       countryId: pakistan.id,
-      targetType: TargetType.LISTER,
+      targetType: 'LISTER',
       name: 'Business Pro Fleet',
       description: 'Professional tier for rental agencies and fleet owners',
-      billingCycle: BillingCycle.MONTHLY,
+      billingCycle: 'MONTHLY',
       price: 10000.00,
       currencyCode: 'PKR',
       maxListings: 25,
       maxFeaturedListings: 5,
-      features: { prioritySupport: true, whatsappLeads: true, callLeads: true, analytics: true },
+      features: JSON.stringify({ prioritySupport: true, whatsappLeads: true, callLeads: true, analytics: true }),
     },
     {
       countryId: pakistan.id,
-      targetType: TargetType.DRIVER,
+      targetType: 'DRIVER',
       name: 'Verified Driver Membership',
       description: 'Monthly access pass for certified freelance/rental drivers',
-      billingCycle: BillingCycle.MONTHLY,
+      billingCycle: 'MONTHLY',
       price: 1500.00,
       currencyCode: 'PKR',
       maxListings: null,
       maxFeaturedListings: 0,
-      features: { profileVerificationBadge: true, directCustomerConnect: true },
+      features: JSON.stringify({ profileVerificationBadge: true, directCustomerConnect: true }),
     },
   ];
 
@@ -183,7 +184,7 @@ async function main() {
     await prisma.paymentMethod.create({
       data: {
         countryId: pakistan.id,
-        methodType: PaymentMethodType.BANK_TRANSFER,
+        methodType: 'BANK_TRANSFER',
         name: 'Direct Bank Transfer',
         currencyCode: 'PKR',
         bankName: 'Meezan Bank Limited',
@@ -227,58 +228,34 @@ async function main() {
   // 7. Seed Sample Manufacturers & Models for Cars
   const carsCategory = await prisma.vehicleCategory.findUnique({ where: { slug: 'cars' } });
   if (carsCategory) {
-    const toyota = await prisma.vehicleManufacturer.upsert({
-      where: { name_categoryId: { name: 'Toyota', categoryId: carsCategory.id } },
-      update: {},
-      create: { name: 'Toyota', slug: 'toyota', categoryId: carsCategory.id },
-    });
+    const findOrCreateManufacturer = async (name: string, slug: string) => {
+      const existing = await prisma.vehicleManufacturer.findFirst({
+        where: { name, categoryId: carsCategory.id },
+      });
+      if (existing) return existing;
+      return prisma.vehicleManufacturer.create({
+        data: { name, slug, categoryId: carsCategory.id },
+      });
+    };
 
-    const honda = await prisma.vehicleManufacturer.upsert({
-      where: { name_categoryId: { name: 'Honda', categoryId: carsCategory.id } },
-      update: {},
-      create: { name: 'Honda', slug: 'honda', categoryId: carsCategory.id },
-    });
+    const findOrCreateModel = async (manufacturerId: string, name: string, slug: string) => {
+      const existing = await prisma.vehicleModel.findFirst({
+        where: { manufacturerId, name },
+      });
+      if (existing) return existing;
+      return prisma.vehicleModel.create({
+        data: { name, slug, manufacturerId },
+      });
+    };
 
-    const suzuki = await prisma.vehicleManufacturer.upsert({
-      where: { name_categoryId: { name: 'Suzuki', categoryId: carsCategory.id } },
-      update: {},
-      create: { name: 'Suzuki', slug: 'suzuki', categoryId: carsCategory.id },
-    });
+    const toyota = await findOrCreateManufacturer('Toyota', 'toyota');
+    const honda = await findOrCreateManufacturer('Honda', 'honda');
+    const suzuki = await findOrCreateManufacturer('Suzuki', 'suzuki');
 
     // Models
-    await prisma.vehicleModel.upsert({
-      where: { manufacturerId_name: { manufacturerId: toyota.id, name: 'Corolla' } },
-      update: {},
-      create: { name: 'Corolla', slug: 'corolla', manufacturerId: toyota.id },
-    });
-    await prisma.vehicleModel.upsert({
-      where: { manufacturerId_name: { manufacturerId: honda.id, name: 'Civic' } },
-      update: {},
-      create: { name: 'Civic', slug: 'civic', manufacturerId: honda.id },
-    });
-    await prisma.vehicleModel.upsert({
-      where: { manufacturerId_name: { manufacturerId: suzuki.id, name: 'Alto' } },
-      update: {},
-      create: { name: 'Alto', slug: 'alto', manufacturerId: suzuki.id },
-    });
-  }
-
-  // 8. Core System Roles
-  const roles = [
-    { name: 'SUPER_ADMIN', displayName: 'Super Administrator', description: 'Full access to the entire platform' },
-    { name: 'AGENT', displayName: 'Customer & Lister Support Agent', description: 'Assigned permissions for approvals and verification' },
-    { name: 'INDIVIDUAL_LISTER', displayName: 'Individual Lister', description: 'Private vehicle owner' },
-    { name: 'BUSINESS_LISTER', displayName: 'Business / Fleet Lister', description: 'Commercial rental agency or fleet operator' },
-    { name: 'DRIVER', displayName: 'Professional Driver', description: 'Subscription-based freelance or fleet driver' },
-    { name: 'CUSTOMER', displayName: 'Rental Customer', description: 'End-user vehicle renter' },
-  ];
-
-  for (const r of roles) {
-    await prisma.role.upsert({
-      where: { name: r.name },
-      update: {},
-      create: r,
-    });
+    await findOrCreateModel(toyota.id, 'Corolla', 'corolla');
+    await findOrCreateModel(honda.id, 'Civic', 'civic');
+    await findOrCreateModel(suzuki.id, 'Alto', 'alto');
   }
 
   console.log('Seed completed successfully!');

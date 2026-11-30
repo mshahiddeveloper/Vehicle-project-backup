@@ -1,7 +1,16 @@
-import { Injectable, BadRequestException, UnauthorizedException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  UnauthorizedException,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../database/prisma.service.js';
 import bcrypt from 'bcrypt';
+import { sanitizeUser } from '../../common/utils/sanitize.js';
+import { ALLOWED_REGISTER_ROLES } from './dto/auth.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -21,13 +30,23 @@ export class AuthService {
   }) {
     const { phone, phoneCountryCode, email, password, userType, countryCode, profileData } = dto;
 
+    if (!ALLOWED_REGISTER_ROLES.includes(userType as any)) {
+      throw new ForbiddenException(
+        `Self-registration for role '${userType}' is not permitted.`,
+      );
+    }
+
+    if (!password || password.trim().length < 8) {
+      throw new BadRequestException('A password of at least 8 characters is required.');
+    }
+
     // 1. Verify country is active
     const targetCode = (countryCode || 'PK').toUpperCase();
     const country = await this.prisma.country.findUnique({
       where: { code: targetCode },
     });
 
-    if (!country) {
+    if (!country || country.deletedAt) {
       throw new BadRequestException(`Country code '${targetCode}' not supported.`);
     }
 
@@ -37,24 +56,31 @@ export class AuthService {
       );
     }
 
-    // 2. Check existing user
-    let user = await this.prisma.user.findUnique({ where: { phone } });
-    if (user) {
-      throw new BadRequestException(`An account with phone number ${phone} already exists.`);
+    // 2. Check existing user by phone and email
+    const existingPhone = await this.prisma.user.findUnique({ where: { phone } });
+    if (existingPhone) {
+      throw new ConflictException(`An account with phone number ${phone} already exists.`);
     }
 
-    const passwordHash = password ? await bcrypt.hash(password, 10) : await bcrypt.hash('secret123', 10);
+    const normalizedEmail = email?.trim().toLowerCase() || null;
+    if (normalizedEmail) {
+      const existingEmail = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (existingEmail) {
+        throw new ConflictException(`An account with email ${normalizedEmail} already exists.`);
+      }
+    }
 
+    const passwordHash = await bcrypt.hash(password, 10);
     const isCustomer = userType === 'CUSTOMER';
 
     // 3. Create User
-    user = await this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: {
         phone,
         phoneCountryCode: phoneCountryCode || country.phoneCode || '+92',
-        email: email || null,
+        email: normalizedEmail,
         passwordHash,
-        userType: userType || 'CUSTOMER',
+        userType,
         countryId: country.id,
         accountStatus: isCustomer ? 'APPROVED' : 'PENDING_APPROVAL',
         phoneVerified: true,
@@ -68,8 +94,10 @@ export class AuthService {
           userId: user.id,
           firstName: profileData?.firstName || 'Customer',
           lastName: profileData?.lastName || 'User',
-          idNumber: profileData?.idNumber || null,
           city: profileData?.city || 'Lahore',
+          preferences: profileData?.idNumber
+            ? JSON.stringify({ idNumber: profileData.idNumber })
+            : null,
         },
       });
     } else if (userType === 'INDIVIDUAL_LISTER' || userType === 'BUSINESS_LISTER') {
@@ -79,7 +107,10 @@ export class AuthService {
           listerType: userType,
           firstName: profileData?.firstName || 'Lister',
           lastName: profileData?.lastName || 'Owner',
-          displayName: profileData?.displayName || profileData?.businessName || `${profileData?.firstName || 'Owner'} Fleet`,
+          displayName:
+            profileData?.displayName ||
+            profileData?.businessName ||
+            `${profileData?.firstName || 'Owner'} Fleet`,
           businessName: profileData?.businessName || null,
           taxNumber: profileData?.taxNumber || null,
           city: profileData?.city || 'Lahore',
@@ -98,53 +129,12 @@ export class AuthService {
     }
 
     // 5. Generate Access Token
-    const payload = { sub: user.id, phone: user.phone, userType: user.userType, countryId: user.countryId };
-    const accessToken = this.jwtService.sign(payload);
-
-    return {
-      success: true,
-      data: {
-        user: {
-          id: user.id,
-          phone: user.phone,
-          userType: user.userType,
-          accountStatus: user.accountStatus,
-          countryId: user.countryId,
-        },
-        accessToken,
-      },
+    const payload = {
+      sub: user.id,
+      phone: user.phone,
+      userType: user.userType,
+      countryId: user.countryId,
     };
-  }
-
-  async login(dto: { phone?: string; email?: string; password?: string }) {
-    const { phone, email, password } = dto;
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          phone ? { phone } : undefined,
-          email ? { email } : undefined,
-        ].filter(Boolean) as any,
-      },
-      include: {
-        customerProfile: true,
-        listerProfile: true,
-        driverProfile: true,
-        agentProfile: true,
-      },
-    });
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials.');
-    }
-
-    if (password && user.passwordHash) {
-      const match = await bcrypt.compare(password, user.passwordHash);
-      if (!match) {
-        throw new UnauthorizedException('Invalid credentials.');
-      }
-    }
-
-    const payload = { sub: user.id, phone: user.phone, userType: user.userType, countryId: user.countryId };
     const accessToken = this.jwtService.sign(payload);
 
     return {
@@ -157,7 +147,82 @@ export class AuthService {
           userType: user.userType,
           accountStatus: user.accountStatus,
           countryId: user.countryId,
-          profile: user.customerProfile || user.listerProfile || user.driverProfile || user.agentProfile,
+        },
+        accessToken,
+      },
+    };
+  }
+
+  async login(dto: { phone?: string; email?: string; password?: string }) {
+    const { phone, email, password } = dto;
+    const normalizedEmail = email?.trim().toLowerCase();
+
+    if (!phone && !normalizedEmail) {
+      throw new BadRequestException('Either phone or email is required to login.');
+    }
+
+    if (!password || !password.trim()) {
+      throw new UnauthorizedException('Invalid credentials.');
+    }
+
+    const orClauses: Array<{ phone: string } | { email: string }> = [];
+    if (phone) orClauses.push({ phone });
+    if (normalizedEmail) orClauses.push({ email: normalizedEmail });
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: orClauses,
+      },
+      include: {
+        customerProfile: true,
+        listerProfile: true,
+        driverProfile: true,
+        agentProfile: true,
+      },
+    });
+
+    if (!user || user.deletedAt !== null) {
+      throw new UnauthorizedException('Invalid credentials.');
+    }
+
+    if (['BLOCKED', 'REJECTED'].includes(user.accountStatus)) {
+      throw new ForbiddenException(
+        `Your account status is ${user.accountStatus}. Please contact support.`,
+      );
+    }
+
+    if (!user.passwordHash) {
+      throw new UnauthorizedException('Invalid credentials.');
+    }
+
+    const match = await bcrypt.compare(password, user.passwordHash);
+    if (!match) {
+      throw new UnauthorizedException('Invalid credentials.');
+    }
+
+    const payload = {
+      sub: user.id,
+      phone: user.phone,
+      userType: user.userType,
+      countryId: user.countryId,
+    };
+    const accessToken = this.jwtService.sign(payload);
+
+    return {
+      success: true,
+      data: {
+        user: {
+          id: user.id,
+          phone: user.phone,
+          email: user.email,
+          userType: user.userType,
+          accountStatus: user.accountStatus,
+          countryId: user.countryId,
+          profile:
+            user.customerProfile ||
+            user.listerProfile ||
+            user.driverProfile ||
+            user.agentProfile,
         },
         accessToken,
       },
@@ -181,10 +246,16 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt !== null) {
       throw new NotFoundException('User not found');
     }
 
-    return { success: true, data: user };
+    if (['BLOCKED', 'REJECTED'].includes(user.accountStatus)) {
+      throw new ForbiddenException(
+        `Your account status is ${user.accountStatus}. Access denied.`,
+      );
+    }
+
+    return { success: true, data: sanitizeUser(user) };
   }
 }

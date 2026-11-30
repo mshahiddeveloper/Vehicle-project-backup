@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Body, Param, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { ReviewService } from './review.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { CreateReviewDto, RespondReviewDto } from './dto/review.dto.js';
 
 @Controller('reviews')
 export class ReviewController {
@@ -13,17 +15,20 @@ export class ReviewController {
 
   @UseGuards(JwtAuthGuard)
   @Post()
-  async createReview(@Req() req: any, @Body() body: any) {
-    return this.reviewService.createReview({ ...body, reviewerId: req.user.sub });
+  async createReview(
+    @CurrentUser('sub') reviewerId: string,
+    @Body() body: CreateReviewDto,
+  ) {
+    return this.reviewService.createReview(Object.assign({}, body, { reviewerId }));
   }
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/response')
   async respondToReview(
     @Param('id') id: string,
-    @Req() req: any,
-    @Body('response') response: string,
+    @CurrentUser('sub') responderId: string,
+    @Body() body: RespondReviewDto,
   ) {
-    return this.reviewService.respondToReview(id, req.user.sub, response);
+    return this.reviewService.respondToReview(id, responderId, body.response);
   }
 }

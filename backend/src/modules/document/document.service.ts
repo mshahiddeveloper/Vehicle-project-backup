@@ -1,87 +1,158 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
-import * as fs from 'fs';
-import * as path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { FileUploadPayload } from './dto/document.dto.js';
 
-export class FileUploadPayload {
-  filename!: string;
-  fileType!: string; // e.g. image/jpeg, image/png, application/pdf
-  base64Data!: string;
-  category?: 'VEHICLE_IMAGE' | 'IDENTITY' | 'REGISTRATION_BOOK' | 'DRIVING_LICENCE' | 'PAYMENT_PROOF';
-}
+export { FileUploadPayload };
+
+const ALLOWED_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
 
 @Injectable()
 export class DocumentService {
-  private readonly uploadDir = path.join(process.cwd(), 'uploads');
-  private readonly vehiclesDir = path.join(process.cwd(), 'uploads', 'vehicles');
-  private readonly documentsDir = path.join(process.cwd(), 'uploads', 'documents');
+  private readonly logger = new Logger(DocumentService.name);
+  private s3Client: S3Client | null = null;
 
-  constructor(private readonly prisma: PrismaService) {
-    // Ensure upload directories exist
-    if (!fs.existsSync(this.uploadDir)) fs.mkdirSync(this.uploadDir, { recursive: true });
-    if (!fs.existsSync(this.vehiclesDir)) fs.mkdirSync(this.vehiclesDir, { recursive: true });
-    if (!fs.existsSync(this.documentsDir)) fs.mkdirSync(this.documentsDir, { recursive: true });
+  constructor(private readonly prisma: PrismaService) {}
+
+  private getS3Config() {
+    const endpoint = process.env.AWS_ENDPOINT_URL_S3;
+    const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
+    const region = process.env.AWS_REGION || 'us-east-1';
+    const bucket = process.env.NEON_OBJECT_STORAGE_BUCKET || 'assets';
+
+    if (endpoint && accessKeyId && secretAccessKey) {
+      if (!this.s3Client) {
+        this.s3Client = new S3Client({
+          endpoint,
+          region,
+          forcePathStyle: true,
+          credentials: {
+            accessKeyId,
+            secretAccessKey,
+          },
+        });
+      }
+      return { client: this.s3Client, bucket };
+    }
+    return null;
   }
 
-  /**
-   * Save uploaded file (base64 or binary) with strict validation:
-   * - Max size: 2MB (or 5MB for payment proof)
-   * - Allowed types: jpg, jpeg, png, webp, pdf
-   */
+  private normalizeMime(mime: string): string {
+    const lower = mime.trim().toLowerCase();
+    if (lower === 'image/jpg') return 'image/jpeg';
+    return lower;
+  }
+
   async uploadFile(userId: string, payload: FileUploadPayload) {
     if (!payload.base64Data) {
       throw new BadRequestException('File payload must contain base64Data');
     }
 
-    // Strip data URL header if present (e.g. data:image/jpeg;base64,...)
-    const matches = payload.base64Data.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    const mimeType = matches ? matches[1] : payload.fileType;
+    const matches = payload.base64Data.match(
+      /^data:([A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+);base64,(.+)$/,
+    );
+    const rawMime = matches ? matches[1] : payload.fileType;
+    const mimeType = this.normalizeMime(rawMime || '');
     const rawBase64 = matches ? matches[2] : payload.base64Data;
 
-    const buffer = Buffer.from(rawBase64, 'base64');
-    const fileSizeMb = buffer.length / (1024 * 1024);
-
-    // Limit check: 2MB for product photos, 5MB for documents
-    const maxMb = payload.category === 'VEHICLE_IMAGE' ? 2 : 5;
-    if (fileSizeMb > maxMb) {
+    if (!ALLOWED_MIMES.has(mimeType)) {
       throw new BadRequestException(
-        `File size (${fileSizeMb.toFixed(2)} MB) exceeds allowed limit of ${maxMb} MB`
+        'Invalid file type. Allowed formats: JPEG, PNG, WEBP, PDF',
       );
     }
 
-    // Allowed extensions check
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg', 'application/pdf'];
-    if (!allowedMimes.includes(mimeType.toLowerCase())) {
-      throw new BadRequestException('Invalid file type. Allowed formats: JPEG, PNG, WEBP, PDF');
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.length === 0) {
+      throw new BadRequestException('Uploaded file content is empty or invalid base64.');
     }
 
-    // Extension deduction
-    const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
-    const uniqueName = `${uuidv4()}.${ext}`;
+    const fileSizeMb = buffer.length / (1024 * 1024);
+    const maxMb = payload.category === 'VEHICLE_IMAGE' ? 2 : 5;
+    if (fileSizeMb > maxMb) {
+      throw new BadRequestException(
+        `File size (${fileSizeMb.toFixed(2)} MB) exceeds allowed limit of ${maxMb} MB`,
+      );
+    }
 
-    const subDir = payload.category === 'VEHICLE_IMAGE' ? this.vehiclesDir : this.documentsDir;
-    const filePath = path.join(subDir, uniqueName);
+    const extMap: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'application/pdf': 'pdf',
+    };
+    const ext = extMap[mimeType] || 'bin';
+    const uniqueName = `${randomUUID()}.${ext}`;
+    const folder = payload.category === 'VEHICLE_IMAGE' ? 'vehicles' : 'documents';
+    const objectKey = `uploads/${userId}/${folder}/${uniqueName}`;
 
-    fs.writeFileSync(filePath, buffer);
+    const s3 = this.getS3Config();
+    let storedUrl: string;
 
-    const relativeUrl = `/uploads/${payload.category === 'VEHICLE_IMAGE' ? 'vehicles' : 'documents'}/${uniqueName}`;
+    if (s3) {
+      try {
+        await s3.client.send(
+          new PutObjectCommand({
+            Bucket: s3.bucket,
+            Key: objectKey,
+            Body: buffer,
+            ContentType: mimeType,
+          }),
+        );
+        storedUrl = await getSignedUrl(
+          s3.client,
+          new GetObjectCommand({ Bucket: s3.bucket, Key: objectKey }),
+          { expiresIn: 7 * 24 * 60 * 60 },
+        );
+      } catch (err) {
+        this.logger.error(
+          `S3 upload failed for key ${objectKey}: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        );
+        throw new InternalServerErrorException('Document storage unavailable');
+      }
+    } else {
+      if (process.env.VERCEL || process.env.VERCEL_ENV) {
+        throw new InternalServerErrorException(
+          'Object storage is not configured in serverless environment.',
+        );
+      }
+      const tmpDir = path.join(os.tmpdir(), 'safarpk-uploads', folder);
+      if (!fs.existsSync(tmpDir)) {
+        fs.mkdirSync(tmpDir, { recursive: true });
+      }
+      const filePath = path.join(tmpDir, uniqueName);
+      fs.writeFileSync(filePath, buffer);
+      storedUrl = `/tmp/safarpk-uploads/${folder}/${uniqueName}`;
+    }
 
     return {
       success: true,
       filename: uniqueName,
       originalFilename: payload.filename || uniqueName,
-      fileUrl: relativeUrl,
+      fileUrl: storedUrl,
+      objectKey,
       fileSize: buffer.length,
       fileType: mimeType,
       category: payload.category || 'VEHICLE_IMAGE',
     };
   }
 
-  /**
-   * Batch Upload Vehicle Photographs:
-   * Strict Rule: Min 2, Max 8 pictures per vehicle listing
-   */
   async uploadVehicleImages(userId: string, images: FileUploadPayload[]) {
     if (!images || images.length < 2) {
       throw new BadRequestException('Minimum 2 vehicle photographs are required.');
@@ -94,13 +165,15 @@ export class DocumentService {
     for (let i = 0; i < images.length; i++) {
       const img = images[i];
       const res = await this.uploadFile(userId, {
-        ...img,
+        filename: img.filename,
+        fileType: img.fileType,
+        base64Data: img.base64Data,
         category: 'VEHICLE_IMAGE',
       });
       uploaded.push({
         ...res,
         displayOrder: i,
-        isPrimary: i === 0, // First photo is primary by default
+        isPrimary: i === 0,
       });
     }
 
@@ -110,18 +183,10 @@ export class DocumentService {
     };
   }
 
-  /**
-   * Intelligent OCR extraction engine:
-   * Extracts available fields from Vehicle Registration Books, CNIC, or Driving Licenses.
-   * Requirement Part H & M:
-   * "System extracts available information through OCR. Extracted information must be editable before submission."
-   */
-  async performOcr(userId: string, documentType: string, fileUrl: string) {
-    // Simulated intelligent OCR tailored for Pakistan Excise & NADRA document structures
+  async performOcr(_userId: string, documentType: string, fileUrl: string) {
     let extracted: Record<string, any> = {};
 
     if (documentType === 'VEHICLE_REGISTRATION') {
-      // Simulate reading a Punjab / Sindh / Islamabad Vehicle Registration Book / Smart Card
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       extracted = {
         documentDetected: 'Excise & Taxation Vehicle Registration Card',
@@ -180,19 +245,26 @@ export class DocumentService {
     };
   }
 
-  /**
-   * Save Document Upload Record in DB
-   */
-  async recordDocumentUpload(userId: string, data: {
-    countryId: string;
-    documentCategory: string;
-    documentType: string;
-    originalFilename: string;
-    storedUrl: string;
-    fileType: string;
-    fileSize: number;
-    extractedData?: any;
-  }) {
+  async recordDocumentUpload(
+    userId: string,
+    data: {
+      countryId: string;
+      documentCategory: string;
+      documentType: string;
+      originalFilename: string;
+      storedUrl: string;
+      fileType: string;
+      fileSize: number;
+      extractedData?: any;
+    },
+  ) {
+    const country = await this.prisma.country.findUnique({
+      where: { id: data.countryId },
+    });
+    if (!country) {
+      throw new NotFoundException('Country not found');
+    }
+
     return this.prisma.documentUpload.create({
       data: {
         userId,

@@ -72,34 +72,52 @@ export default function SavedItemsPage() {
         return;
       }
 
-      // DB-first: fetch from Neon DB as the primary source
-      fetch('/api/wishlist', { cache: 'no-store', credentials: 'include' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((dbData) => {
+      // DB-first: fetch from Neon DB + live listings for real-time price resolution
+      Promise.all([
+        fetch('/api/wishlist', { cache: 'no-store', credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/listings', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ])
+        .then(([dbData, listingsData]) => {
+          const livePriceMap = new Map<string, string>();
+          for (const c of CARS_DATA) {
+            if (c.id && c.dailyRate) {
+              livePriceMap.set(String(c.id), `PKR ${Number(c.dailyRate).toLocaleString()} / day`);
+            }
+          }
+          if (listingsData?.success && Array.isArray(listingsData.listings)) {
+            for (const l of listingsData.listings) {
+              if (l.id && l.daily_rate_pkr) {
+                livePriceMap.set(String(l.id), `PKR ${Number(l.daily_rate_pkr).toLocaleString()} / day`);
+              }
+            }
+          }
+
           if (dbData && dbData.success && Array.isArray(dbData.items) && dbData.items.length > 0) {
             const dbMapped: SavedItem[] = dbData.items.map((v: any) => {
               const cat = mapCategory(v.category);
+              const livePrice = livePriceMap.get(String(v.vehicle_id)) || v.price || 'PKR 5,000 / day';
               return {
                 id: v.vehicle_id,
                 category: cat,
                 name: v.title || 'Saved Listing',
                 sub: v.specs ? `${v.specs} · ${v.city || 'Pakistan'}` : (v.city || 'Pakistan'),
-                price: v.price || 'PKR 5,000 / day',
+                price: livePrice,
                 href: resolveItemHref(cat, v.vehicle_id, v.href),
               };
             });
             setItems(dbMapped);
           } else {
-            // DB returned no items — fall back to localStorage
+            // DB returned no items — fall back to localStorage with live price resolution
             const savedList = getSavedWishlistItems();
             const mapped: SavedItem[] = savedList.map((p) => {
               const cat = mapCategory(p.category || '');
+              const livePrice = livePriceMap.get(String(p.id)) || p.rate || p.price || 'PKR 10,000 / day';
               return {
                 id: p.id,
                 category: cat,
                 name: p.title || p.name || 'Saved Listing',
                 sub: p.specs ? `${p.specs} · ${p.city || 'Karachi'}` : (p.sub || p.city || 'Verified Partner'),
-                price: p.rate || p.price || 'PKR 10,000 / day',
+                price: livePrice,
                 href: resolveItemHref(cat, p.id, p.href),
                 contacted: p.contacted,
               };

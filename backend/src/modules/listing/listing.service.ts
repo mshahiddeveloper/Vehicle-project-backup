@@ -1,5 +1,16 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  SAFE_USER_SELECT,
+  sanitizeListingForPublic,
+  sanitizeRecordUsers,
+} from '../../common/utils/sanitize.js';
 
 @Injectable()
 export class ListingService {
@@ -21,43 +32,53 @@ export class ListingService {
     originCity?: string;
     destinationCity?: string;
   }) {
-    const { category, manufacturer, city, fuelType, transmission, driverAvailable, minPrice, maxPrice, search, serviceType, originCity, destinationCity } = query;
+    const {
+      category,
+      manufacturer,
+      city,
+      fuelType,
+      transmission,
+      driverAvailable,
+      minPrice,
+      maxPrice,
+      search,
+      serviceType,
+      originCity,
+      destinationCity,
+    } = query;
 
-    const where: any = { status: 'LIVE' };
+    const where: any = { status: 'LIVE', deletedAt: null };
 
-    if (serviceType) {
-      where.serviceType = serviceType;
-    }
-    if (originCity) {
-      where.originCity = { contains: originCity };
-    }
-    if (destinationCity) {
-      where.destinationCity = { contains: destinationCity };
-    }
-
-    if (city) {
-      where.city = { contains: city };
-    }
-    if (category) {
-      where.categoryId = category;
-    }
-    if (manufacturer) {
-      where.manufacturerId = manufacturer;
-    }
-    if (fuelType) {
-      where.fuelType = fuelType;
-    }
-    if (transmission) {
-      where.transmission = transmission;
-    }
+    if (serviceType) where.serviceType = serviceType;
+    if (originCity) where.originCity = { contains: originCity };
+    if (destinationCity) where.destinationCity = { contains: destinationCity };
+    if (city) where.city = { contains: city };
+    if (category) where.categoryId = category;
+    if (manufacturer) where.manufacturerId = manufacturer;
+    if (fuelType) where.fuelType = fuelType;
+    if (transmission) where.transmission = transmission;
     if (driverAvailable !== undefined && driverAvailable !== '') {
       where.driverAvailable = driverAvailable === 'true';
     }
-    if (minPrice || maxPrice) {
+
+    if (minPrice !== undefined || maxPrice !== undefined) {
       where.dailyRate = {};
-      if (minPrice) where.dailyRate.gte = Number(minPrice);
-      if (maxPrice) where.dailyRate.lte = Number(maxPrice);
+      if (minPrice !== undefined && minPrice !== '') {
+        const parsedMin = Number(minPrice);
+        if (!Number.isFinite(parsedMin) || parsedMin < 0) {
+          throw new BadRequestException('Invalid minPrice filter');
+        }
+        where.dailyRate.gte = parsedMin;
+      }
+      if (maxPrice !== undefined && maxPrice !== '') {
+        const parsedMax = Number(maxPrice);
+        if (!Number.isFinite(parsedMax) || parsedMax < 0) {
+          throw new BadRequestException('Invalid maxPrice filter');
+        }
+        where.dailyRate.lte = parsedMax;
+      }
     }
+
     if (search) {
       where.OR = [
         { description: { contains: search } },
@@ -66,8 +87,12 @@ export class ListingService {
       ];
     }
 
-    const take = Number(query.limit) || 20;
-    const skip = ((Number(query.page) || 1) - 1) * take;
+    const rawPage = query.page ? Number(query.page) : 1;
+    const rawLimit = query.limit ? Number(query.limit) : 20;
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const take =
+      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(Math.floor(rawLimit), 100) : 20;
+    const skip = (page - 1) * take;
 
     const [total, listings] = await Promise.all([
       this.prisma.vehicleListing.count({ where }),
@@ -79,7 +104,7 @@ export class ListingService {
           model: true,
           images: { orderBy: { displayOrder: 'asc' } },
           lister: {
-            include: { user: true },
+            include: { user: { select: SAFE_USER_SELECT } },
           },
         },
         orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
@@ -90,17 +115,17 @@ export class ListingService {
 
     return {
       success: true,
-      data: listings,
+      data: listings.map((l) => sanitizeListingForPublic(l, false)),
       meta: {
         total,
-        page: Number(query.page) || 1,
+        page,
         limit: take,
         totalPages: Math.ceil(total / take),
       },
     };
   }
 
-  async getListingById(id: string) {
+  async getListingById(id: string, viewer?: { sub?: string; userType?: string }) {
     const listing = await this.prisma.vehicleListing.findUnique({
       where: { id },
       include: {
@@ -110,28 +135,37 @@ export class ListingService {
         images: { orderBy: { displayOrder: 'asc' } },
         lister: {
           include: {
-            user: true,
+            user: { select: SAFE_USER_SELECT },
           },
-        },
-        bookings: {
-          take: 5,
-          where: { status: 'COMPLETED' },
-          include: { reviews: true },
         },
       },
     });
 
-    if (!listing) {
+    if (!listing || listing.deletedAt) {
       throw new NotFoundException('Vehicle listing not found');
     }
 
-    // Increment views
-    await this.prisma.vehicleListing.update({
-      where: { id },
-      data: { viewCount: { increment: 1 } },
-    });
+    const isOwnerOrStaff = Boolean(
+      viewer &&
+        (viewer.sub === listing.lister?.userId ||
+          ['SUPER_ADMIN', 'AGENT'].includes(viewer.userType || '')),
+    );
 
-    return { success: true, data: listing };
+    if (listing.status !== 'LIVE' && !isOwnerOrStaff) {
+      throw new NotFoundException('Vehicle listing not found');
+    }
+
+    if (listing.status === 'LIVE') {
+      await this.prisma.vehicleListing.update({
+        where: { id },
+        data: { viewCount: { increment: 1 } },
+      });
+    }
+
+    return {
+      success: true,
+      data: sanitizeListingForPublic(listing, isOwnerOrStaff),
+    };
   }
 
   async createDraft(dto: {
@@ -166,6 +200,11 @@ export class ListingService {
     helperRate?: number;
     serviceConfig?: string;
   }) {
+    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('User not found');
+    }
+
     const lister = await this.prisma.listerProfile.findUnique({
       where: { userId: dto.userId },
     });
@@ -173,23 +212,37 @@ export class ListingService {
       throw new BadRequestException('User does not have a lister profile');
     }
 
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
-    const listingRef = `LST-${Date.now().toString().slice(-6)}`;
+    const [category, manufacturer, model] = await Promise.all([
+      this.prisma.vehicleCategory.findUnique({ where: { id: dto.categoryId } }),
+      this.prisma.vehicleManufacturer.findUnique({ where: { id: dto.manufacturerId } }),
+      this.prisma.vehicleModel.findUnique({ where: { id: dto.modelId } }),
+    ]);
+
+    if (!category) throw new BadRequestException('Invalid categoryId');
+    if (!manufacturer) throw new BadRequestException('Invalid manufacturerId');
+    if (!model) throw new BadRequestException('Invalid modelId');
+
+    const dailyRate = Number(dto.dailyRate);
+    if (!Number.isFinite(dailyRate) || dailyRate < 0) {
+      throw new BadRequestException('Invalid dailyRate');
+    }
+
+    const listingRef = `LST-${Date.now().toString().slice(-6)}-${randomBytes(3).toString('hex').toUpperCase()}`;
 
     const listing = await this.prisma.vehicleListing.create({
       data: {
         listingRef,
         listerId: lister.id,
-        countryId: user!.countryId,
+        countryId: user.countryId,
         categoryId: dto.categoryId,
         manufacturerId: dto.manufacturerId,
         modelId: dto.modelId,
         productionYear: Number(dto.productionYear) || 2023,
         colour: dto.colour || 'White',
         registrationNumber: dto.registrationNumber || 'PENDING',
-        dailyRate: Number(dto.dailyRate) || 5000,
-        weeklyRate: dto.weeklyRate ? Number(dto.weeklyRate) : null,
-        monthlyRate: dto.monthlyRate ? Number(dto.monthlyRate) : null,
+        dailyRate,
+        weeklyRate: dto.weeklyRate !== undefined ? Number(dto.weeklyRate) : null,
+        monthlyRate: dto.monthlyRate !== undefined ? Number(dto.monthlyRate) : null,
         city: dto.city || 'Lahore',
         transmission: dto.transmission || 'AUTOMATIC',
         fuelType: dto.fuelType || 'PETROL',
@@ -204,12 +257,14 @@ export class ListingService {
         routeDetails: dto.routeDetails || null,
         morningPickupTime: dto.morningPickupTime || null,
         eveningDropTime: dto.eveningDropTime || null,
-        pricePerSeat: dto.pricePerSeat ? Number(dto.pricePerSeat) : null,
-        availableSeats: dto.availableSeats ? Number(dto.availableSeats) : null,
-        monthlyRatePerSeat: dto.monthlyRatePerSeat ? Number(dto.monthlyRatePerSeat) : null,
-        movingCapacityTons: dto.movingCapacityTons ? Number(dto.movingCapacityTons) : null,
+        pricePerSeat: dto.pricePerSeat !== undefined ? Number(dto.pricePerSeat) : null,
+        availableSeats: dto.availableSeats !== undefined ? Number(dto.availableSeats) : null,
+        monthlyRatePerSeat:
+          dto.monthlyRatePerSeat !== undefined ? Number(dto.monthlyRatePerSeat) : null,
+        movingCapacityTons:
+          dto.movingCapacityTons !== undefined ? Number(dto.movingCapacityTons) : null,
         helpersAvailable: dto.helpersAvailable !== undefined ? dto.helpersAvailable : false,
-        helperRate: dto.helperRate ? Number(dto.helperRate) : null,
+        helperRate: dto.helperRate !== undefined ? Number(dto.helperRate) : null,
         serviceConfig: dto.serviceConfig || null,
       },
     });
@@ -226,11 +281,11 @@ export class ListingService {
         });
       }
     } else {
-      // Demo placeholder
       await this.prisma.listingImage.create({
         data: {
           listingId: listing.id,
-          originalUrl: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80',
+          originalUrl:
+            'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80',
           isPrimary: true,
           displayOrder: 0,
         },
@@ -244,40 +299,54 @@ export class ListingService {
     };
   }
 
-  async submitListing(listingId: string, userId: string) {
+  async submitListing(listingId: string, userId: string, userRole?: string) {
     const listing = await this.prisma.vehicleListing.findUnique({
       where: { id: listingId },
       include: { lister: true },
     });
-    if (!listing) throw new NotFoundException('Listing not found');
+    if (!listing || listing.deletedAt) throw new NotFoundException('Listing not found');
 
-    // Verify ownership
-    if (listing.lister.userId !== userId) {
-      throw new BadRequestException('Not authorized to modify this listing');
+    if (listing.lister.userId !== userId && userRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Not authorized to modify this listing');
     }
 
-    // Check active subscription
-    const activeSub = await this.prisma.subscription.findFirst({
-      where: { userId, status: 'ACTIVE' },
+    const now = new Date();
+    const activeSubs = await this.prisma.subscription.findMany({
+      where: { userId: listing.lister.userId, status: 'ACTIVE' },
       include: { plan: true },
+      orderBy: { createdAt: 'desc' },
     });
+    const activeSub = activeSubs.find((s) => !s.expiresAt || s.expiresAt > now);
 
     if (!activeSub) {
       return {
         success: false,
         requiresSubscription: true,
-        message: 'An active subscription is required to submit and publish vehicle listings.',
+        message: 'An active non-expired subscription is required to submit and publish vehicle listings.',
       };
     }
 
-    // Check quota
-    if (activeSub.plan.maxListings) {
+    let maxAllowed = activeSub.plan.maxListings;
+    if (listing.lister.operatingHours) {
+      try {
+        const parsed = JSON.parse(listing.lister.operatingHours);
+        if (typeof parsed.customListingQuota === 'number' && parsed.customListingQuota >= 0) {
+          maxAllowed = parsed.customListingQuota;
+        }
+      } catch {}
+    }
+
+    if (maxAllowed !== null && maxAllowed !== undefined) {
       const liveCount = await this.prisma.vehicleListing.count({
-        where: { listerId: listing.listerId, status: { in: ['LIVE', 'PENDING_APPROVAL'] } },
+        where: {
+          listerId: listing.listerId,
+          status: { in: ['LIVE', 'PENDING_APPROVAL'] },
+          deletedAt: null,
+        },
       });
-      if (liveCount >= activeSub.plan.maxListings) {
+      if (liveCount >= maxAllowed) {
         throw new BadRequestException(
-          `Your subscription plan (${activeSub.plan.name}) allows up to ${activeSub.plan.maxListings} listings. Limit reached.`,
+          `Your subscription plan (${activeSub.plan.name}) allows up to ${maxAllowed} listings. Limit reached.`,
         );
       }
     }
@@ -298,10 +367,10 @@ export class ListingService {
     const lister = await this.prisma.listerProfile.findUnique({
       where: { userId },
     });
-    if (!lister) throw new BadRequestException('Lister profile not found');
+    if (!lister) throw new NotFoundException('Lister profile not found');
 
     const listings = await this.prisma.vehicleListing.findMany({
-      where: { listerId: lister.id },
+      where: { listerId: lister.id, deletedAt: null },
       include: {
         category: true,
         manufacturer: true,
@@ -312,83 +381,121 @@ export class ListingService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return { success: true, data: listings };
+    return { success: true, data: sanitizeRecordUsers(listings) };
   }
 
-  async createPublicListing(body: any) {
-    let effectiveUserId = body.userId;
-    let listerProfile = null;
-
-    if (effectiveUserId) {
-      listerProfile = await this.prisma.listerProfile.findUnique({
-        where: { userId: effectiveUserId },
-      });
+  async createPublicListing(body: any, userId: string, userRole: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { listerProfile: true },
+    });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException('Authenticated user not found');
     }
 
-    const phone = body.listerPhone || '+923001234567';
+    const isStaff = ['SUPER_ADMIN', 'AGENT'].includes(userRole);
+    let listerProfile = user.listerProfile;
 
     if (!listerProfile) {
-      let user = await this.prisma.user.findFirst({
-        where: { phone },
-        include: { listerProfile: true },
+      if (!isStaff) {
+        throw new BadRequestException('A lister profile is required to publish a vehicle listing.');
+      }
+      listerProfile = await this.prisma.listerProfile.create({
+        data: {
+          userId: user.id,
+          firstName: body.listerName?.split(' ')[0] || 'Platform',
+          lastName: body.listerName?.split(' ').slice(1).join(' ') || 'Host',
+          businessName: body.businessName || 'Platform Fleet',
+          city: body.city || 'Lahore',
+          listerType:
+            body.listerProfileType === 'BUSINESS' ? 'BUSINESS_LISTER' : 'INDIVIDUAL_LISTER',
+          identityVerified: true,
+          verificationStatus: 'VERIFIED',
+        },
       });
-
-      if (!user) {
-        const pkCountry = await this.prisma.country.findFirst({ where: { code: 'PK' } });
-        user = await this.prisma.user.create({
-          data: {
-            phone,
-            phoneCountryCode: '+92',
-            userType: 'INDIVIDUAL_LISTER',
-            accountStatus: 'APPROVED',
-            countryId: pkCountry ? pkCountry.id : 'demo-country-pk',
-          },
-          include: { listerProfile: true },
-        });
-      }
-
-      effectiveUserId = user.id;
-
-      if (!user.listerProfile) {
-        listerProfile = await this.prisma.listerProfile.create({
-          data: {
-            userId: user.id,
-            firstName: body.listerName?.split(' ')[0] || 'Muhammad',
-            lastName: body.listerName?.split(' ').slice(1).join(' ') || 'Partner',
-            businessName: body.businessName || `${body.listerName || 'Partner'} Fleet`,
-            taxNumber: body.businessTaxNumber || body.taxNumber || null,
-            businessAddress: body.businessAddress || body.address || null,
-            city: body.city || 'Lahore',
-            listerType: body.listerProfileType === 'BUSINESS' ? 'BUSINESS_LISTER' : 'INDIVIDUAL_LISTER',
-            identityVerified: true,
-            verificationStatus: 'VERIFIED',
-          },
-        });
-      } else {
-        listerProfile = user.listerProfile;
-      }
     }
 
-    // Resolve category, manufacturer, model
-    let category = await this.prisma.vehicleCategory.findFirst({
-      where: { name: { contains: body.category || 'Car' } },
-    });
-    if (!category) category = await this.prisma.vehicleCategory.findFirst();
+    const isDraft = Boolean(body.isDraft || body.status === 'DRAFT');
 
-    let manufacturer = await this.prisma.vehicleManufacturer.findFirst({
-      where: { name: { contains: body.manufacturer || 'Toyota' } },
-    });
-    if (!manufacturer) manufacturer = await this.prisma.vehicleManufacturer.findFirst();
+    // Enforce active subscription + quota for non-draft non-staff listings
+    let nextStatus = isDraft ? 'DRAFT' : 'PENDING_APPROVAL';
+    if (!isDraft && !isStaff) {
+      const now = new Date();
+      const subs = await this.prisma.subscription.findMany({
+        where: { userId: user.id, status: 'ACTIVE' },
+        include: { plan: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const activeSub = subs.find((s) => !s.expiresAt || s.expiresAt > now);
+      if (!activeSub) {
+        nextStatus = 'PENDING_PAYMENT';
+      } else {
+        let maxAllowed = activeSub.plan.maxListings;
+        if (listerProfile.operatingHours) {
+          try {
+            const parsed = JSON.parse(listerProfile.operatingHours);
+            if (typeof parsed.customListingQuota === 'number' && parsed.customListingQuota >= 0) {
+              maxAllowed = parsed.customListingQuota;
+            }
+          } catch {}
+        }
 
-    let model = await this.prisma.vehicleModel.findFirst({
-      where: { name: { contains: body.model || 'Corolla' } },
-    });
-    if (!model) model = await this.prisma.vehicleModel.findFirst();
+        if (maxAllowed !== null && maxAllowed !== undefined) {
+          const currentCount = await this.prisma.vehicleListing.count({
+            where: {
+              listerId: listerProfile.id,
+              status: { in: ['LIVE', 'PENDING_APPROVAL'] },
+              deletedAt: null,
+            },
+          });
+          if (currentCount >= maxAllowed) {
+            throw new BadRequestException(
+              `Your subscription plan (${activeSub.plan.name}) allows up to ${maxAllowed} active/pending listings.`,
+            );
+          }
+        }
+      }
+    } else if (!isDraft && isStaff && body.status === 'LIVE') {
+      nextStatus = 'LIVE';
+    }
 
-    const pkCountry = await this.prisma.country.findFirst({ where: { code: 'PK' } });
-    const listingRef = `LST-${Date.now().toString().slice(-6)}`;
+    // Resolve category, manufacturer, model without hardcoded invalid IDs
+    const category = body.categoryId
+      ? await this.prisma.vehicleCategory.findUnique({ where: { id: body.categoryId } })
+      : await this.prisma.vehicleCategory.findFirst({
+          where: body.category ? { name: { contains: body.category } } : undefined,
+        });
+    if (!category) {
+      throw new BadRequestException('Valid vehicle category is required.');
+    }
 
-    // Build enriched additionalSpecs JSON for the new fields requested
+    const manufacturer = body.manufacturerId
+      ? await this.prisma.vehicleManufacturer.findUnique({ where: { id: body.manufacturerId } })
+      : await this.prisma.vehicleManufacturer.findFirst({
+          where: body.manufacturer ? { name: { contains: body.manufacturer } } : { categoryId: category.id },
+        });
+    if (!manufacturer) {
+      throw new BadRequestException('Valid vehicle manufacturer is required.');
+    }
+
+    const model = body.modelId
+      ? await this.prisma.vehicleModel.findUnique({ where: { id: body.modelId } })
+      : await this.prisma.vehicleModel.findFirst({
+          where: body.model
+            ? { name: { contains: body.model }, manufacturerId: manufacturer.id }
+            : { manufacturerId: manufacturer.id },
+        });
+    if (!model) {
+      throw new BadRequestException('Valid vehicle model is required.');
+    }
+
+    const dailyRate = body.dailyRate !== undefined ? Number(body.dailyRate) : 8500;
+    if (!Number.isFinite(dailyRate) || dailyRate < 0) {
+      throw new BadRequestException('Invalid dailyRate');
+    }
+
+    const listingRef = `LST-${Date.now().toString().slice(-6)}-${randomBytes(3).toString('hex').toUpperCase()}`;
+
     const additionalSpecs = JSON.stringify({
       googleMapsUrl: body.googleMapsUrl || null,
       websiteUrl: body.websiteUrl || null,
@@ -405,34 +512,46 @@ export class ListingService {
       secondaryPhone: body.secondaryPhone || null,
       seats: Number(body.seats) || 5,
       hasAc: body.hasAc !== undefined ? !!body.hasAc : true,
-      driverOption: body.driverOption || (body.driverMandatory ? 'WITH_DRIVER' : body.driverAvailable ? 'BOTH' : 'WITHOUT_DRIVER'),
+      driverOption:
+        body.driverOption ||
+        (body.driverMandatory ? 'WITH_DRIVER' : body.driverAvailable ? 'BOTH' : 'WITHOUT_DRIVER'),
     });
 
-    const isDraft = body.isDraft || body.status === 'DRAFT';
-    const driverMandatory = body.driverOption === 'WITH_DRIVER' ? true : (body.driverOption === 'WITHOUT_DRIVER' ? false : !!body.driverMandatory);
-    const driverAvailable = body.driverOption === 'WITHOUT_DRIVER' ? false : (body.driverAvailable !== undefined ? !!body.driverAvailable : true);
+    const driverMandatory =
+      body.driverOption === 'WITH_DRIVER'
+        ? true
+        : body.driverOption === 'WITHOUT_DRIVER'
+          ? false
+          : !!body.driverMandatory;
+    const driverAvailable =
+      body.driverOption === 'WITHOUT_DRIVER'
+        ? false
+        : body.driverAvailable !== undefined
+          ? !!body.driverAvailable
+          : true;
 
     const listing = await this.prisma.vehicleListing.create({
       data: {
         listingRef,
         listerId: listerProfile.id,
-        countryId: pkCountry ? pkCountry.id : 'demo-country-pk',
-        categoryId: category ? category.id : 'cat-cars',
-        manufacturerId: manufacturer ? manufacturer.id : 'mfg-toyota',
-        modelId: model ? model.id : 'mdl-corolla',
+        countryId: user.countryId,
+        categoryId: category.id,
+        manufacturerId: manufacturer.id,
+        modelId: model.id,
         productionYear: Number(body.productionYear) || 2024,
         colour: body.colour || 'White',
-        registrationNumber: body.registrationNumber || `LEB-${Math.floor(1000 + Math.random() * 9000)}`,
-        engineNumber: body.engineNumber || `1NZ-${Math.floor(100000 + Math.random() * 900000)}`,
-        chassisNumber: body.chassisNumber || `NZE-${Math.floor(1000000 + Math.random() * 9000000)}`,
+        registrationNumber: body.registrationNumber || `PENDING-${listingRef}`,
+        engineNumber: body.engineNumber || null,
+        chassisNumber: body.chassisNumber || null,
         city: body.city || 'Lahore',
-        area: body.area || 'DHA Phase 5',
-        latitude: body.latitude ? Number(body.latitude) : 31.5204,
-        longitude: body.longitude ? Number(body.longitude) : 74.3587,
-        dailyRate: Number(body.dailyRate) || 8500,
-        dailyRateWithDriver: body.dailyRateWithDriver ? Number(body.dailyRateWithDriver) : null,
-        weeklyRate: body.weeklyRate ? Number(body.weeklyRate) : null,
-        monthlyRate: body.monthlyRate ? Number(body.monthlyRate) : null,
+        area: body.area || null,
+        latitude: body.latitude !== undefined ? Number(body.latitude) : null,
+        longitude: body.longitude !== undefined ? Number(body.longitude) : null,
+        dailyRate,
+        dailyRateWithDriver:
+          body.dailyRateWithDriver !== undefined ? Number(body.dailyRateWithDriver) : null,
+        weeklyRate: body.weeklyRate !== undefined ? Number(body.weeklyRate) : null,
+        monthlyRate: body.monthlyRate !== undefined ? Number(body.monthlyRate) : null,
         driverMandatory,
         driverAvailable,
         transmission: body.transmission || 'AUTOMATIC',
@@ -444,23 +563,33 @@ export class ListingService {
         routeDetails: body.routeDetails || null,
         morningPickupTime: body.morningPickupTime || null,
         eveningDropTime: body.eveningDropTime || null,
-        pricePerSeat: body.pricePerSeat ? Number(body.pricePerSeat) : null,
-        availableSeats: body.seats ? Number(body.seats) : (body.availableSeats ? Number(body.availableSeats) : 5),
-        monthlyRatePerSeat: body.monthlyRatePerSeat ? Number(body.monthlyRatePerSeat) : null,
-        movingCapacityTons: body.movingCapacityTons ? Number(body.movingCapacityTons) : null,
+        pricePerSeat: body.pricePerSeat !== undefined ? Number(body.pricePerSeat) : null,
+        availableSeats: body.seats
+          ? Number(body.seats)
+          : body.availableSeats
+            ? Number(body.availableSeats)
+            : 5,
+        monthlyRatePerSeat:
+          body.monthlyRatePerSeat !== undefined ? Number(body.monthlyRatePerSeat) : null,
+        movingCapacityTons:
+          body.movingCapacityTons !== undefined ? Number(body.movingCapacityTons) : null,
         helpersAvailable: !!body.helpersAvailable,
-        helperRate: body.helperRate ? Number(body.helperRate) : null,
+        helperRate: body.helperRate !== undefined ? Number(body.helperRate) : null,
         currencyCode: 'PKR',
-        status: isDraft ? 'DRAFT' : 'LIVE',
+        status: nextStatus,
         additionalSpecs,
       },
     });
 
-    // Save images
     const rawImages = body.images || body.imageUrls || (body.imageUrl ? [body.imageUrl] : []);
     if (rawImages.length > 0) {
       for (let i = 0; i < rawImages.length; i++) {
-        const url = typeof rawImages[i] === 'string' ? rawImages[i] : (rawImages[i].url || rawImages[i].originalUrl);
+        const item = rawImages[i];
+        if (!item) continue;
+        const url =
+          typeof item === 'string'
+            ? item
+            : item.url || item.originalUrl;
         if (url) {
           await this.prisma.listingImage.create({
             data: {
@@ -476,7 +605,8 @@ export class ListingService {
       await this.prisma.listingImage.create({
         data: {
           listingId: listing.id,
-          originalUrl: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1200&q=80',
+          originalUrl:
+            'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1200&q=80',
           isPrimary: true,
           displayOrder: 0,
         },
@@ -487,7 +617,14 @@ export class ListingService {
       success: true,
       data: listing,
       listingRef,
-      message: 'Vehicle listing registered and published successfully.',
+      message:
+        nextStatus === 'LIVE'
+          ? 'Vehicle listing published successfully.'
+          : nextStatus === 'PENDING_PAYMENT'
+            ? 'Vehicle listing saved. Activate a subscription to submit for review.'
+            : nextStatus === 'DRAFT'
+              ? 'Vehicle listing draft saved.'
+              : 'Vehicle listing submitted for verification.',
     };
   }
 }

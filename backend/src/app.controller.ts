@@ -1,10 +1,14 @@
-import { Controller, Get, Req, Res } from '@nestjs/common';
+import { Controller, Get, Optional, Req, Res } from '@nestjs/common';
 import { AppService } from './app.service.js';
+import { PrismaService } from './database/prisma.service.js';
 import type { Request, Response } from 'express';
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly appService: AppService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
 
   @Get()
   getHello(@Req() req?: Request, @Res({ passthrough: true }) res?: Response) {
@@ -58,7 +62,7 @@ export class AppController {
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
           <span class="text-xl font-bold text-white">Online & Healthy</span>
         </div>
-        <div class="text-xs text-slate-500 mt-2">Port 3001 · NestJS 12 + Prisma</div>
+        <div class="text-xs text-slate-500 mt-2">Port 3001 · NestJS 11 + Prisma</div>
       </div>
 
       <div class="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl">
@@ -77,8 +81,8 @@ export class AppController {
 
       <div class="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl">
         <div class="text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Database</div>
-        <div class="text-xl font-bold text-white">SQLite dev.db</div>
-        <div class="text-xs text-slate-500 mt-2">26 Models Seeded</div>
+        <div class="text-xl font-bold text-white">Neon PostgreSQL</div>
+        <div class="text-xs text-slate-500 mt-2">34 Models Migrated</div>
       </div>
     </div>
 
@@ -173,10 +177,13 @@ export class AppController {
   }
 
   @Get('health')
-  getHealth() {
+  async getHealth() {
+    const dbHealth = this.prisma ? await this.prisma.checkHealth() : { connected: false };
     return {
       status: 'ok',
       service: 'Global Vehicle Rental Marketplace API',
+      database: this.prisma ? (dbHealth.connected ? 'connected' : 'unavailable') : 'uninitialized',
+      ...(dbHealth.latencyMs !== undefined ? { dbLatencyMs: dbHealth.latencyMs } : {}),
       timestamp: new Date().toISOString(),
     };
   }

@@ -1,12 +1,46 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  sanitizeListerForPublic,
+  sanitizeListingForPublic,
+  sanitizeRecordUsers,
+} from '../../common/utils/sanitize.js';
+
+const PUBLIC_DRIVER_SELECT = {
+  id: true,
+  userId: true,
+  firstName: true,
+  lastName: true,
+  displayName: true,
+  licenceClass: true,
+  city: true,
+  profileImageUrl: true,
+  identityVerified: true,
+  licenceVerified: true,
+  ratingAverage: true,
+  ratingCount: true,
+  totalTrips: true,
+  availabilityStatus: true,
+  verificationStatus: true,
+  experience: true,
+  languages: true,
+  createdAt: true,
+  user: {
+    select: {
+      id: true,
+      phone: true,
+      phoneCountryCode: true,
+      accountStatus: true,
+      country: true,
+    },
+  },
+} as const;
 
 @Injectable()
 export class UserService {
   constructor(private prisma: PrismaService) {}
 
   async getDrivers(city?: string) {
-    // Check master toggle
     const toggleSetting = await this.prisma.platformSettings.findUnique({
       where: { key: 'DRIVER_PORTAL_ENABLED' },
     });
@@ -26,23 +60,13 @@ export class UserService {
 
     const where: any = {
       availabilityStatus: 'AVAILABLE',
-      user: { accountStatus: 'APPROVED' },
+      user: { accountStatus: 'APPROVED', deletedAt: null },
     };
     if (city) where.city = { contains: city };
 
     const drivers = await this.prisma.driverProfile.findMany({
       where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            phone: true,
-            phoneCountryCode: true,
-            accountStatus: true,
-            country: true,
-          },
-        },
-      },
+      select: PUBLIC_DRIVER_SELECT,
       orderBy: { ratingAverage: 'desc' },
     });
 
@@ -54,19 +78,12 @@ export class UserService {
   }
 
   async getDriverById(id: string) {
-    const driver = await this.prisma.driverProfile.findUnique({
-      where: { id },
-      include: {
-        user: {
-          select: {
-            id: true,
-            phone: true,
-            phoneCountryCode: true,
-            accountStatus: true,
-            createdAt: true,
-          },
-        },
+    const driver = await this.prisma.driverProfile.findFirst({
+      where: {
+        id,
+        user: { accountStatus: 'APPROVED', deletedAt: null },
       },
+      select: PUBLIC_DRIVER_SELECT,
     });
 
     if (!driver) {
@@ -89,6 +106,13 @@ export class UserService {
   }
 
   async toggleSavedVehicle(userId: string, listingId: string) {
+    const listing = await this.prisma.vehicleListing.findUnique({
+      where: { id: listingId },
+    });
+    if (!listing || listing.deletedAt) {
+      throw new NotFoundException('Vehicle listing not found');
+    }
+
     const existing = await this.prisma.savedVehicle.findUnique({
       where: {
         customerId_listingId: {
@@ -133,7 +157,7 @@ export class UserService {
 
     return {
       success: true,
-      data: saved.map((s) => s.listing),
+      data: saved.map((s) => sanitizeListingForPublic(s.listing, false)),
     };
   }
 
@@ -148,12 +172,27 @@ export class UserService {
             images: true,
           },
         },
-        driver: true,
+        driver: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            displayName: true,
+            city: true,
+            ratingAverage: true,
+            profileImageUrl: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
 
-    return { success: true, data: bookings };
+    const sanitized = (sanitizeRecordUsers(bookings) as any[]).map((b) => ({
+      ...b,
+      listing: b.listing ? sanitizeListingForPublic(b.listing, false) : b.listing,
+    }));
+
+    return { success: true, data: sanitized };
   }
 
   async getCustomerLeads(userId: string) {
@@ -172,6 +211,12 @@ export class UserService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return { success: true, data: leads };
+    const sanitized = (sanitizeRecordUsers(leads) as any[]).map((lead) => ({
+      ...lead,
+      listing: lead.listing ? sanitizeListingForPublic(lead.listing, false) : lead.listing,
+      lister: lead.lister ? sanitizeListerForPublic(lead.lister) : lead.lister,
+    }));
+
+    return { success: true, data: sanitized };
   }
 }

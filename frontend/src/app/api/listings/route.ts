@@ -2,6 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
 import { isValidYouTubeUrl } from '@/lib/youtubeHelper';
+import {
+  checkListingContentSafety,
+  DEFAULT_LISTING_MODERATION_POLICY,
+} from '@/lib/listingModeration';
+import {
+  jsonError,
+  safeApiError,
+  requireRoles,
+  validateCsrfOrigin,
+  isValidUuid,
+  sanitizePlainText,
+  sanitizeSafeUrl,
+  parsePositiveNumber,
+  parseNonNegativeNumber,
+  parseIntInRange,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -12,59 +28,99 @@ const NO_STORE_HEADERS = {
 };
 
 /**
- * GET /api/listings - Fetch active vehicle listings (or owner's listings) from Neon DB
+ * GET /api/listings - Fetch active vehicle listings (or owner's/admin's listings) from Neon DB
  */
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const city = searchParams.get('city');
-    const category = searchParams.get('category');
+    const city = searchParams.get('city') ? sanitizePlainText(searchParams.get('city'), 50) : null;
+    const category = searchParams.get('category') ? sanitizePlainText(searchParams.get('category'), 50) : null;
     const ownerId = searchParams.get('ownerId');
-    const includePaused = searchParams.get('includePaused') === 'true';
+    const requestedIncludePaused = searchParams.get('includePaused') === 'true';
+
+    if (ownerId && !isValidUuid(ownerId)) {
+      return jsonError('Invalid ownerId UUID format.', 400);
+    }
+
+    const session = await getSessionFromRequest(req);
+    const isStaff = session?.role === 'SUPER_ADMIN' || session?.role === 'AGENT';
+    const isOwnerQuery = Boolean(ownerId && session?.id === ownerId);
+    const canSeePaused = isStaff || isOwnerQuery;
+    const includePaused = requestedIncludePaused && canSeePaused;
 
     const sql = getNeonSqlClient();
+
+    // Auto-promote clean paid-subscriber listings whose scheduled auto_approve_at has elapsed
+    await sql`
+      UPDATE vehicle_listings
+      SET moderation_status = 'APPROVED',
+          approval_status = 'APPROVED',
+          is_paused = false,
+          pause_reason = NULL,
+          updated_at = NOW()
+      WHERE is_suspicious = false
+        AND moderation_status = 'PENDING_APPROVAL'
+        AND auto_approve_at IS NOT NULL
+        AND auto_approve_at <= NOW();
+    `.catch(() => {});
 
     let rows;
     if (ownerId) {
       rows = await sql`
-        SELECT 
+        SELECT
           v.id, v.owner_id, v.title, v.brand, v.model, v.model_year, v.category,
           v.registration_number, v.city, v.pickup_address, v.daily_rate_pkr,
-          v.with_driver, v.transmission, v.fuel_type, v.is_paused, v.pause_reason,
-          v.image_gallery, v.youtube_url, v.created_at,
-          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city
+          v.weekly_rate_pkr, v.monthly_rate_pkr, v.with_driver_rate_pkr,
+          v.with_driver, v.transmission, v.fuel_type, v.seats, v.color,
+          v.description, v.features, v.unavailable_dates,
+          v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
+          v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
+          v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          u.subscription_status, u.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
-        WHERE v.owner_id::text = ${ownerId}
-        ORDER BY v.created_at DESC;
+        WHERE v.owner_id = ${ownerId}::uuid
+          AND (${canSeePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
+        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
       rows = await sql`
-        SELECT 
+        SELECT
           v.id, v.owner_id, v.title, v.brand, v.model, v.model_year, v.category,
           v.registration_number, v.city, v.pickup_address, v.daily_rate_pkr,
-          v.with_driver, v.transmission, v.fuel_type, v.is_paused, v.pause_reason,
-          v.image_gallery, v.youtube_url, v.created_at,
-          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city
+          v.weekly_rate_pkr, v.monthly_rate_pkr, v.with_driver_rate_pkr,
+          v.with_driver, v.transmission, v.fuel_type, v.seats, v.color,
+          v.description, v.features, v.unavailable_dates,
+          v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
+          v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
+          v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          u.subscription_status, u.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
-        WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(u.is_blocked, false) = false))
+        WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
           AND LOWER(v.city) = LOWER(${city})
-        ORDER BY v.created_at DESC
+        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC
         LIMIT 100;
       `;
     } else {
       rows = await sql`
-        SELECT 
+        SELECT
           v.id, v.owner_id, v.title, v.brand, v.model, v.model_year, v.category,
           v.registration_number, v.city, v.pickup_address, v.daily_rate_pkr,
-          v.with_driver, v.transmission, v.fuel_type, v.is_paused, v.pause_reason,
-          v.image_gallery, v.youtube_url, v.created_at,
-          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city
+          v.weekly_rate_pkr, v.monthly_rate_pkr, v.with_driver_rate_pkr,
+          v.with_driver, v.transmission, v.fuel_type, v.seats, v.color,
+          v.description, v.features, v.unavailable_dates,
+          v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
+          v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
+          v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          u.subscription_status, u.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
-        WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY v.created_at DESC
+        WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
+        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC
         LIMIT 100;
       `;
     }
@@ -77,12 +133,8 @@ export async function GET(req: NextRequest) {
       { success: true, listings: filtered, count: filtered.length },
       { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('Listings GET error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch listings' },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch listings.');
   }
 }
 
@@ -90,13 +142,19 @@ export async function GET(req: NextRequest) {
  * POST /api/listings - Create a new vehicle listing in Neon DB
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized: Login required' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
     const {
       title,
       brand,
@@ -104,29 +162,59 @@ export async function POST(req: NextRequest) {
       modelYear,
       category,
       registrationNumber,
+      smartCardDocUrl,
       city,
       pickupAddress,
       dailyRatePkr,
+      weeklyRatePkr,
+      monthlyRatePkr,
+      withDriverRatePkr,
       withDriver,
       transmission,
       fuelType,
+      seats,
+      color,
+      description,
+      features,
+      unavailableDates,
       imageGallery,
       youtubeUrl,
-    } = body;
+      adTier,
+    } = body as Record<string, unknown>;
 
     if (youtubeUrl && String(youtubeUrl).trim() && !isValidYouTubeUrl(String(youtubeUrl))) {
-      return NextResponse.json(
-        { success: false, error: 'Only valid YouTube video links (youtube.com or youtu.be) are accepted.' },
-        { status: 400, headers: NO_STORE_HEADERS }
-      );
+      return jsonError('Only valid YouTube video links (youtube.com or youtu.be) are accepted.', 400);
     }
 
-    if (!title && !(brand && model)) {
-      return NextResponse.json({ success: false, error: 'Vehicle title or brand/model is required.' }, { status: 400, headers: NO_STORE_HEADERS });
+    const cleanTitle = sanitizePlainText(title, 150);
+    const cleanBrand = sanitizePlainText(brand, 50);
+    const cleanModel = sanitizePlainText(model, 50);
+
+    if (!cleanTitle && !(cleanBrand && cleanModel)) {
+      return jsonError('Vehicle title or brand/model is required.', 400);
     }
+
+    const parsedDailyRate = dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : 6500;
+    if (parsedDailyRate === null) {
+      return jsonError('dailyRatePkr must be a positive number.', 400);
+    }
+
+    const parsedYear = modelYear !== undefined ? parseIntInRange(modelYear, 1980, 2030) : 2024;
+    if (parsedYear === null) {
+      return jsonError('modelYear must be an integer between 1980 and 2030.', 400);
+    }
+
+    const parsedSeats = seats !== undefined ? parseIntInRange(seats, 1, 60) : 5;
+    if (parsedSeats === null) {
+      return jsonError('seats must be an integer between 1 and 60.', 400);
+    }
+
+    const parsedWeekly = weeklyRatePkr !== undefined && weeklyRatePkr !== null ? parseNonNegativeNumber(weeklyRatePkr, 20_000_000) : null;
+    const parsedMonthly = monthlyRatePkr !== undefined && monthlyRatePkr !== null ? parseNonNegativeNumber(monthlyRatePkr, 50_000_000) : null;
+    const parsedDriverRate = withDriverRatePkr !== undefined && withDriverRatePkr !== null ? parseNonNegativeNumber(withDriverRatePkr, 500_000) : null;
 
     const sql = getNeonSqlClient();
-    const targetCity = city || session.city || 'Karachi';
+    const targetCity = sanitizePlainText(city, 50) || session.city || 'Karachi';
 
     if (session.role !== 'SUPER_ADMIN' && session.role !== 'AGENT') {
       try {
@@ -135,42 +223,149 @@ export async function POST(req: NextRequest) {
           const allowed: string[] = Array.isArray(policyRows[0].value.allowedPartnerCities)
             ? policyRows[0].value.allowedPartnerCities
             : [];
-          if (allowed.length > 0 && !allowed.some((c) => String(c).toLowerCase() === String(targetCity).toLowerCase())) {
-            return NextResponse.json(
-              {
-                success: false,
-                error: `Listing in ${targetCity} is restricted by Admin. Allowed partner cities: ${allowed.join(', ')}.`,
-              },
-              { status: 403, headers: NO_STORE_HEADERS }
+          if (allowed.length > 0 && !allowed.some((c) => String(c).toLowerCase() === targetCity.toLowerCase())) {
+            return jsonError(
+              `Listing in ${targetCity} is restricted by Admin. Allowed partner cities: ${allowed.join(', ')}.`,
+              403
             );
           }
         }
       } catch {}
     }
 
-    const resolvedTitle = title || `${brand} ${model} ${modelYear || 2024}`.trim();
-    const images: string[] = Array.isArray(imageGallery) ? imageGallery.filter(Boolean) : [];
+    const resolvedTitle = cleanTitle || `${cleanBrand} ${cleanModel} ${parsedYear}`.trim();
+    const images: string[] = [];
+    if (Array.isArray(imageGallery)) {
+      for (const u of imageGallery.slice(0, 15)) {
+        if (u !== undefined && u !== null && String(u).trim() !== '') {
+          const safeImg = sanitizeSafeUrl(u, 1000);
+          if (!safeImg) {
+            return jsonError('Invalid URL in imageGallery. Only https:// or relative / paths are allowed.', 400);
+          }
+          images.push(safeImg);
+        }
+      }
+    }
+    let cleanSmartCardUrl: string | null = null;
+    if (smartCardDocUrl !== undefined && smartCardDocUrl !== null && String(smartCardDocUrl).trim() !== '') {
+      cleanSmartCardUrl = sanitizeSafeUrl(smartCardDocUrl, 500);
+      if (!cleanSmartCardUrl) {
+        return jsonError('Invalid smartCardDocUrl. Only https:// or relative / paths are allowed.', 400);
+      }
+    }
+    const cleanFeatures: string[] = Array.isArray(features)
+      ? features.map((f) => sanitizePlainText(f, 80)).filter(Boolean).slice(0, 30)
+      : [];
+    const cleanUnavailable: string[] = Array.isArray(unavailableDates)
+      ? unavailableDates.map((d) => sanitizePlainText(d, 30)).filter(Boolean).slice(0, 365)
+      : [];
+
+    // Content Safety Filter + Auto-Approval Policy Check
+    const safety = checkListingContentSafety([
+      resolvedTitle,
+      cleanBrand,
+      cleanModel,
+      sanitizePlainText(category, 50),
+      sanitizePlainText(pickupAddress, 250),
+      description ? sanitizePlainText(description, 2000) : '',
+      cleanFeatures,
+    ]);
+
+    let ownerSubActive = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    try {
+      const uRows = await sql`SELECT subscription_status FROM users WHERE id = ${session.id}::uuid LIMIT 1;`;
+      if (uRows[0]?.subscription_status === 'ACTIVE') {
+        ownerSubActive = true;
+      }
+    } catch {}
+
+    let modPolicy = DEFAULT_LISTING_MODERATION_POLICY;
+    try {
+      const mRows = await sql`SELECT value FROM system_settings WHERE key = 'listing_moderation_policy' LIMIT 1;`;
+      if (mRows[0]?.value) {
+        modPolicy = {
+          autoApprovePaidSubscribers: Boolean(mRows[0].value.autoApprovePaidSubscribers),
+          autoApproveDelayMinutes: Math.max(0, Number(mRows[0].value.autoApproveDelayMinutes || 0)),
+        };
+      }
+    } catch {}
+
+    const normalizedAdTier = String(adTier || 'NORMAL').toUpperCase() === 'FEATURED' ? 'FEATURED' : 'NORMAL';
+    const isFeaturedBool = normalizedAdTier === 'FEATURED';
+
+    let moderationStatus = 'PENDING_APPROVAL';
+    let approvalStatus = 'PENDING';
+    let isPaused = true;
+    let pauseReason: string | null = ownerSubActive
+      ? 'Awaiting Admin/Agent Approval'
+      : 'Awaiting Active Subscription & Approval';
+    let autoApproveAt: string | null = null;
+
+    if (safety.flagged) {
+      moderationStatus = 'SUSPICIOUS';
+      approvalStatus = 'PENDING';
+      isPaused = true;
+      pauseReason = safety.reason;
+      autoApproveAt = null;
+    } else if (ownerSubActive && modPolicy.autoApprovePaidSubscribers) {
+      if (modPolicy.autoApproveDelayMinutes <= 0) {
+        moderationStatus = 'APPROVED';
+        approvalStatus = 'APPROVED';
+        isPaused = false;
+        pauseReason = null;
+        autoApproveAt = new Date().toISOString();
+      } else {
+        moderationStatus = 'PENDING_APPROVAL';
+        approvalStatus = 'PENDING';
+        isPaused = true;
+        pauseReason = `Auto-approves in ${modPolicy.autoApproveDelayMinutes} min`;
+        autoApproveAt = new Date(Date.now() + modPolicy.autoApproveDelayMinutes * 60000).toISOString();
+      }
+    }
 
     const inserted = await sql`
       INSERT INTO vehicle_listings (
         owner_id, title, brand, model, model_year, category,
-        registration_number, city, pickup_address, daily_rate_pkr,
-        with_driver, transmission, fuel_type, is_paused, image_gallery, youtube_url
+        registration_number, smart_card_doc_url, city, pickup_address,
+        daily_rate_pkr, weekly_rate_pkr, monthly_rate_pkr, with_driver_rate_pkr,
+        with_driver, transmission, fuel_type, seats, color,
+        description, features, unavailable_dates, is_paused, pause_reason,
+        is_featured, approval_status, moderation_status, is_suspicious,
+        flagged_words, moderation_note, ad_tier, auto_approve_at,
+        image_gallery, youtube_url
       ) VALUES (
         ${session.id}::uuid,
         ${resolvedTitle},
-        ${brand || resolvedTitle.split(' ')[0] || 'Toyota'},
-        ${model || resolvedTitle.split(' ').slice(1).join(' ') || 'Sedan'},
-        ${Number(modelYear || 2024)},
-        ${category || 'Sedan'},
-        ${registrationNumber || null},
-        ${city || session.city || 'Karachi'},
-        ${pickupAddress || `${city || session.city || 'Karachi'} Central`},
-        ${Number(dailyRatePkr || 6500)},
+        ${cleanBrand || resolvedTitle.split(' ')[0] || 'Toyota'},
+        ${cleanModel || resolvedTitle.split(' ').slice(1).join(' ') || 'Sedan'},
+        ${parsedYear},
+        ${sanitizePlainText(category, 50) || 'Sedan'},
+        ${registrationNumber ? sanitizePlainText(registrationNumber, 50) : null},
+        ${cleanSmartCardUrl},
+        ${targetCity},
+        ${sanitizePlainText(pickupAddress, 250) || `${targetCity} Central`},
+        ${parsedDailyRate},
+        ${parsedWeekly},
+        ${parsedMonthly},
+        ${parsedDriverRate},
         ${Boolean(withDriver)},
-        ${transmission || 'Automatic'},
-        ${fuelType || 'Petrol'},
-        false,
+        ${sanitizePlainText(transmission, 20) || 'Automatic'},
+        ${sanitizePlainText(fuelType, 20) || 'Petrol'},
+        ${parsedSeats},
+        ${color ? sanitizePlainText(color, 30) : null},
+        ${description ? sanitizePlainText(description, 2000) : null},
+        ${cleanFeatures},
+        ${cleanUnavailable},
+        ${isPaused},
+        ${pauseReason},
+        ${isFeaturedBool},
+        ${approvalStatus},
+        ${moderationStatus},
+        ${safety.flagged},
+        ${safety.matchedWords},
+        ${safety.flagged ? safety.reason : null},
+        ${normalizedAdTier},
+        ${autoApproveAt},
         ${images},
         ${youtubeUrl ? String(youtubeUrl).trim() : null}
       )
@@ -181,12 +376,8 @@ export async function POST(req: NextRequest) {
       { success: true, listing: inserted[0], message: 'Vehicle listing published to Neon DB.' },
       { status: 201, headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('Listings POST error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to create listing' },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to create listing.');
   }
 }
 
@@ -194,46 +385,127 @@ export async function POST(req: NextRequest) {
  * PATCH /api/listings - Update or pause/unpause a vehicle listing
  */
 export async function PATCH(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const { id, isPaused, pauseReason, dailyRatePkr, title, city, category, transmission } = body;
-
-    if (!id) {
-      return NextResponse.json({ success: false, error: 'Listing ID is required.' }, { status: 400, headers: NO_STORE_HEADERS });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
     }
 
-    const sql = getNeonSqlClient();
+    const {
+      id,
+      isPaused,
+      pauseReason,
+      dailyRatePkr,
+      weeklyRatePkr,
+      monthlyRatePkr,
+      withDriverRatePkr,
+      title,
+      brand,
+      model,
+      modelYear,
+      city,
+      pickupAddress,
+      category,
+      transmission,
+      fuelType,
+      seats,
+      color,
+      description,
+      features,
+      unavailableDates,
+      imageGallery,
+      youtubeUrl,
+      withDriver,
+      registrationNumber,
+      isFeatured,
+      approvalStatus,
+    } = body as Record<string, unknown>;
+
+    if (!isValidUuid(id)) {
+      return jsonError('Valid listing UUID is required.', 400);
+    }
+
+    if (youtubeUrl && String(youtubeUrl).trim() && !isValidYouTubeUrl(String(youtubeUrl))) {
+      return jsonError('Only valid YouTube video links are accepted.', 400);
+    }
+
+    const parsedDaily = dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null;
+    if (dailyRatePkr !== undefined && parsedDaily === null) {
+      return jsonError('dailyRatePkr must be positive.', 400);
+    }
+
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    const sql = getNeonSqlClient();
+
+    let cleanImages: string[] | null = null;
+    if (Array.isArray(imageGallery)) {
+      cleanImages = [];
+      for (const u of imageGallery.slice(0, 15)) {
+        if (u !== undefined && u !== null && String(u).trim() !== '') {
+          const safeImg = sanitizeSafeUrl(u, 1000);
+          if (!safeImg) {
+            return jsonError('Invalid URL in imageGallery. Only https:// or relative / paths are allowed.', 400);
+          }
+          cleanImages.push(safeImg);
+        }
+      }
+    }
+    const cleanFeatures = Array.isArray(features)
+      ? features.map((f) => sanitizePlainText(f, 80)).filter(Boolean).slice(0, 30)
+      : null;
+    const cleanUnavailable = Array.isArray(unavailableDates)
+      ? unavailableDates.map((d) => sanitizePlainText(d, 30)).filter(Boolean).slice(0, 365)
+      : null;
 
     const updated = await sql`
       UPDATE vehicle_listings
       SET
         is_paused = COALESCE(${typeof isPaused === 'boolean' ? isPaused : null}, is_paused),
-        pause_reason = COALESCE(${pauseReason !== undefined ? pauseReason : null}, pause_reason),
-        daily_rate_pkr = COALESCE(${dailyRatePkr !== undefined ? Number(dailyRatePkr) : null}, daily_rate_pkr),
-        title = COALESCE(${title || null}, title),
-        city = COALESCE(${city || null}, city),
-        category = COALESCE(${category || null}, category),
-        transmission = COALESCE(${transmission || null}, transmission),
+        pause_reason = COALESCE(${pauseReason !== undefined ? sanitizePlainText(pauseReason, 100) : null}, pause_reason),
+        daily_rate_pkr = COALESCE(${parsedDaily}, daily_rate_pkr),
+        weekly_rate_pkr = COALESCE(${weeklyRatePkr !== undefined ? parseNonNegativeNumber(weeklyRatePkr, 20_000_000) : null}, weekly_rate_pkr),
+        monthly_rate_pkr = COALESCE(${monthlyRatePkr !== undefined ? parseNonNegativeNumber(monthlyRatePkr, 50_000_000) : null}, monthly_rate_pkr),
+        with_driver_rate_pkr = COALESCE(${withDriverRatePkr !== undefined ? parseNonNegativeNumber(withDriverRatePkr, 500_000) : null}, with_driver_rate_pkr),
+        title = COALESCE(${title ? sanitizePlainText(title, 150) : null}, title),
+        brand = COALESCE(${brand ? sanitizePlainText(brand, 50) : null}, brand),
+        model = COALESCE(${model ? sanitizePlainText(model, 50) : null}, model),
+        model_year = COALESCE(${modelYear !== undefined ? parseIntInRange(modelYear, 1980, 2030) : null}, model_year),
+        city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
+        pickup_address = COALESCE(${pickupAddress ? sanitizePlainText(pickupAddress, 250) : null}, pickup_address),
+        category = COALESCE(${category ? sanitizePlainText(category, 50) : null}, category),
+        transmission = COALESCE(${transmission ? sanitizePlainText(transmission, 20) : null}, transmission),
+        fuel_type = COALESCE(${fuelType ? sanitizePlainText(fuelType, 20) : null}, fuel_type),
+        seats = COALESCE(${seats !== undefined ? parseIntInRange(seats, 1, 60) : null}, seats),
+        color = COALESCE(${color ? sanitizePlainText(color, 30) : null}, color),
+        description = COALESCE(${description !== undefined ? sanitizePlainText(description, 2000) : null}, description),
+        features = COALESCE(${cleanFeatures}, features),
+        unavailable_dates = COALESCE(${cleanUnavailable}, unavailable_dates),
+        image_gallery = COALESCE(${cleanImages}, image_gallery),
+        youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
+        with_driver = COALESCE(${typeof withDriver === 'boolean' ? withDriver : null}, with_driver),
+        registration_number = COALESCE(${registrationNumber ? sanitizePlainText(registrationNumber, 50) : null}, registration_number),
+        is_featured = COALESCE(${isAdmin && typeof isFeatured === 'boolean' ? isFeatured : null}, is_featured),
+        approval_status = COALESCE(${isAdmin && approvalStatus ? sanitizePlainText(approvalStatus, 30) : null}, approval_status),
         updated_at = NOW()
-      WHERE id::text = ${id}
-        AND (${isAdmin} OR owner_id::text = ${session.id})
+      WHERE id = ${id}::uuid
+        AND (${isAdmin} OR owner_id = ${session.id}::uuid)
       RETURNING *;
     `;
 
     if (updated.length === 0) {
-      return NextResponse.json({ success: false, error: 'Listing not found or unauthorized.' }, { status: 404, headers: NO_STORE_HEADERS });
+      return jsonError('Listing not found or unauthorized.', 404);
     }
 
     return NextResponse.json({ success: true, listing: updated[0] }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Listings PATCH error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to update listing' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update listing.');
   }
 }
 
@@ -241,16 +513,18 @@ export async function PATCH(req: NextRequest) {
  * DELETE /api/listings?id=... - Remove a vehicle listing
  */
 export async function DELETE(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
-    if (!id) {
-      return NextResponse.json({ success: false, error: 'Listing ID required' }, { status: 400, headers: NO_STORE_HEADERS });
+    if (!isValidUuid(id)) {
+      return jsonError('Valid listing UUID is required.', 400);
     }
 
     const sql = getNeonSqlClient();
@@ -258,17 +532,20 @@ export async function DELETE(req: NextRequest) {
 
     const deleted = await sql`
       DELETE FROM vehicle_listings
-      WHERE id::text = ${id}
-        AND (${isAdmin} OR owner_id::text = ${session.id})
+      WHERE id = ${id}::uuid
+        AND (${isAdmin} OR owner_id = ${session.id}::uuid)
       RETURNING id;
     `;
 
+    if (deleted.length === 0) {
+      return jsonError('Listing not found or unauthorized.', 404);
+    }
+
     return NextResponse.json(
-      { success: deleted.length > 0, deletedId: id },
+      { success: true, deletedId: id },
       { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('Listings DELETE error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to delete listing' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to delete listing.');
   }
 }

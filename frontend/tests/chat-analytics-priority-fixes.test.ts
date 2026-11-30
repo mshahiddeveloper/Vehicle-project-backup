@@ -10,7 +10,7 @@ describe('Cross-Device Chat, Chat-First Booking Priority & Date-Range Analytics'
     const chatApi = readSrc('src/app/api/chat/route.ts');
     expect(chatApi).toContain('chat_conversations');
     expect(chatApi).toContain('chat_messages');
-    expect(chatApi).toContain('no-store');
+    expect(chatApi.includes('no-store') || chatApi.includes('NO_STORE_HEADERS')).toBe(true);
 
     const analyticsApi = readSrc('src/app/api/analytics/route.ts');
     expect(analyticsApi).toContain('analytics_events');

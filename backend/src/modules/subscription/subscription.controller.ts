@@ -1,6 +1,19 @@
-import { Controller, Get, Post, Body, Query, Param, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Query,
+  Param,
+  UseGuards,
+  Req,
+  ForbiddenException,
+} from '@nestjs/common';
 import { SubscriptionService } from './subscription.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { SelectPlanDto } from './dto/subscription.dto.js';
 
 @Controller('subscriptions')
 export class SubscriptionController {
@@ -16,20 +29,25 @@ export class SubscriptionController {
 
   @UseGuards(JwtAuthGuard)
   @Post('select')
-  async selectPlan(@Req() req: any, @Body('planId') planId: string) {
-    return this.subscriptionService.selectPlan(req.user.sub, planId);
+  async selectPlan(@CurrentUser('sub') userId: string, @Body() body: SelectPlanDto) {
+    return this.subscriptionService.selectPlan(userId, body.planId);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('my')
-  async getMySubscription(@Req() req: any) {
-    return this.subscriptionService.getUserSubscription(req.user.sub);
+  async getMySubscription(@CurrentUser('sub') userId: string) {
+    return this.subscriptionService.getUserSubscription(userId);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Get('user/:userId')
-  async getUserSubscription(@Param('userId') userId: string) {
+  async getUserSubscription(@Param('userId') userId: string, @Req() req: any) {
+    if (
+      req.user.sub !== userId &&
+      !['SUPER_ADMIN', 'AGENT'].includes(req.user.userType)
+    ) {
+      throw new ForbiddenException('You are not authorized to view another user’s subscription.');
+    }
     return this.subscriptionService.getUserSubscription(userId);
   }
 }
-

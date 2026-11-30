@@ -1,6 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
+import {
+  jsonError,
+  safeApiError,
+  requireSession,
+  requireRoles,
+  validateCsrfOrigin,
+  isValidUuid,
+  sanitizePlainText,
+  parsePositiveNumber,
+  parseNonNegativeNumber,
+  parseIntInRange,
+  normalizePakistaniPhone,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,16 +25,46 @@ const NO_STORE_HEADERS = {
 };
 
 /**
- * GET /api/movers - Fetch Home Shifting & Cargo movers from Neon DB
+ * GET /api/movers - Fetch Home Shifting & Cargo movers OR scoped moving quotes
  */
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const city = searchParams.get('city');
+    const mode = searchParams.get('mode');
+    const city = searchParams.get('city') ? sanitizePlainText(searchParams.get('city'), 50) : null;
     const providerId = searchParams.get('providerId');
-    const includePaused = searchParams.get('includePaused') === 'true';
+    const requestedIncludePaused = searchParams.get('includePaused') === 'true';
 
     const sql = getNeonSqlClient();
+
+    // Mode: quotes inbox (authenticated customer/provider/admin only)
+    if (mode === 'quotes') {
+      const auth = await requireSession(req);
+      if (auth.error) return auth.error;
+      const { session } = auth;
+      const isStaff = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+      const quotes = isStaff
+        ? await sql`SELECT * FROM moving_quotes ORDER BY created_at DESC LIMIT 200;`
+        : await sql`
+            SELECT * FROM moving_quotes
+            WHERE provider_id = ${session.id}::uuid OR customer_id = ${session.id}::uuid
+            ORDER BY created_at DESC
+            LIMIT 100;
+          `;
+
+      return NextResponse.json({ success: true, quotes, count: quotes.length }, { headers: NO_STORE_HEADERS });
+    }
+
+    if (providerId && !isValidUuid(providerId)) {
+      return jsonError('Invalid providerId UUID format.', 400);
+    }
+
+    const session = await getSessionFromRequest(req);
+    const isStaff = session?.role === 'SUPER_ADMIN' || session?.role === 'AGENT';
+    const isOwnerQuery = Boolean(providerId && session?.id === providerId);
+    const canSeePaused = isStaff || isOwnerQuery;
+    const includePaused = requestedIncludePaused && canSeePaused;
 
     let rows;
     if (providerId) {
@@ -28,7 +72,8 @@ export async function GET(req: NextRequest) {
         SELECT m.*, u.phone as owner_phone
         FROM mover_listings m
         LEFT JOIN users u ON u.id = m.provider_id
-        WHERE m.provider_id::text = ${providerId}
+        WHERE m.provider_id = ${providerId}::uuid
+          AND (${canSeePaused} OR (m.is_paused = false AND COALESCE(u.is_blocked, false) = false))
         ORDER BY m.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
@@ -53,9 +98,8 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, movers: rows, count: rows.length }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Movers GET error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to fetch movers' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch movers.');
   }
 }
 
@@ -63,12 +107,25 @@ export async function GET(req: NextRequest) {
  * POST /api/movers - Create mover listing OR submit a moving quote
  */
 export async function POST(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
     const sql = getNeonSqlClient();
 
     // Mode 1: Customer submitting a Moving Quote request
     if (body.action === 'quote') {
+      const clientIp = getClientIp(req);
+      const rl = checkRateLimit(`mquote:${clientIp}`, 20, 15 * 60_000);
+      if (!rl.allowed) {
+        return rateLimitExceededResponse(rl.retryAfterSec);
+      }
+
       const session = await getSessionFromRequest(req);
       const {
         providerId,
@@ -83,7 +140,29 @@ export async function POST(req: NextRequest) {
         hasElevator,
         quotedPricePkr,
         customerPhone,
-      } = body;
+      } = body as Record<string, unknown>;
+
+      if (providerId && !isValidUuid(providerId)) {
+        return jsonError('Invalid providerId UUID.', 400);
+      }
+
+      const parsedDistance = estimatedDistanceKm !== undefined ? parsePositiveNumber(estimatedDistanceKm, 5000) : 15;
+      const parsedHelpers = helpersCount !== undefined ? parseIntInRange(helpersCount, 0, 30) : 2;
+      const parsedFloor = floorNumber !== undefined ? parseIntInRange(floorNumber, 0, 100) : 0;
+      const parsedQuotePrice = quotedPricePkr !== undefined ? parseNonNegativeNumber(quotedPricePkr, 10_000_000) : 8300;
+
+      if (parsedDistance === null || parsedHelpers === null || parsedFloor === null || parsedQuotePrice === null) {
+        return jsonError('Invalid numeric values in moving quote.', 400);
+      }
+
+      const rawPhone = customerPhone || session?.phone || '';
+      const normPhone = rawPhone ? normalizePakistaniPhone(rawPhone) : null;
+      if (rawPhone && (!normPhone || !normPhone.isValid)) {
+        return jsonError('Invalid customerPhone format.', 400);
+      }
+
+      const customerUuid = session?.id && isValidUuid(session.id) ? session.id : null;
+      const providerUuid = providerId && isValidUuid(providerId) ? providerId : null;
 
       const insertedQuote = await sql`
         INSERT INTO moving_quotes (
@@ -91,19 +170,19 @@ export async function POST(req: NextRequest) {
           estimated_distance_km, truck_type, helpers_count, floor_number, has_elevator,
           quoted_price_pkr, customer_phone
         ) VALUES (
-          ${session?.id ? sql`${session.id}::uuid` : sql`NULL`},
-          ${providerId && /^[0-9a-f-]{36}$/i.test(providerId) ? sql`${providerId}::uuid` : sql`NULL`},
-          ${city || 'Karachi'},
-          ${serviceType || 'Home Shifting'},
-          ${pickupAddress || 'Origin Address'},
-          ${dropoffAddress || 'Destination Address'},
-          ${Number(estimatedDistanceKm || 15)},
-          ${truckType || 'Shehzore (2.5 Ton)'},
-          ${Number(helpersCount || 2)},
-          ${Number(floorNumber || 0)},
+          ${customerUuid}::uuid,
+          ${providerUuid}::uuid,
+          ${sanitizePlainText(city, 50) || 'Karachi'},
+          ${sanitizePlainText(serviceType, 60) || 'Home Shifting'},
+          ${sanitizePlainText(pickupAddress, 250) || 'Origin Address'},
+          ${sanitizePlainText(dropoffAddress, 250) || 'Destination Address'},
+          ${parsedDistance},
+          ${sanitizePlainText(truckType, 80) || 'Shehzore (2.5 Ton)'},
+          ${parsedHelpers},
+          ${parsedFloor},
           ${Boolean(hasElevator)},
-          ${Number(quotedPricePkr || 8300)},
-          ${customerPhone || session?.phone || ''}
+          ${parsedQuotePrice},
+          ${normPhone?.waStandard || ''}
         )
         RETURNING *;
       `;
@@ -112,10 +191,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Mode 2: Provider publishing a Mover Fleet listing
-    const session = await getSessionFromRequest(req);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-    }
+    const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+    if (auth.error) return auth.error;
+    const { session } = auth;
 
     const {
       companyName,
@@ -128,31 +206,50 @@ export async function POST(req: NextRequest) {
       perHelperRatePkr,
       maxHelpers,
       features,
+      serviceAreas,
       phone,
-    } = body;
+    } = body as Record<string, unknown>;
 
-    if (!companyName) {
-      return NextResponse.json({ success: false, error: 'Company name is required.' }, { status: 400, headers: NO_STORE_HEADERS });
+    const cleanCompany = sanitizePlainText(companyName, 150);
+    if (!cleanCompany) {
+      return jsonError('Company name is required.', 400);
     }
+
+    const parsedBase = baseRatePkr !== undefined ? parsePositiveNumber(baseRatePkr, 1_000_000) : 4500;
+    const parsedPerKm = perKmRatePkr !== undefined ? parseNonNegativeNumber(perKmRatePkr, 50_000) : 120;
+    const parsedPerHelper = perHelperRatePkr !== undefined ? parseNonNegativeNumber(perHelperRatePkr, 50_000) : 1000;
+    const parsedMaxHelpers = maxHelpers !== undefined ? parseIntInRange(maxHelpers, 0, 30) : 6;
+
+    if (parsedBase === null || parsedPerKm === null || parsedPerHelper === null || parsedMaxHelpers === null) {
+      return jsonError('Mover rates and helper counts must be valid non-negative numbers.', 400);
+    }
+
+    const cleanFeatures = Array.isArray(features)
+      ? features.map((f) => sanitizePlainText(f, 80)).filter(Boolean).slice(0, 20)
+      : ['Furniture blankets included', 'Trained loaders'];
+    const cleanAreas = Array.isArray(serviceAreas)
+      ? serviceAreas.map((a) => sanitizePlainText(a, 60)).filter(Boolean).slice(0, 30)
+      : [sanitizePlainText(city, 50) || session.city || 'Karachi'];
 
     const inserted = await sql`
       INSERT INTO mover_listings (
         provider_id, company_name, category, city, trucks, truck_type,
         base_rate_pkr, per_km_rate_pkr, per_helper_rate_pkr, max_helpers,
-        features, phone, is_paused, rating
+        features, service_areas, phone, is_paused, rating
       ) VALUES (
         ${session.id}::uuid,
-        ${companyName},
-        ${category || 'Home Shifting'},
-        ${city || session.city || 'Karachi'},
-        ${trucks || 'Hyundai Shehzore & Mazda Titan'},
-        ${truckType || 'Shehzore (2.5 Ton)'},
-        ${Number(baseRatePkr || 4500)},
-        ${Number(perKmRatePkr || 120)},
-        ${Number(perHelperRatePkr || 1000)},
-        ${Number(maxHelpers || 6)},
-        ${Array.isArray(features) ? features : ['Furniture blankets included', 'Trained loaders']},
-        ${phone || session.phone},
+        ${cleanCompany},
+        ${sanitizePlainText(category, 60) || 'Home Shifting'},
+        ${sanitizePlainText(city, 50) || session.city || 'Karachi'},
+        ${sanitizePlainText(trucks, 150) || 'Hyundai Shehzore & Mazda Titan'},
+        ${sanitizePlainText(truckType, 80) || 'Shehzore (2.5 Ton)'},
+        ${parsedBase},
+        ${parsedPerKm},
+        ${parsedPerHelper},
+        ${parsedMaxHelpers},
+        ${cleanFeatures},
+        ${cleanAreas},
+        ${sanitizePlainText(phone, 30) || session.phone},
         false,
         4.8
       )
@@ -160,9 +257,8 @@ export async function POST(req: NextRequest) {
     `;
 
     return NextResponse.json({ success: true, mover: inserted[0] }, { status: 201, headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    console.error('Movers POST error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Failed to process mover request' }, { status: 500, headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to process mover request.');
   }
 }
 
@@ -170,34 +266,79 @@ export async function POST(req: NextRequest) {
  * PATCH /api/movers - Update or pause mover listing
  */
 export async function PATCH(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const { id, isPaused, baseRatePkr, perKmRatePkr } = body;
-    if (!id) return NextResponse.json({ success: false, error: 'Mover ID required' }, { status: 400, headers: NO_STORE_HEADERS });
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const {
+      id,
+      isPaused,
+      companyName,
+      category,
+      city,
+      trucks,
+      truckType,
+      baseRatePkr,
+      perKmRatePkr,
+      perHelperRatePkr,
+      maxHelpers,
+      features,
+      serviceAreas,
+      phone,
+    } = body as Record<string, unknown>;
+
+    if (!isValidUuid(id)) {
+      return jsonError('Valid mover listing UUID is required.', 400);
+    }
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+    const cleanFeatures = Array.isArray(features)
+      ? features.map((f) => sanitizePlainText(f, 80)).filter(Boolean).slice(0, 20)
+      : null;
+    const cleanAreas = Array.isArray(serviceAreas)
+      ? serviceAreas.map((a) => sanitizePlainText(a, 60)).filter(Boolean).slice(0, 30)
+      : null;
 
     const updated = await sql`
       UPDATE mover_listings
       SET
         is_paused = COALESCE(${typeof isPaused === 'boolean' ? isPaused : null}, is_paused),
-        base_rate_pkr = COALESCE(${baseRatePkr !== undefined ? Number(baseRatePkr) : null}, base_rate_pkr),
-        per_km_rate_pkr = COALESCE(${perKmRatePkr !== undefined ? Number(perKmRatePkr) : null}, per_km_rate_pkr),
+        company_name = COALESCE(${companyName ? sanitizePlainText(companyName, 150) : null}, company_name),
+        category = COALESCE(${category ? sanitizePlainText(category, 60) : null}, category),
+        city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
+        trucks = COALESCE(${trucks ? sanitizePlainText(trucks, 150) : null}, trucks),
+        truck_type = COALESCE(${truckType ? sanitizePlainText(truckType, 80) : null}, truck_type),
+        base_rate_pkr = COALESCE(${baseRatePkr !== undefined ? parsePositiveNumber(baseRatePkr, 1_000_000) : null}, base_rate_pkr),
+        per_km_rate_pkr = COALESCE(${perKmRatePkr !== undefined ? parseNonNegativeNumber(perKmRatePkr, 50_000) : null}, per_km_rate_pkr),
+        per_helper_rate_pkr = COALESCE(${perHelperRatePkr !== undefined ? parseNonNegativeNumber(perHelperRatePkr, 50_000) : null}, per_helper_rate_pkr),
+        max_helpers = COALESCE(${maxHelpers !== undefined ? parseIntInRange(maxHelpers, 0, 30) : null}, max_helpers),
+        features = COALESCE(${cleanFeatures}, features),
+        service_areas = COALESCE(${cleanAreas}, service_areas),
+        phone = COALESCE(${phone ? sanitizePlainText(phone, 30) : null}, phone),
         updated_at = NOW()
-      WHERE id::text = ${id}
-        AND (${isAdmin} OR provider_id::text = ${session.id})
+      WHERE id = ${id}::uuid
+        AND (${isAdmin} OR provider_id = ${session.id}::uuid)
       RETURNING *;
     `;
 
-    return NextResponse.json({ success: updated.length > 0, mover: updated[0] || null }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message }, { status: 500, headers: NO_STORE_HEADERS });
+    if (updated.length === 0) {
+      return jsonError('Mover listing not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, mover: updated[0] }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update mover listing.');
   }
 }
 
@@ -205,20 +346,33 @@ export async function PATCH(req: NextRequest) {
  * DELETE /api/movers?id=...
  */
 export async function DELETE(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
-  }
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['PROVIDER', 'LISTER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
 
   try {
     const id = new URL(req.url).searchParams.get('id');
-    if (!id) return NextResponse.json({ success: false, error: 'ID required' }, { status: 400, headers: NO_STORE_HEADERS });
+    if (!isValidUuid(id)) {
+      return jsonError('Valid mover listing UUID is required.', 400);
+    }
+
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
-    const del = await sql`DELETE FROM mover_listings WHERE id::text = ${id} AND (${isAdmin} OR provider_id::text = ${session.id}) RETURNING id;`;
-    return NextResponse.json({ success: del.length > 0 }, { headers: NO_STORE_HEADERS });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error?.message }, { status: 500, headers: NO_STORE_HEADERS });
+    const del = await sql`
+      DELETE FROM mover_listings
+      WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)
+      RETURNING id;
+    `;
+
+    if (del.length === 0) {
+      return jsonError('Mover listing not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, deletedId: id }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to delete mover listing.');
   }
 }
-

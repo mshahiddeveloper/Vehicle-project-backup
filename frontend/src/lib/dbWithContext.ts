@@ -6,7 +6,7 @@
  * ensuring all subsequent queries in the callback strictly adhere to RLS policies.
  */
 
-import { Pool, neon, neonConfig } from '@neondatabase/serverless';
+import { Pool, neon, neonConfig, type PoolClient, type NeonQueryFunction } from '@neondatabase/serverless';
 
 neonConfig.disableWarningInBrowsers = true;
 
@@ -21,27 +21,54 @@ export type DbRole =
   | 'ANONYMOUS';
 
 let globalPool: Pool | null = null;
+let cachedPoolUrl: string | null = null;
+let cachedDbClient: NeonQueryFunction<false, false> | null = null;
+let cachedDbUrl: string | null = null;
 
 export function getDbPool(): Pool {
-  if (!globalPool) {
-    const dbUrl = process.env.DATABASE_URL;
-    if (!dbUrl) {
-      throw new Error('DATABASE_URL is not configured');
-    }
-    globalPool = new Pool({
-      connectionString: dbUrl,
-      max: 10,
-    });
-  }
-  return globalPool;
-}
-
-export function getDb() {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) {
     throw new Error('DATABASE_URL is not configured');
   }
-  return neon(dbUrl);
+
+  if (globalPool && cachedPoolUrl === dbUrl) {
+    return globalPool;
+  }
+
+  if (globalPool) {
+    const stalePool = globalPool;
+    globalPool = null;
+    cachedPoolUrl = null;
+    stalePool.end().catch((err: unknown) => {
+      console.error('Neon Pool cleanup error during DATABASE_URL change:', err);
+    });
+  }
+
+  globalPool = new Pool({
+    connectionString: dbUrl,
+    max: 5,
+    idleTimeoutMillis: 10000,
+    connectionTimeoutMillis: 5000,
+  });
+  cachedPoolUrl = dbUrl;
+  globalPool.on('error', (err: unknown) => {
+    console.error('Neon Pool idle client error:', err);
+  });
+
+  return globalPool;
+}
+
+export function getDb(): NeonQueryFunction<false, false> {
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) {
+    throw new Error('DATABASE_URL is not configured');
+  }
+  if (cachedDbClient && cachedDbUrl === dbUrl) {
+    return cachedDbClient;
+  }
+  cachedDbClient = neon(dbUrl);
+  cachedDbUrl = dbUrl;
+  return cachedDbClient;
 }
 
 /**
@@ -53,14 +80,17 @@ export function getDb() {
 export async function withUserContext<T>(
   userId: string | null | undefined,
   role: DbRole = 'ANONYMOUS',
-  callback: (client: any) => Promise<T>
+  callback: (client: PoolClient) => Promise<T>
 ): Promise<T> {
   const pool = getDbPool();
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
-    const safeUserId = userId && /^[0-9a-f-]{36}$/i.test(userId) ? userId : '';
+    const safeUserId =
+      userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)
+        ? userId
+        : '';
     const safeRole = role || 'ANONYMOUS';
 
     await client.query("SELECT set_config('app.current_user_id', $1, true)", [safeUserId]);

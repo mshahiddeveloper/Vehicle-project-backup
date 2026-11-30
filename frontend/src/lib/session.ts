@@ -1,19 +1,31 @@
 /**
  * SafarPK Enterprise Session & Cookie Security Engine
  * OWASP ASVS Level 2+ / NIST SP 800-63B Compliant
- * 
+ *
  * Provides HttpOnly, Secure, SameSite=Strict server-side session management.
- * Compatible with both Vercel Edge Runtime (Middleware) and Node.js Fluid Compute.
+ * 100% compatible with both Vercel Edge Runtime (Middleware) and Node.js Fluid Compute
+ * (uses Web Crypto API exclusively — no Node.js `crypto` imports).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+
+export const VALID_SESSION_ROLES = [
+  'CUSTOMER',
+  'LISTER',
+  'DRIVER',
+  'PROVIDER',
+  'AGENT',
+  'SUPER_ADMIN',
+] as const;
+
+export type SessionRole = (typeof VALID_SESSION_ROLES)[number];
 
 export interface SessionUser {
   id: string;
   phone: string;
   email?: string;
   name: string;
-  role: 'CUSTOMER' | 'LISTER' | 'DRIVER' | 'PROVIDER' | 'AGENT' | 'SUPER_ADMIN';
+  role: SessionRole;
   providerSubtype?: 'PICK_AND_DROP' | 'COMMERCIAL_CARGO' | 'CITY_TO_CITY' | null;
   city?: string;
 }
@@ -26,8 +38,35 @@ export interface SessionPayload extends SessionUser {
 export const SESSION_COOKIE_NAME = 'safarpk_session';
 export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 Days
 
+const globalForSession = globalThis as unknown as {
+  __safarpkDevSessionSecret?: string;
+};
+
 function getSecretKey(): string {
-  return process.env.KMS_ENCRYPTION_KEY || process.env.JWT_SECRET || 'safarpk_master_session_secret_2026';
+  const configured =
+    process.env.SESSION_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.KMS_ENCRYPTION_KEY;
+
+  if (configured && configured.trim().length >= 16) {
+    return configured.trim();
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Server configuration error: SESSION_SECRET, JWT_SECRET, or KMS_ENCRYPTION_KEY must be set in production.'
+    );
+  }
+
+  if (!globalForSession.__safarpkDevSessionSecret) {
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    globalForSession.__safarpkDevSessionSecret = Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  return globalForSession.__safarpkDevSessionSecret;
 }
 
 /**
@@ -96,16 +135,20 @@ export async function createSessionToken(user: SessionUser): Promise<string> {
 /**
  * Verifies and decodes an HMAC-SHA256 signed session token
  */
-export async function verifySessionToken(token: string | null | undefined): Promise<SessionPayload | null> {
+export async function verifySessionToken(
+  token: string | null | undefined
+): Promise<SessionPayload | null> {
   if (!token || typeof token !== 'string') return null;
 
   const parts = token.split('.');
   if (parts.length !== 2) return null;
 
   const [payloadB64, signature] = parts;
-  const expectedSignature = await computeHmacSha256(getSecretKey(), payloadB64);
+  if (!/^[A-Za-z0-9_-]+$/.test(payloadB64)) return null;
+  if (!/^[0-9a-f]{64}$/i.test(signature)) return null;
 
-  if (!timingSafeEqualHex(signature, expectedSignature)) {
+  const expectedSignature = await computeHmacSha256(getSecretKey(), payloadB64);
+  if (!timingSafeEqualHex(signature.toLowerCase(), expectedSignature.toLowerCase())) {
     return null;
   }
 
@@ -114,7 +157,18 @@ export async function verifySessionToken(token: string | null | undefined): Prom
     const payload = JSON.parse(jsonStr) as SessionPayload;
 
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= now) {
+      return null;
+    }
+
+    if (typeof payload.id !== 'string' || payload.id.trim().length === 0) {
+      return null;
+    }
+
+    if (
+      typeof payload.role !== 'string' ||
+      !(VALID_SESSION_ROLES as readonly string[]).includes(payload.role)
+    ) {
       return null;
     }
 

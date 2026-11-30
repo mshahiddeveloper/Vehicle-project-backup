@@ -1,5 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
+import { getSessionFromRequest } from '@/lib/session';
+import { isValidYouTubeUrl } from '@/lib/youtubeHelper';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  requireRoles,
+  validateCsrfOrigin,
+  isValidUuid,
+  sanitizePlainText,
+  parsePositiveNumber,
+  parseIntInRange,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -13,71 +26,175 @@ export async function GET(
 ) {
   try {
     const listingId = params.id;
-    if (!listingId) {
-      return NextResponse.json({ success: false, error: 'Listing ID is required' }, { status: 400 });
+    if (!isValidUuid(listingId)) {
+      return jsonError('Invalid listing ID format.', 400);
     }
 
+    const session = await getSessionFromRequest(req);
+    const isStaff = session?.role === 'SUPER_ADMIN' || session?.role === 'AGENT';
     const sql = getNeonSqlClient();
 
-    // Query vehicle listing with owner details
     const rows = await sql`
-      SELECT 
-        v.id,
-        v.owner_id,
-        v.title,
-        v.brand,
-        v.model,
-        v.model_year,
-        v.category,
-        v.registration_number,
-        v.city,
-        v.pickup_address,
-        v.daily_rate_pkr,
-        v.with_driver,
-        v.transmission,
-        v.fuel_type,
-        v.is_paused,
-        v.pause_reason,
-        v.image_gallery,
-        v.youtube_url,
-        v.created_at,
-        u.full_name as owner_name,
-        u.business_name,
-        u.phone as owner_phone,
-        u.city as owner_city
+      SELECT
+        v.id, v.owner_id, v.title, v.brand, v.model, v.model_year, v.category,
+        v.registration_number, v.city, v.pickup_address, v.daily_rate_pkr,
+        v.weekly_rate_pkr, v.monthly_rate_pkr, v.with_driver_rate_pkr,
+        v.with_driver, v.transmission, v.fuel_type, v.seats, v.color,
+        v.description, v.features, v.unavailable_dates,
+        v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
+        v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+        u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+        u.is_blocked as owner_blocked, u.is_deactivated as owner_deactivated
       FROM vehicle_listings v
       LEFT JOIN users u ON u.id = v.owner_id
-      WHERE v.id::text = ${listingId}
+      WHERE v.id = ${listingId}::uuid
       LIMIT 1;
     `;
 
     if (rows.length === 0) {
-      return NextResponse.json({ success: false, error: 'Listing not found' }, { status: 404 });
+      return jsonError('Listing not found.', 404);
+    }
+
+    const row = rows[0];
+    const isOwner = Boolean(session?.id && row.owner_id === session.id);
+    if (!isStaff && !isOwner && (row.is_paused || row.owner_blocked || row.owner_deactivated)) {
+      return jsonError('Listing not found.', 404);
     }
 
     return NextResponse.json(
       {
         success: true,
-        listing: rows[0],
+        listing: row,
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store, max-age=0',
-          Pragma: 'no-cache',
-        },
-      }
+      { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('Fetch listing error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to fetch listing' },
-      {
-        status: 500,
-        headers: {
-          'Cache-Control': 'no-store',
-        },
-      }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to fetch listing.');
   }
 }
 
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  if (!isValidUuid(params.id)) {
+    return jsonError('Invalid listing ID format.', 400);
+  }
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+
+    const {
+      isPaused,
+      pauseReason,
+      dailyRatePkr,
+      title,
+      city,
+      category,
+      transmission,
+      seats,
+      description,
+      youtubeUrl,
+      moderationStatus,
+      adTier,
+    } = body as Record<string, unknown>;
+
+    if (youtubeUrl && String(youtubeUrl).trim() && !isValidYouTubeUrl(String(youtubeUrl))) {
+      return jsonError('Only valid YouTube video links are accepted.', 400);
+    }
+
+    if (dailyRatePkr !== undefined && parsePositiveNumber(dailyRatePkr, 2_000_000) === null) {
+      return jsonError('dailyRatePkr must be positive.', 400);
+    }
+
+    const sql = getNeonSqlClient();
+    const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+    const cleanModStatus =
+      isAdmin && typeof moderationStatus === 'string' && ['APPROVED', 'PENDING_APPROVAL', 'SUSPICIOUS', 'REJECTED'].includes(moderationStatus)
+        ? moderationStatus
+        : null;
+    const cleanAdTier =
+      isAdmin && typeof adTier === 'string' && ['FEATURED', 'NORMAL'].includes(adTier.toUpperCase())
+        ? adTier.toUpperCase()
+        : null;
+
+    const updated = await sql`
+      UPDATE vehicle_listings
+      SET
+        is_paused = COALESCE(${typeof isPaused === 'boolean' ? isPaused : cleanModStatus === 'APPROVED' ? false : cleanModStatus === 'REJECTED' ? true : null}, is_paused),
+        pause_reason = COALESCE(${pauseReason !== undefined ? sanitizePlainText(pauseReason, 100) : cleanModStatus === 'APPROVED' ? null : null}, pause_reason),
+        moderation_status = COALESCE(${cleanModStatus}, moderation_status),
+        approval_status = COALESCE(${cleanModStatus === 'APPROVED' ? 'APPROVED' : cleanModStatus === 'REJECTED' ? 'REJECTED' : null}, approval_status),
+        is_suspicious = COALESCE(${cleanModStatus === 'APPROVED' ? false : null}, is_suspicious),
+        ad_tier = COALESCE(${cleanAdTier}, ad_tier),
+        is_featured = COALESCE(${cleanAdTier ? cleanAdTier === 'FEATURED' : null}, is_featured),
+        daily_rate_pkr = COALESCE(${dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null}, daily_rate_pkr),
+        title = COALESCE(${title ? sanitizePlainText(title, 150) : null}, title),
+        city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
+        category = COALESCE(${category ? sanitizePlainText(category, 50) : null}, category),
+        transmission = COALESCE(${transmission ? sanitizePlainText(transmission, 20) : null}, transmission),
+        seats = COALESCE(${seats !== undefined ? parseIntInRange(seats, 1, 60) : null}, seats),
+        description = COALESCE(${description !== undefined ? sanitizePlainText(description, 2000) : null}, description),
+        youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
+        updated_at = NOW()
+      WHERE id = ${params.id}::uuid
+        AND (${isAdmin} OR owner_id = ${session.id}::uuid)
+      RETURNING *;
+    `;
+
+    if (updated.length === 0) {
+      return jsonError('Listing not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, listing: updated[0] }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to update listing.');
+  }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  if (!isValidUuid(params.id)) {
+    return jsonError('Invalid listing ID format.', 400);
+  }
+
+  try {
+    const sql = getNeonSqlClient();
+    const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+    const deleted = await sql`
+      DELETE FROM vehicle_listings
+      WHERE id = ${params.id}::uuid
+        AND (${isAdmin} OR owner_id = ${session.id}::uuid)
+      RETURNING id;
+    `;
+
+    if (deleted.length === 0) {
+      return jsonError('Listing not found or unauthorized.', 404);
+    }
+
+    return NextResponse.json({ success: true, deletedId: params.id }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to delete listing.');
+  }
+}

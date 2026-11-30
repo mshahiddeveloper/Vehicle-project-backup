@@ -1,6 +1,13 @@
-import { Controller, Get, Post, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
 import { AgentService } from './agent.service.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { RejectReasonDto } from './dto/agent.dto.js';
 
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('AGENT', 'SUPER_ADMIN')
 @Controller('agent')
 export class AgentController {
   constructor(private readonly agentService: AgentService) {}
@@ -18,7 +25,7 @@ export class AgentController {
   @Post('listings/:id/approve')
   async approveListing(
     @Param('id') id: string,
-    @Body('agentId') agentId?: string,
+    @CurrentUser('sub') agentId: string,
   ) {
     return this.agentService.approveListing(id, agentId);
   }
@@ -26,10 +33,10 @@ export class AgentController {
   @Post('listings/:id/reject')
   async rejectListing(
     @Param('id') id: string,
-    @Body('reason') reason: string,
-    @Body('agentId') agentId?: string,
+    @Body() body: RejectReasonDto,
+    @CurrentUser('sub') agentId: string,
   ) {
-    return this.agentService.rejectListing(id, reason, agentId);
+    return this.agentService.rejectListing(id, body.reason, agentId);
   }
 
   @Get('pending-payments')
@@ -40,7 +47,7 @@ export class AgentController {
   @Post('payments/:id/approve')
   async approvePayment(
     @Param('id') id: string,
-    @Body('agentId') agentId?: string,
+    @CurrentUser('sub') agentId: string,
   ) {
     return this.agentService.approvePayment(id, agentId);
   }
@@ -48,10 +55,10 @@ export class AgentController {
   @Post('payments/:id/reject')
   async rejectPayment(
     @Param('id') id: string,
-    @Body('reason') reason: string,
-    @Body('agentId') agentId?: string,
+    @Body() body: RejectReasonDto,
+    @CurrentUser('sub') agentId: string,
   ) {
-    return this.agentService.rejectPayment(id, reason, agentId);
+    return this.agentService.rejectPayment(id, body.reason, agentId);
   }
 
   @Get('pending-profiles')
@@ -62,9 +69,8 @@ export class AgentController {
   @Post('profiles/:id/verify')
   async verifyProfile(
     @Param('id') id: string,
-    @Body('agentId') agentId?: string,
+    @CurrentUser('sub') agentId: string,
   ) {
     return this.agentService.verifyProfile(id, agentId);
   }
 }
-

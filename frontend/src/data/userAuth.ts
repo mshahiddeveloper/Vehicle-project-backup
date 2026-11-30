@@ -10,6 +10,8 @@ import {
   timingSafeEqual,
   hashPassword,
   verifyPassword,
+  hashPasswordSync,
+  verifyPasswordSync,
 } from '@/lib/cryptoVault';
 
 export type UserRole = 'CUSTOMER' | 'LISTER' | 'DRIVER' | 'PROVIDER' | 'AGENT' | 'SUPER_ADMIN';
@@ -111,6 +113,7 @@ export interface RegisteredUser {
   carOwnerCardUploaded?: boolean;
   email?: string;
   password?: string;
+  passwordHash?: string;
   city: string;
   countryCode: string;
   role: UserRole;
@@ -406,7 +409,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     phoneVerified: true,
     phoneLocked: true,
     email: 'admin@safarpk.com',
-    password: 'password123',
     city: 'Islamabad',
     countryCode: 'PK',
     role: 'SUPER_ADMIN',
@@ -447,7 +449,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     businessName: 'Salman Rent a Car & Tours',
     phone: '+92 300 1234567',
     email: 'salman@salmanrentals.pk',
-    password: 'password123',
     city: 'Islamabad',
     countryCode: 'PK',
     role: 'LISTER',
@@ -512,7 +513,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     name: 'Tariq Mahmood',
     phone: '+92 301 9821045',
     email: 'tariq.driver@safarpk.com',
-    password: 'password123',
     city: 'Lahore',
     countryCode: 'PK',
     role: 'DRIVER',
@@ -572,7 +572,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     businessName: 'Subhan Commuter Shuttles',
     phone: '+92 321 8472910',
     email: 'subhan.shuttles@safarpk.com',
-    password: 'password123',
     city: 'Lahore',
     countryCode: 'PK',
     role: 'PROVIDER',
@@ -613,7 +612,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     businessName: 'Al-Makkah Shifting Transport',
     phone: '+92 333 5599182',
     email: 'almakkah.cargo@safarpk.com',
-    password: 'password123',
     city: 'Islamabad',
     countryCode: 'PK',
     role: 'PROVIDER',
@@ -654,7 +652,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     businessName: 'Farhan Executive Carpool & Highway Fleet',
     phone: '+92 312 9988776',
     email: 'farhan.intercity@safarpk.com',
-    password: 'password123',
     city: 'Karachi',
     countryCode: 'PK',
     role: 'PROVIDER',
@@ -694,7 +691,6 @@ export const DEMO_USERS: RegisteredUser[] = [
     name: 'Farhan Zaidi',
     phone: '+92 345 8899201',
     email: 'farhan.customer@gmail.com',
-    password: 'password123',
     city: 'Karachi',
     countryCode: 'PK',
     role: 'CUSTOMER',
@@ -1041,9 +1037,10 @@ export function getActiveUser(): RegisteredUser | null {
       // Session tampered with, expired, or invalid
       return null;
     }
-    // Deep clone and strip password to prevent credential leakage
+    // Deep clone and strip credentials to prevent leakage
     const sanitizedUser = { ...user };
     delete (sanitizedUser as any).password;
+    delete (sanitizedUser as any).passwordHash;
     return sanitizedUser;
   } catch (e) {
     return null;
@@ -1060,20 +1057,24 @@ export function setActiveUser(user: RegisteredUser): void {
     user.metrics = user.metrics || { viewCount: 0, leadsCount: 0, clickCount: 0, lastActive: new Date().toISOString() };
     user.metrics.lastActive = new Date().toISOString();
 
+    const sanitizedForSession = { ...user };
+    delete (sanitizedForSession as any).password;
+    delete (sanitizedForSession as any).passwordHash;
+
     // Cryptographically seal user session with HMAC-SHA256 signature
-    const sealed = sealUserSession(user);
+    const sealed = sealUserSession(sanitizedForSession);
     localStorage.setItem(STORAGE_ACTIVE_SESSION_KEY, sealed);
 
-    // Also update this user in the registered users list
+    // Also update this user in the registered users list (preserving passwordHash if already set)
     const all = getAllRegisteredUsers();
     const idx = all.findIndex((u) => u.id === user.id);
     if (idx !== -1) {
-      all[idx] = user;
+      all[idx] = { ...sanitizedForSession, passwordHash: all[idx].passwordHash || user.passwordHash };
     } else {
       all.unshift(user);
     }
     saveAllRegisteredUsers(all);
-    window.dispatchEvent(new CustomEvent('safarpk_auth_state_changed', { detail: user }));
+    window.dispatchEvent(new CustomEvent('safarpk_auth_state_changed', { detail: sanitizedForSession }));
   } catch (e) {
     console.error('Failed to set active user:', e);
   }
@@ -1104,15 +1105,20 @@ export function authenticateUser(
     };
   }
 
-  // If user has a password set and password is provided, verify it with timing-safe comparison
-  if (found.password && password) {
-    const isPasswordValid = timingSafeEqual(found.password, password);
-    if (!isPasswordValid) {
-      return {
-        success: false,
-        error: 'Incorrect password. Please check and try again.',
-      };
-    }
+  if (!password || typeof password !== 'string') {
+    return {
+      success: false,
+      error: 'Password is required.',
+    };
+  }
+
+  if (!found.passwordHash || !verifyPasswordSync(password, found.passwordHash)) {
+    return {
+      success: false,
+      error: found.passwordHash
+        ? 'Incorrect password. Please check and try again.'
+        : 'Please sign in via live server authentication.',
+    };
   }
 
   // Record login activity
@@ -1120,12 +1126,12 @@ export function authenticateUser(
     type: 'LOGIN',
     title: 'User Signed In',
     description: `Signed into ${found.role} dashboard`,
-    timestamp: new Date().toISOString(),
   });
 
-  // Strip password from returned authenticated user
+  // Strip credential fields from returned authenticated user
   const sanitizedUser = { ...found };
   delete (sanitizedUser as any).password;
+  delete (sanitizedUser as any).passwordHash;
 
   setActiveUser(sanitizedUser);
   return {
@@ -1148,6 +1154,7 @@ export function registerNewUser(params: {
   licenseUploaded?: boolean;
   email?: string;
   password?: string;
+  passwordHash?: string;
   city: string;
   countryCode: string;
   role: UserRole;
@@ -1195,7 +1202,7 @@ export function registerNewUser(params: {
     licenseLocked: false,
     kycStatus: 'UNVERIFIED',
     email: cleanEmail || undefined,
-    password: params.password,
+    passwordHash: params.passwordHash || (params.password ? hashPasswordSync(params.password) : undefined),
     city: cleanCity,
     countryCode: params.countryCode || 'PK',
     role: params.role,
@@ -1943,6 +1950,7 @@ export function createManualVendorWithSubscription(params: {
   licenseUploaded?: boolean;
   email?: string;
   password?: string;
+  passwordHash?: string;
   city: string;
   countryCode?: string;
   role: UserRole;
@@ -1959,7 +1967,7 @@ export function createManualVendorWithSubscription(params: {
   const cleanName = params.name.trim();
   const cleanCity = params.city.trim() || 'Lahore';
   const cleanBusiness = params.businessName?.trim() || `${cleanName} Fleet`;
-  const plainPassword = params.password?.trim() || 'Safar@2026';
+  const passwordHash = params.password?.trim() ? hashPasswordSync(params.password.trim()) : undefined;
 
   const all = getAllRegisteredUsers();
   const nowIso = new Date().toISOString();
@@ -1979,7 +1987,7 @@ export function createManualVendorWithSubscription(params: {
     businessName: cleanBusiness,
     phone: cleanPhone,
     email: params.email?.trim() || undefined,
-    password: plainPassword,
+    passwordHash,
     city: cleanCity,
     countryCode: params.countryCode || 'PK',
     role: params.role,
@@ -2098,7 +2106,7 @@ export function createAgentUser(data: {
     name: cleanName,
     email: cleanEmail,
     phone: cleanPhone || '+92 300 0000000',
-    password: data.password || 'password123',
+    passwordHash: data.password?.trim() ? hashPasswordSync(data.password.trim()) : undefined,
     city: data.city || 'Lahore',
     countryCode: 'PK',
     role: 'AGENT',
@@ -2558,7 +2566,7 @@ export const DEFAULT_CATEGORY_PROMO_POLICIES: CategoryPromoPolicy[] = [
     category: 'DRIVER',
     label: 'Hire a Driver (Chauffeur Directory)',
     role: 'DRIVER',
-    isFreePromoActive: true, // Free subscription for drivers by default!
+    isFreePromoActive: false, // Drivers must subscribe (admin can still grant free waivers manually)
     freeDurationDays: 365, // 12 Months / 1 Year Annual Free Launch Pass
     displayOriginalPrice: 7000,
     quota: 1, // Drivers have 1 profile/listing!
@@ -2672,6 +2680,13 @@ export function updateCategoryPromoPolicy(category: string, updates: Partial<Cat
 }
 
 export function isCategoryFreePromoActive(role: UserRole, subtype?: ProviderSubtype): CategoryPromoPolicy | null {
+  // ALL partner accounts (LISTER, DRIVER, PROVIDER) must subscribe via the subscription page.
+  // No automatic free promo is granted on registration — partners start as UNSUBSCRIBED.
+  // The admin can still manually grant free waivers from the Packages & Approvals panel.
+  if (role === 'LISTER' || role === 'DRIVER' || role === 'PROVIDER') {
+    return null;
+  }
+
   const policies = getCategoryPromoPolicies();
   let categoryKey: 'DRIVER' | 'RENT_A_CAR' | 'PICK_AND_DROP' | 'HOME_SHIFTING' | 'CITY_TO_CITY' = 'RENT_A_CAR';
   let targetRoleKey: 'CAR_RENTAL' | 'DRIVER' | 'PICK_AND_DROP' | 'SHIFTING' | 'PROVIDER' = 'CAR_RENTAL';
@@ -2679,9 +2694,6 @@ export function isCategoryFreePromoActive(role: UserRole, subtype?: ProviderSubt
   if (role === 'DRIVER') {
     categoryKey = 'DRIVER';
     targetRoleKey = 'DRIVER';
-  } else if (role === 'LISTER') {
-    // Lister / Rent a car partners must subscribe to a paid package; no default active free promo
-    return null;
   } else if (role === 'PROVIDER') {
     if (subtype === 'PICK_AND_DROP') {
       categoryKey = 'PICK_AND_DROP';

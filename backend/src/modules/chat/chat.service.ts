@@ -1,32 +1,75 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+
+interface ChatActor {
+  sub: string;
+  phone?: string;
+  userType: string;
+}
 
 @Injectable()
 export class ChatService {
   constructor(private prisma: PrismaService) {}
 
-  async getConversations(userPhone?: string, userId?: string) {
-    if (!userPhone && !userId) {
+  private assertParticipantOrStaff(
+    conv: {
+      customerPhone?: string | null;
+      listerPhone?: string | null;
+      participants?: Array<{ userId?: string | null; phone?: string | null }>;
+    },
+    actor: ChatActor,
+  ) {
+    const isStaff = ['SUPER_ADMIN', 'AGENT'].includes(actor.userType);
+    if (isStaff) return;
+
+    const isParticipantById = conv.participants?.some((p) => p.userId === actor.sub);
+    const isParticipantByPhone =
+      Boolean(actor.phone) &&
+      (conv.customerPhone === actor.phone ||
+        conv.listerPhone === actor.phone ||
+        conv.participants?.some((p) => p.phone === actor.phone));
+
+    if (!isParticipantById && !isParticipantByPhone) {
+      throw new ForbiddenException('You are not a participant in this conversation.');
+    }
+  }
+
+  async getConversations(actor: ChatActor, userPhone?: string, userId?: string) {
+    const isStaff = ['SUPER_ADMIN', 'AGENT'].includes(actor.userType);
+
+    if (isStaff) {
+      if (!userPhone && !userId) {
+        return this.prisma.chatConversation.findMany({
+          orderBy: { lastMessageAt: 'desc' },
+          take: 50,
+          include: {
+            participants: true,
+            messages: { take: 1, orderBy: { createdAt: 'desc' } },
+          },
+        });
+      }
+
       return this.prisma.chatConversation.findMany({
+        where: {
+          OR: [
+            ...(userPhone ? [{ customerPhone: userPhone }, { listerPhone: userPhone }] : []),
+            ...(userId ? [{ participants: { some: { userId } } }] : []),
+          ],
+        },
         orderBy: { lastMessageAt: 'desc' },
-        take: 50,
-        include: { participants: true, messages: { take: 1, orderBy: { createdAt: 'desc' } } },
+        include: {
+          participants: true,
+          messages: { take: 1, orderBy: { createdAt: 'desc' } },
+        },
       });
     }
 
+    // Non-staff: restrict strictly to conversations owned/participated by actor
     return this.prisma.chatConversation.findMany({
       where: {
         OR: [
-          ...(userPhone ? [{ customerPhone: userPhone }, { listerPhone: userPhone }] : []),
-          ...(userId
-            ? [
-                {
-                  participants: {
-                    some: { userId },
-                  },
-                },
-              ]
-            : []),
+          { participants: { some: { userId: actor.sub } } },
+          ...(actor.phone ? [{ customerPhone: actor.phone }, { listerPhone: actor.phone }] : []),
         ],
       },
       orderBy: { lastMessageAt: 'desc' },
@@ -40,7 +83,7 @@ export class ChatService {
     });
   }
 
-  async getConversationById(id: string) {
+  async getConversationById(id: string, actor: ChatActor) {
     const conv = await this.prisma.chatConversation.findUnique({
       where: { id },
       include: {
@@ -55,19 +98,24 @@ export class ChatService {
       throw new NotFoundException('Conversation not found');
     }
 
+    this.assertParticipantOrStaff(conv, actor);
+
     return conv;
   }
 
-  async createOrOpenConversation(dto: {
-    bookingRef?: string;
-    listingId?: string;
-    customerPhone: string;
-    customerName: string;
-    listerPhone: string;
-    listerName: string;
-    initialMessage?: string;
-    about?: string;
-  }) {
+  async createOrOpenConversation(
+    dto: {
+      bookingRef?: string;
+      listingId?: string;
+      customerPhone: string;
+      customerName: string;
+      listerPhone: string;
+      listerName: string;
+      initialMessage?: string;
+      about?: string;
+    },
+    actor: ChatActor,
+  ) {
     const {
       bookingRef,
       listingId,
@@ -79,7 +127,17 @@ export class ChatService {
       about,
     } = dto;
 
-    // Check if an existing conversation exists between these participants for this booking or listing
+    const isStaff = ['SUPER_ADMIN', 'AGENT'].includes(actor.userType);
+    if (!isStaff) {
+      if (!actor.phone || (actor.phone !== customerPhone && actor.phone !== listerPhone)) {
+        throw new ForbiddenException(
+          'You can only open conversations involving your own phone number.',
+        );
+      }
+    }
+
+    const aboutLabel = about || (listingId ? `Listing:${listingId}` : undefined);
+
     let conv = await this.prisma.chatConversation.findFirst({
       where: {
         OR: [
@@ -88,7 +146,7 @@ export class ChatService {
             AND: [
               { customerPhone },
               { listerPhone },
-              ...(listingId ? [{ listingId }] : []),
+              ...(listingId ? [{ about: { contains: listingId } }] : []),
             ],
           },
         ],
@@ -96,25 +154,29 @@ export class ChatService {
       include: { participants: true },
     });
 
-    if (!conv) {
+    if (conv) {
+      this.assertParticipantOrStaff(conv, actor);
+    } else {
       conv = await this.prisma.chatConversation.create({
         data: {
-          bookingRef,
-          listingId,
+          bookingRef: bookingRef || null,
+          about: aboutLabel || null,
           customerPhone,
           customerName,
           listerPhone,
           listerName,
-          lastMessageText: initialMessage || `Inquiry regarding ${about || 'Rental'}`,
+          lastMessageText: initialMessage || `Inquiry regarding ${aboutLabel || 'Rental'}`,
           lastMessageAt: new Date(),
           participants: {
             create: [
               {
+                userId: actor.phone === customerPhone ? actor.sub : null,
                 role: 'CUSTOMER',
                 name: customerName,
                 phone: customerPhone,
               },
               {
+                userId: actor.phone === listerPhone ? actor.sub : null,
                 role: 'LISTER',
                 name: listerName,
                 phone: listerPhone,
@@ -130,8 +192,9 @@ export class ChatService {
       await this.prisma.chatMessage.create({
         data: {
           conversationId: conv.id,
+          senderId: actor.sub,
           senderName: customerName,
-          senderRole: 'CUSTOMER',
+          senderRole: actor.userType || 'CUSTOMER',
           receiverName: listerName,
           text: initialMessage,
         },
@@ -153,33 +216,41 @@ export class ChatService {
   async sendMessage(
     conversationId: string,
     dto: {
-      senderId?: string;
-      senderName: string;
-      senderRole: string;
+      senderName?: string;
       text: string;
       attachments?: string;
     },
+    actor: ChatActor,
   ) {
     const conv = await this.prisma.chatConversation.findUnique({
       where: { id: conversationId },
+      include: { participants: true },
     });
 
     if (!conv) {
       throw new NotFoundException('Conversation not found');
     }
 
+    this.assertParticipantOrStaff(conv, actor);
+
+    const matchingParticipant = conv.participants.find(
+      (p) => p.userId === actor.sub || (actor.phone && p.phone === actor.phone),
+    );
+    const derivedRole = matchingParticipant?.role || actor.userType;
+    const derivedName = dto.senderName || matchingParticipant?.name || 'User';
+
     const message = await this.prisma.chatMessage.create({
       data: {
         conversationId,
-        senderId: dto.senderId,
-        senderName: dto.senderName,
-        senderRole: dto.senderRole,
+        senderId: actor.sub,
+        senderName: derivedName,
+        senderRole: derivedRole,
         text: dto.text,
-        attachments: dto.attachments,
+        attachments: dto.attachments || null,
       },
     });
 
-    const isCustomerSender = dto.senderRole.toUpperCase() === 'CUSTOMER';
+    const isCustomerSender = derivedRole.toUpperCase() === 'CUSTOMER';
 
     await this.prisma.chatConversation.update({
       where: { id: conversationId },
@@ -194,7 +265,18 @@ export class ChatService {
     return message;
   }
 
-  async markAsRead(conversationId: string, role: string) {
+  async markAsRead(conversationId: string, role: string, actor: ChatActor) {
+    const conv = await this.prisma.chatConversation.findUnique({
+      where: { id: conversationId },
+      include: { participants: true },
+    });
+
+    if (!conv) {
+      throw new NotFoundException('Conversation not found');
+    }
+
+    this.assertParticipantOrStaff(conv, actor);
+
     const isCustomer = role.toUpperCase() === 'CUSTOMER';
     await this.prisma.chatConversation.update({
       where: { id: conversationId },
@@ -215,4 +297,3 @@ export class ChatService {
     return { success: true };
   }
 }
-

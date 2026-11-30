@@ -1,5 +1,29 @@
 import { neon } from '@neondatabase/serverless';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+function loadEnvFallback() {
+  if (process.env.DATABASE_URL) return;
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  for (const envPath of [path.resolve(process.cwd(), '.env'), path.resolve(__dirname, '../.env'), path.resolve(__dirname, '../../.env')]) {
+    if (!fs.existsSync(envPath)) continue;
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      let v = trimmed.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      if (!process.env[k]) process.env[k] = v;
+    }
+    if (process.env.DATABASE_URL) break;
+  }
+}
+
+loadEnvFallback();
 
 const VAULT_SALT = 'safarpk_sec_v2_9f83b1c8e2d4a7f05b19e6c384d2a1f7';
 
@@ -9,7 +33,11 @@ function hashPassword(plainPassword) {
   return `pbkdf2_sha256$100000$${salt}$${derived.toString('hex')}`;
 }
 
-const sql = neon(process.env.DATABASE_URL);
+const dbUrl = process.env.DATABASE_URL;
+if (!dbUrl) {
+  throw new Error('DATABASE_URL is not defined in environment');
+}
+const sql = neon(dbUrl);
 
 async function main() {
   console.log('--- 1. Creating platform_staff table in Neon ---');
@@ -24,11 +52,19 @@ async function main() {
       full_name TEXT NOT NULL,
       permissions JSONB NOT NULL DEFAULT '{"all": true}',
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      employee_id VARCHAR(50),
+      desk VARCHAR(100),
+      city VARCHAR(50) DEFAULT 'Lahore',
+      ui_permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
       last_login_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
   `;
+  await sql`ALTER TABLE platform_staff ADD COLUMN IF NOT EXISTS employee_id VARCHAR(50);`;
+  await sql`ALTER TABLE platform_staff ADD COLUMN IF NOT EXISTS desk VARCHAR(100);`;
+  await sql`ALTER TABLE platform_staff ADD COLUMN IF NOT EXISTS city VARCHAR(50) DEFAULT 'Lahore';`;
+  await sql`ALTER TABLE platform_staff ADD COLUMN IF NOT EXISTS ui_permissions JSONB NOT NULL DEFAULT '{}'::jsonb;`;
   console.log('platform_staff table created successfully.');
 
   console.log('--- 2. Seeding Super Admin and Agent in platform_staff ---');
@@ -443,4 +479,7 @@ async function main() {
   console.log('✅ Real accounts, platform_staff, and inventory successfully deployed to Neon!');
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

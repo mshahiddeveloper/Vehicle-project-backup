@@ -1,6 +1,18 @@
-import { Controller, Get, Post, Body, Param, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+  Req,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PaymentService } from './payment.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { SubmitPaymentProofDto } from './dto/payment.dto.js';
 
 @Controller('payments')
 export class PaymentController {
@@ -11,21 +23,30 @@ export class PaymentController {
     return this.paymentService.getMethods(countryCode);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('submit-proof')
-  async submitProof(@Body() body: any) {
-    return this.paymentService.submitProof(body);
+  async submitProof(
+    @CurrentUser('sub') userId: string,
+    @Body() body: SubmitPaymentProofDto,
+  ) {
+    return this.paymentService.submitProof(Object.assign({}, body, { userId }));
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('my')
-  async getMyPayments(@Req() req: any) {
-    return this.paymentService.getUserPayments(req.user.sub);
+  async getMyPayments(@CurrentUser('sub') userId: string) {
+    return this.paymentService.getUserPayments(userId);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Get('user/:userId')
-  async getUserPayments(@Param('userId') userId: string) {
+  async getUserPayments(@Param('userId') userId: string, @Req() req: any) {
+    if (
+      req.user.sub !== userId &&
+      !['SUPER_ADMIN', 'AGENT'].includes(req.user.userType)
+    ) {
+      throw new ForbiddenException('You are not authorized to view another user’s payments.');
+    }
     return this.paymentService.getUserPayments(userId);
   }
 }
-

@@ -302,24 +302,50 @@ export default function CustomerDashboardPage() {
     }
     setLeadsHistory(userLeads);
 
-    // 3. Wishlist: Load genuinely saved wishlist items
+    // 3. Wishlist: Load genuinely saved wishlist items & sync live real-time prices
     const savedWishlist = getSavedWishlistItems();
     if (savedWishlist.length > 0) {
-      setWishlist(
-        savedWishlist.map((it) => ({
+      const initialWishlist = savedWishlist.map((it) => {
+        const liveCar = CARS_DATA.find((c) => String(c.id) === String(it.id));
+        const liveRate = liveCar?.dailyRate || parseInt((it.rate || it.price || '10000').replace(/[^0-9]/g, '')) || 10000;
+        return {
           id: it.id,
           category: it.category || 'car',
           href: it.href || `/listing/${it.id}`,
-          title: it.name || it.title || 'Saved Listing',
-          city: it.city || 'Pakistan',
-          dailyRate: parseInt((it.rate || it.price || '10000').replace(/[^0-9]/g, '')) || 10000,
-          seats: 4,
-          transmission: 'Automatic',
+          title: liveCar?.title || it.name || it.title || 'Saved Listing',
+          city: liveCar?.city || it.city || 'Pakistan',
+          dailyRate: liveRate,
+          seats: liveCar?.seats || 4,
+          transmission: liveCar?.transmission || 'Automatic',
           img:
+            liveCar?.image ||
             (it as any).img ||
             'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=600&auto=format&fit=crop&q=80',
-        }))
-      );
+        };
+      });
+      setWishlist(initialWishlist);
+
+      fetch('/api/listings', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.success && Array.isArray(data.listings)) {
+            const dbMap = new Map<string, any>();
+            for (const l of data.listings) dbMap.set(String(l.id), l);
+            setWishlist((prev) =>
+              prev.map((w) => {
+                const match = dbMap.get(String(w.id));
+                if (!match) return w;
+                return {
+                  ...w,
+                  title: match.title || w.title,
+                  dailyRate: Number(match.daily_rate_pkr || w.dailyRate),
+                  city: match.city || w.city,
+                };
+              })
+            );
+          }
+        })
+        .catch(() => {});
     } else if (isDemo) {
       setWishlist(DEMO_WISHLIST);
     } else {
@@ -1121,11 +1147,13 @@ export default function CustomerDashboardPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {wishlist.map((item) => (
                     <div key={item.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                      <div className="aspect-[16/10] rounded-xl overflow-hidden bg-slate-200">
-                        <img src={item.img} alt={item.title} className="w-full h-full object-cover" />
-                      </div>
+                      <Link href={item.href || `/listing/${item.id}`} className="block aspect-[16/10] rounded-xl overflow-hidden bg-slate-200">
+                        <img src={item.img} alt={item.title} className="w-full h-full object-cover hover:scale-105 transition duration-300" />
+                      </Link>
                       <div>
-                        <h4 className="font-bold text-sm text-slate-900">{item.title}</h4>
+                        <Link href={item.href || `/listing/${item.id}`} className="font-bold text-sm text-slate-900 hover:text-emerald-700 transition block">
+                          {item.title}
+                        </Link>
                         <p className="text-xs text-slate-500">{item.city} · {item.seats} Seats · {item.transmission}</p>
                         <span className="text-sm font-black text-slate-900 block mt-1">PKR {formatPKR(item.dailyRate)} / day</span>
                       </div>

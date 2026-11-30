@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
+import { SAFE_USER_SELECT, sanitizeUser } from '../../common/utils/sanitize.js';
 
 @Injectable()
 export class AgentService {
@@ -20,7 +21,7 @@ export class AgentService {
         where: { status: { in: ['PENDING', 'SUBMITTED'] } },
       }),
       this.prisma.user.count({
-        where: { accountStatus: 'PENDING_APPROVAL' },
+        where: { accountStatus: 'PENDING_APPROVAL', deletedAt: null },
       }),
       this.prisma.listerProfile.count(),
       this.prisma.auditLog.findMany({
@@ -42,7 +43,7 @@ export class AgentService {
 
   async getPendingListings() {
     return this.prisma.vehicleListing.findMany({
-      where: { status: 'PENDING_APPROVAL' },
+      where: { status: 'PENDING_APPROVAL', deletedAt: null },
       include: {
         lister: true,
         category: true,
@@ -54,7 +55,7 @@ export class AgentService {
     });
   }
 
-  async approveListing(listingId: string, agentId?: string) {
+  async approveListing(listingId: string, agentId: string) {
     const listing = await this.prisma.vehicleListing.findUnique({
       where: { id: listingId },
     });
@@ -64,7 +65,7 @@ export class AgentService {
       where: { id: listingId },
       data: {
         status: 'LIVE',
-        approvedById: agentId || 'system-agent',
+        approvedById: agentId,
         approvedAt: new Date(),
         rejectionReason: null,
       },
@@ -75,6 +76,7 @@ export class AgentService {
         action: 'LISTING_APPROVED_BY_AGENT',
         resourceType: 'VEHICLE_LISTING',
         resourceId: listingId,
+        userId: agentId,
         details: JSON.stringify({ agentId }),
       },
     });
@@ -82,7 +84,7 @@ export class AgentService {
     return { success: true, listing: updated };
   }
 
-  async rejectListing(listingId: string, reason: string, agentId?: string) {
+  async rejectListing(listingId: string, reason: string, agentId: string) {
     if (!reason) throw new BadRequestException('Rejection reason is required');
 
     const listing = await this.prisma.vehicleListing.findUnique({
@@ -103,14 +105,14 @@ export class AgentService {
         action: 'LISTING_REJECTED_BY_AGENT',
         resourceType: 'VEHICLE_LISTING',
         resourceId: listingId,
+        userId: agentId,
         details: JSON.stringify({ reason, agentId }),
       },
     });
 
-    // Provide prefilled WhatsApp support link for customer convenience
     const supportPhone = '923001234567';
     const waText = encodeURIComponent(
-      `Hello, your listing (${listing.listingRef}) requires revision: ${reason}. Please update your pictures/documents.`
+      `Hello, your listing (${listing.listingRef}) requires revision: ${reason}. Please update your pictures/documents.`,
     );
     const whatsappLink = `https://wa.me/${supportPhone}?text=${waText}`;
 
@@ -125,7 +127,7 @@ export class AgentService {
     return this.prisma.paymentRecord.findMany({
       where: { status: { in: ['PENDING', 'SUBMITTED'] } },
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         paymentMethod: true,
         subscription: {
           include: { plan: true },
@@ -136,9 +138,12 @@ export class AgentService {
     });
   }
 
-  async approvePayment(paymentId: string, agentId?: string) {
+  async approvePayment(paymentId: string, agentId: string) {
     const payment = await this.prisma.paymentRecord.findUnique({
       where: { id: paymentId },
+      include: {
+        subscription: { include: { plan: true } },
+      },
     });
     if (!payment) throw new NotFoundException('Payment record not found');
 
@@ -146,16 +151,15 @@ export class AgentService {
       where: { id: paymentId },
       data: {
         status: 'VERIFIED',
-        verifiedById: agentId || 'system-agent',
+        verifiedById: agentId,
         verifiedAt: new Date(),
       },
     });
 
-    // If linked to a subscription, activate the subscription!
     if (payment.subscriptionId) {
       const now = new Date();
-      const expires = new Date();
-      expires.setDate(now.getDate() + 30);
+      const cycleDays = payment.subscription?.plan?.cycleDays || 30;
+      const expires = new Date(now.getTime() + cycleDays * 24 * 60 * 60 * 1000);
 
       await this.prisma.subscription.update({
         where: { id: payment.subscriptionId },
@@ -166,7 +170,6 @@ export class AgentService {
         },
       });
 
-      // Activate any pending-payment vehicle listings for this user
       await this.prisma.vehicleListing.updateMany({
         where: {
           lister: { userId: payment.userId },
@@ -181,6 +184,7 @@ export class AgentService {
         action: 'PAYMENT_VERIFIED_BY_AGENT',
         resourceType: 'PAYMENT_RECORD',
         resourceId: paymentId,
+        userId: agentId,
         details: JSON.stringify({ amount: payment.amount, agentId }),
       },
     });
@@ -188,7 +192,7 @@ export class AgentService {
     return { success: true, payment: updated };
   }
 
-  async rejectPayment(paymentId: string, reason: string, agentId?: string) {
+  async rejectPayment(paymentId: string, reason: string, agentId: string) {
     if (!reason) throw new BadRequestException('Rejection reason is required');
 
     const payment = await this.prisma.paymentRecord.findUnique({
@@ -201,6 +205,7 @@ export class AgentService {
       data: {
         status: 'REJECTED',
         rejectionReason: reason,
+        verifiedById: agentId,
       },
     });
 
@@ -209,13 +214,14 @@ export class AgentService {
         action: 'PAYMENT_REJECTED_BY_AGENT',
         resourceType: 'PAYMENT_RECORD',
         resourceId: paymentId,
+        userId: agentId,
         details: JSON.stringify({ reason, agentId }),
       },
     });
 
     const supportPhone = '923001234567';
     const waText = encodeURIComponent(
-      `As-salamu alaykum. Your payment verification for reference ${payment.referenceNumber} was rejected: ${reason}. Please resubmit valid payment proof.`
+      `As-salamu alaykum. Your payment verification for reference ${payment.referenceNumber} was rejected: ${reason}. Please resubmit valid payment proof.`,
     );
     const whatsappLink = `https://wa.me/${supportPhone}?text=${waText}`;
 
@@ -228,8 +234,9 @@ export class AgentService {
 
   async getPendingProfiles() {
     return this.prisma.user.findMany({
-      where: { accountStatus: 'PENDING_APPROVAL' },
-      include: {
+      where: { accountStatus: 'PENDING_APPROVAL', deletedAt: null },
+      select: {
+        ...SAFE_USER_SELECT,
         listerProfile: true,
         driverProfile: true,
         customerProfile: true,
@@ -239,20 +246,19 @@ export class AgentService {
     });
   }
 
-  async verifyProfile(userId: string, agentId?: string) {
+  async verifyProfile(userId: string, agentId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user || user.deletedAt) throw new NotFoundException('User not found');
 
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         accountStatus: 'APPROVED',
-        approvedById: agentId || 'system-agent',
+        approvedById: agentId,
         approvedAt: new Date(),
       },
     });
 
-    // Update individual profile verification flags
     await this.prisma.listerProfile.updateMany({
       where: { userId },
       data: { identityVerified: true, verificationStatus: 'VERIFIED' },
@@ -267,11 +273,11 @@ export class AgentService {
         action: 'USER_PROFILE_VERIFIED_BY_AGENT',
         resourceType: 'USER',
         resourceId: userId,
+        userId: agentId,
         details: JSON.stringify({ agentId }),
       },
     });
 
-    return { success: true, user: updated };
+    return { success: true, user: sanitizeUser(updated) };
   }
 }
-

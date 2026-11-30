@@ -1,42 +1,93 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import crypto from 'crypto';
+import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  safeApiError,
+  validateCsrfOrigin,
+  normalizePakistaniPhone,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-function hashOtp(phone: string, otp: string): string {
-  const salt = process.env.KMS_ENCRYPTION_KEY || 'safarpk_otp_salt_2026';
-  return crypto.createHash('sha256').update(`${phone}:${otp}:${salt}`).digest('hex');
+const globalForOtp = globalThis as unknown as { __safarpkDevOtpSecret?: string };
+
+function getOtpSecret(): string {
+  const configured =
+    process.env.OTP_SECRET ||
+    process.env.KMS_ENCRYPTION_KEY ||
+    process.env.SESSION_SECRET;
+  if (configured && configured.trim().length >= 16) {
+    return configured.trim();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Server configuration error: OTP_SECRET or KMS_ENCRYPTION_KEY must be set in production.');
+  }
+  if (!globalForOtp.__safarpkDevOtpSecret) {
+    globalForOtp.__safarpkDevOtpSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForOtp.__safarpkDevOtpSecret;
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
+function hashOtp(phone: string, otp: string): string {
+  return crypto
+    .createHmac('sha256', getOtpSecret())
+    .update(`${phone}:${otp}`)
+    .digest('hex');
+}
+
+function timingSafeEqualHex(a: string, b: string): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json().catch(() => ({}));
-    const { action = 'request', phone, code, purpose = 'register' } = body;
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
 
-    if (!phone) {
-      return NextResponse.json(
-        { success: false, error: 'Valid phone number is required.' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
+  const clientIp = getClientIp(req);
+  const ipLimit = checkRateLimit(`otp_ip:${clientIp}`, 10, 15 * 60_000);
+  if (!ipLimit.allowed) {
+    return rateLimitExceededResponse(ipLimit.retryAfterSec, 'Too many OTP requests. Please try again later.');
+  }
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
     }
 
-    const cleanPhone = String(phone).replace(/\D/g, '');
-    const standardWaPhone = cleanPhone.startsWith('0')
-      ? '92' + cleanPhone.slice(1)
-      : cleanPhone.startsWith('92')
-      ? cleanPhone
-      : '92' + cleanPhone;
+    const action = body.action ? String(body.action).trim().toLowerCase() : 'request';
+    if (action !== 'request' && action !== 'verify') {
+      return jsonError('Invalid action. Expected request or verify.', 400);
+    }
+
+    const { phone, code, purpose = 'register' } = body as {
+      phone?: unknown;
+      code?: unknown;
+      purpose?: unknown;
+    };
+
+    if (!phone || typeof phone !== 'string') {
+      return jsonError('Valid phone number is required.', 400);
+    }
+
+    const normPhone = normalizePakistaniPhone(phone);
+    if (!/^923\d{9}$/.test(normPhone.waStandard)) {
+      return jsonError('Please enter a valid Pakistani mobile number (03XXXXXXXXX).', 400);
+    }
+    const standardWaPhone = normPhone.waStandard;
+
+    const phoneIpLimit = checkRateLimit(`otp_ph:${clientIp}:${standardWaPhone}`, 5, 15 * 60_000);
+    if (!phoneIpLimit.allowed) {
+      return rateLimitExceededResponse(phoneIpLimit.retryAfterSec, 'Too many OTP attempts for this phone number.');
+    }
 
     const sql = getNeonSqlClient();
 
@@ -44,16 +95,13 @@ export async function POST(req: NextRequest) {
     // REGISTRATION PRE-CHECK: NEVER SEND OTP TO ALREADY REGISTERED NUMBERS
     // =========================================================================
     if (action === 'request' && purpose === 'register') {
-      const localPhone = standardWaPhone.startsWith('92') ? '0' + standardWaPhone.slice(2) : standardWaPhone;
-      const plusPhone = '+' + standardWaPhone;
-
       const existingUsers = await sql`
-        SELECT id, role, full_name, phone 
-        FROM users 
-        WHERE phone = ${standardWaPhone} 
-           OR phone = ${localPhone} 
-           OR phone = ${plusPhone}
-           OR phone = ${cleanPhone}
+        SELECT id
+        FROM users
+        WHERE phone = ${standardWaPhone}
+           OR phone = ${normPhone.local}
+           OR phone = ${normPhone.plusStandard}
+           OR phone = ${normPhone.clean}
         LIMIT 1;
       `;
 
@@ -62,10 +110,9 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             alreadyRegistered: true,
-            role: existingUsers[0].role,
             error: 'An account with this phone number is already registered. Please sign in instead.',
           },
-          { status: 409, headers: { 'Cache-Control': 'no-store' } }
+          { status: 409, headers: NO_STORE_HEADERS }
         );
       }
     }
@@ -74,25 +121,19 @@ export async function POST(req: NextRequest) {
     // 1. ACTION: VERIFY
     // =========================================================================
     if (action === 'verify') {
-      if (!code || typeof code !== 'string' || code.trim().length !== 6) {
-        return NextResponse.json(
-          { success: false, error: 'Please provide a valid 6-digit verification code.' },
-          { status: 400, headers: { 'Cache-Control': 'no-store' } }
-        );
+      if (!code || typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
+        return jsonError('Please provide a valid 6-digit verification code.', 400);
       }
 
       const rows = await sql`
-        SELECT phone, otp_hash, attempt_count, expires_at 
-        FROM otp_verifications 
+        SELECT phone, otp_hash, attempt_count, expires_at
+        FROM otp_verifications
         WHERE phone = ${standardWaPhone}
         LIMIT 1;
       `;
 
-      if (rows.length === 0) {
-        return NextResponse.json(
-          { success: false, error: 'No active verification code found. Please request a new code.' },
-          { status: 400, headers: { 'Cache-Control': 'no-store' } }
-        );
+      if (rows.length === 0 || rows[0].otp_hash === 'VERIFIED') {
+        return jsonError('No active verification code found. Please request a new code.', 400);
       }
 
       const record = rows[0];
@@ -100,44 +141,44 @@ export async function POST(req: NextRequest) {
 
       if (new Date(record.expires_at) < now) {
         await sql`DELETE FROM otp_verifications WHERE phone = ${standardWaPhone};`;
-        return NextResponse.json(
-          { success: false, error: 'Verification code has expired. Please request a new code.' },
-          { status: 400, headers: { 'Cache-Control': 'no-store' } }
-        );
+        return jsonError('Verification code has expired. Please request a new code.', 400);
       }
 
       if (record.attempt_count >= 3) {
-        return NextResponse.json(
-          { success: false, error: 'Maximum attempts exceeded. This verification code is locked. Please request a new one.' },
-          { status: 429, headers: { 'Cache-Control': 'no-store' } }
+        return jsonError(
+          'Maximum attempts exceeded. This verification code is locked. Please request a new one.',
+          429
         );
       }
 
       const candidateHash = hashOtp(standardWaPhone, code.trim());
-      const isMatch = timingSafeEqual(candidateHash, record.otp_hash);
+      const isMatch = timingSafeEqualHex(candidateHash, record.otp_hash);
 
       if (!isMatch) {
         const nextAttempts = record.attempt_count + 1;
         await sql`
-          UPDATE otp_verifications 
-          SET attempt_count = ${nextAttempts}, updated_at = NOW() 
+          UPDATE otp_verifications
+          SET attempt_count = ${nextAttempts}, updated_at = NOW()
           WHERE phone = ${standardWaPhone};
         `;
         const remaining = Math.max(0, 3 - nextAttempts);
-        return NextResponse.json(
-          {
-            success: false,
-            error: remaining > 0 
-              ? `Incorrect code. ${remaining} attempt(s) remaining.` 
-              : 'Maximum attempts exceeded. Code is now locked.',
-            remainingAttempts: remaining,
-          },
-          { status: 400, headers: { 'Cache-Control': 'no-store' } }
+        return jsonError(
+          remaining > 0
+            ? `Incorrect code. ${remaining} attempt(s) remaining.`
+            : 'Maximum attempts exceeded. Code is now locked.',
+          400,
+          { remainingAttempts: remaining }
         );
       }
 
-      // Valid: Consume OTP record
-      await sql`DELETE FROM otp_verifications WHERE phone = ${standardWaPhone};`;
+      await sql`
+        UPDATE otp_verifications
+        SET otp_hash = 'VERIFIED',
+            attempt_count = 0,
+            expires_at = NOW() + INTERVAL '30 minutes',
+            updated_at = NOW()
+        WHERE phone = ${standardWaPhone};
+      `;
 
       return NextResponse.json(
         {
@@ -146,17 +187,16 @@ export async function POST(req: NextRequest) {
           phone: standardWaPhone,
           message: 'Phone number verified successfully.',
         },
-        { headers: { 'Cache-Control': 'no-store' } }
+        { headers: NO_STORE_HEADERS }
       );
     }
 
     // =========================================================================
-    // 2. ACTION: REQUEST OTP
+    // 2. ACTION: REQUEST OTP (strictly server-generated CSPRNG; ignore body.code)
     // =========================================================================
-    // Check existing record for rate limiting & cooldown
     const existingRows = await sql`
-      SELECT phone, attempt_count, cooldown_until, expires_at 
-      FROM otp_verifications 
+      SELECT phone, attempt_count, cooldown_until, expires_at
+      FROM otp_verifications
       WHERE phone = ${standardWaPhone}
       LIMIT 1;
     `;
@@ -172,20 +212,14 @@ export async function POST(req: NextRequest) {
             error: `Please wait ${secondsRemaining}s before requesting another verification code.`,
             cooldownSeconds: secondsRemaining,
           },
-          { status: 429, headers: { 'Cache-Control': 'no-store' } }
+          { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(Math.max(1, secondsRemaining)) } }
         );
       }
     }
 
-    // Generate authentic 6-digit OTP code
-    const otpCode =
-      code && typeof code === 'string' && /^\d{6}$/.test(code)
-        ? code
-        : Math.floor(100000 + Math.random() * 900000).toString();
-
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
     const otpHash = hashOtp(standardWaPhone, otpCode);
 
-    // Persist in Neon PostgreSQL: 10-minute expiration, 60-second cooldown
     await sql`
       INSERT INTO otp_verifications (
         phone,
@@ -212,55 +246,47 @@ export async function POST(req: NextRequest) {
         updated_at = NOW();
     `;
 
-    // WhatsApp Dispatch via Meta WhatsApp Cloud API (Official & Free Tier)
     const token = process.env.WHATSAPP_CLOUD_API_TOKEN;
     const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
     const templateName = process.env.WHATSAPP_OTP_TEMPLATE_NAME;
 
     let dispatchedViaMeta = false;
-    let metaErrorMessage = '';
 
     if (token && phoneNumberId) {
       try {
-        let metaPayload: any;
-
-        if (templateName) {
-          // Template-based OTP message (Meta Official Production Standard)
-          metaPayload = {
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: standardWaPhone,
-            type: 'template',
-            template: {
-              name: templateName,
-              language: { code: 'en_US' },
-              components: [
-                {
-                  type: 'body',
-                  parameters: [{ type: 'text', text: otpCode }],
-                },
-                {
-                  type: 'button',
-                  sub_type: 'url',
-                  index: '0',
-                  parameters: [{ type: 'text', text: otpCode }],
-                },
-              ],
-            },
-          };
-        } else {
-          // Direct text message OTP (Supports Developer Test Recipient numbers)
-          metaPayload = {
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: standardWaPhone,
-            type: 'text',
-            text: {
-              preview_url: false,
-              body: `Your SafarPK verification code is: *${otpCode}*\n\nValid for 10 minutes. Do not share this code with anyone.`,
-            },
-          };
-        }
+        const metaPayload = templateName
+          ? {
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: standardWaPhone,
+              type: 'template',
+              template: {
+                name: templateName,
+                language: { code: 'en_US' },
+                components: [
+                  {
+                    type: 'body',
+                    parameters: [{ type: 'text', text: otpCode }],
+                  },
+                  {
+                    type: 'button',
+                    sub_type: 'url',
+                    index: '0',
+                    parameters: [{ type: 'text', text: otpCode }],
+                  },
+                ],
+              },
+            }
+          : {
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: standardWaPhone,
+              type: 'text',
+              text: {
+                preview_url: false,
+                body: `Your SafarPK verification code is: *${otpCode}*\n\nValid for 10 minutes. Do not share this code with anyone.`,
+              },
+            };
 
         const metaRes = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
           method: 'POST',
@@ -274,14 +300,12 @@ export async function POST(req: NextRequest) {
         const metaData = await metaRes.json().catch(() => ({}));
         if (metaRes.ok && metaData.messages) {
           dispatchedViaMeta = true;
-          console.log(`[WhatsApp OTP] Successfully dispatched to ${standardWaPhone}. Message ID: ${metaData.messages[0]?.id}`);
+          console.log(`[WhatsApp OTP] Dispatched to ${standardWaPhone}. Message ID: ${metaData.messages[0]?.id}`);
         } else {
-          metaErrorMessage = metaData?.error?.message || `Meta API HTTP ${metaRes.status}`;
-          console.warn('[WhatsApp OTP] Meta Cloud API dispatch failed:', metaErrorMessage);
+          console.warn('[WhatsApp OTP] Meta Cloud API dispatch failed:', metaData?.error?.message || metaRes.status);
         }
-      } catch (err: any) {
-        metaErrorMessage = err?.message || 'Network error calling Meta API';
-        console.warn('[WhatsApp OTP] Meta Cloud API exception:', metaErrorMessage);
+      } catch (err) {
+        console.warn('[WhatsApp OTP] Meta Cloud API exception:', err);
       }
     }
 
@@ -295,23 +319,18 @@ export async function POST(req: NextRequest) {
         dispatched: dispatchedViaMeta,
         expiresInSeconds: 600,
         cooldownSeconds: 60,
-        // Only expose devCode if token is NOT configured and NOT in production
         ...(isConfigured || process.env.NODE_ENV === 'production'
           ? {}
           : { devCode: otpCode, isDevDemo: true }),
         message: dispatchedViaMeta
           ? 'Verification code sent to your WhatsApp account.'
           : isConfigured
-          ? `Attempted WhatsApp dispatch: ${metaErrorMessage || 'Check Meta developer dashboard'}`
+          ? 'WhatsApp dispatch could not be completed. Please try again.'
           : 'Verification code generated.',
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: NO_STORE_HEADERS }
     );
-  } catch (error: any) {
-    console.error('WhatsApp OTP Error:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Internal security error' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
-    );
+  } catch (error) {
+    return safeApiError(error, 'Failed to process WhatsApp verification request.');
   }
 }

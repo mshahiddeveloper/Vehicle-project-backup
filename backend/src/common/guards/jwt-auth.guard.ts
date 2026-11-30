@@ -1,5 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { getJwtSecret } from '../utils/jwt-secret.js';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -15,13 +16,15 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader.split(' ')[1];
     try {
       const payload = this.jwtService.verify(token, {
-        secret: process.env.JWT_SECRET || 'change-me-in-production',
+        secret: getJwtSecret(),
       });
+      if (!payload || !payload.sub || !payload.userType) {
+        throw new UnauthorizedException('Token payload is incomplete');
+      }
       request.user = payload;
       return true;
-    } catch (err) {
+    } catch {
       throw new UnauthorizedException('Token is invalid or expired');
     }
   }
 }
-

@@ -1,5 +1,10 @@
-import { Controller, Get, Post, Param, Query, Body } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query, Body, UseGuards } from '@nestjs/common';
 import { UserService } from './user.service.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { ToggleDriverAvailabilityDto, ToggleSavedVehicleDto } from './dto/user.dto.js';
 
 @Controller('users')
 export class UserController {
@@ -15,34 +20,40 @@ export class UserController {
     return this.userService.getDriverById(id);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('DRIVER', 'SUPER_ADMIN')
   @Post('drivers/toggle-availability')
   async toggleDriverAvailability(
-    @Body('userId') userId: string,
-    @Body('isAvailable') isAvailable: boolean,
+    @CurrentUser('sub') userId: string,
+    @Body() body: ToggleDriverAvailabilityDto,
   ) {
-    return this.userService.toggleDriverAvailability(userId, isAvailable);
+    return this.userService.toggleDriverAvailability(userId, body.isAvailable);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('saved-vehicles/toggle')
   async toggleSavedVehicle(
-    @Body('userId') userId: string,
-    @Body('listingId') listingId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() body: ToggleSavedVehicleDto,
   ) {
-    return this.userService.toggleSavedVehicle(userId, listingId);
+    return this.userService.toggleSavedVehicle(userId, body.listingId);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('saved-vehicles')
-  async getSavedVehicles(@Query('userId') userId: string) {
+  async getSavedVehicles(@CurrentUser('sub') userId: string) {
     return this.userService.getSavedVehicles(userId);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('customer/bookings')
-  async getCustomerBookings(@Query('userId') userId: string) {
+  async getCustomerBookings(@CurrentUser('sub') userId: string) {
     return this.userService.getCustomerBookings(userId);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('customer/leads')
-  async getCustomerLeads(@Query('userId') userId: string) {
+  async getCustomerLeads(@CurrentUser('sub') userId: string) {
     return this.userService.getCustomerLeads(userId);
   }
 }

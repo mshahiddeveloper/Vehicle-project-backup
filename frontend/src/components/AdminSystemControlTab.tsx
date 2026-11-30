@@ -24,11 +24,17 @@ import {
   PartnerCityPolicy,
   getCountryCitiesList,
 } from '@/data/countries';
+import {
+  DEFAULT_LISTING_MODERATION_POLICY,
+  ListingModerationPolicy,
+} from '@/lib/listingModeration';
 
 export function AdminSystemControlTab() {
   const [waOtpEnabled, setWaOtpEnabled] = useState(false);
   const [isTogglingWa, setIsTogglingWa] = useState(false);
   const [cityPolicy, setCityPolicy] = useState<PartnerCityPolicy>(DEFAULT_PARTNER_CITY_POLICY);
+  const [modPolicy, setModPolicy] = useState<ListingModerationPolicy>(DEFAULT_LISTING_MODERATION_POLICY);
+  const [isSavingMod, setIsSavingMod] = useState(false);
   const [customCityInput, setCustomCityInput] = useState('');
   const [isSavingCities, setIsSavingCities] = useState(false);
   const [dbHealth, setDbHealth] = useState<any>(null);
@@ -51,6 +57,9 @@ export function AdminSystemControlTab() {
         setWaOtpEnabled(Boolean(settingsRes.settings.whatsappVerificationEnabled));
         if (settingsRes.settings.partnerCityPolicy) {
           setCityPolicy(settingsRes.settings.partnerCityPolicy);
+        }
+        if (settingsRes.settings.listingModerationPolicy) {
+          setModPolicy(settingsRes.settings.listingModerationPolicy);
         }
       } else {
         const s = await fetchSystemSettings().catch(() => null);
@@ -379,6 +388,87 @@ export function AdminSystemControlTab() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Paid Subscriber Auto-Approval & Content Safety Policy */}
+      <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 text-white space-y-4 shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-heading font-extrabold text-sm sm:text-base flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <span>Paid Subscriber Ad Auto-Approval &amp; Safety Filter</span>
+            </h3>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Auto-approve clean ads from paid subscribers after a chosen delay. Any ad containing abusive, drug, weapon, adult, or trafficking words is ALWAYS held as Suspicious for manual Admin review.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isSavingMod}
+            onClick={async () => {
+              setIsSavingMod(true);
+              try {
+                const res = await fetch('/api/settings', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ listingModerationPolicy: modPolicy }),
+                });
+                if (res.ok) {
+                  flashNotice('✅ Auto-approval & content safety policy saved to Neon DB!');
+                } else {
+                  flashNotice('Failed to save moderation policy.');
+                }
+              } finally {
+                setIsSavingMod(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white text-xs font-extrabold transition cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            {isSavingMod ? 'Saving...' : 'Save Auto-Approval Policy'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
+            <div>
+              <span className="text-xs font-bold text-white block">Auto-Approve Paid Subscribers</span>
+              <span className="text-[11px] text-slate-400">Only clean ads from active paid accounts</span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setModPolicy((p) => ({ ...p, autoApprovePaidSubscribers: !p.autoApprovePaidSubscribers }))
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                modPolicy.autoApprovePaidSubscribers
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              {modPolicy.autoApprovePaidSubscribers ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800 gap-2">
+            <div>
+              <span className="text-xs font-bold text-white block">Auto-Approval Delay</span>
+              <span className="text-[11px] text-slate-400">Minutes after ad submission</span>
+            </div>
+            <select
+              value={modPolicy.autoApproveDelayMinutes}
+              onChange={(e) =>
+                setModPolicy((p) => ({ ...p, autoApproveDelayMinutes: Number(e.target.value) }))
+              }
+              className="h-9 px-2.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-white outline-none cursor-pointer"
+            >
+              <option value={0}>0 min (Instant)</option>
+              <option value={5}>5 minutes</option>
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>60 minutes</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Sub-navigation Pills */}
