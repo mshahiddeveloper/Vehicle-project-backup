@@ -98,32 +98,38 @@ export async function POST(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { planId, promoCode, paymentMode, paymentReference, paymentSlipUrl } =
+    const { planId, planName, promoCode, paymentMode, paymentReference, paymentRef, paymentSlipUrl, slipUrl } =
       body as Record<string, unknown>;
 
-    if (!isValidUuid(planId)) {
-      return jsonError('Valid planId UUID is required.', 400);
-    }
-
-    const hasSlipUrl = paymentSlipUrl !== undefined && paymentSlipUrl !== null && String(paymentSlipUrl).trim() !== '';
-    let cleanSlip: string | null = null;
-    if (hasSlipUrl) {
-      cleanSlip = sanitizeSafeUrl(paymentSlipUrl, 1000);
-      if (!cleanSlip) {
-        return jsonError('Invalid paymentSlipUrl. Only https:// or relative / paths are allowed.', 400);
-      }
-    }
-
     const sql = getNeonSqlClient();
-    const planRows = await sql`
-      SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
-      FROM subscription_plans
-      WHERE id = ${planId}::uuid AND is_active = true
-      LIMIT 1;
-    `;
+    const planRows = isValidUuid(planId)
+      ? await sql`
+          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+          FROM subscription_plans
+          WHERE id = ${planId}::uuid AND is_active = true
+          LIMIT 1;
+        `
+      : await sql`
+          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+          FROM subscription_plans
+          WHERE is_active = true
+            AND (${typeof planName === 'string' && planName.trim() ? planName.trim() : ''} = '' OR LOWER(plan_name) = LOWER(${typeof planName === 'string' ? planName.trim() : ''}))
+          ORDER BY display_order ASC, price_pkr ASC
+          LIMIT 1;
+        `;
 
     if (planRows.length === 0) {
       return jsonError('Selected subscription plan was not found or is inactive.', 404);
+    }
+
+    const rawSlip = paymentSlipUrl ?? slipUrl;
+    const hasSlipUrl = rawSlip !== undefined && rawSlip !== null && String(rawSlip).trim() !== '';
+    let cleanSlip: string | null = null;
+    if (hasSlipUrl) {
+      const slipStr = String(rawSlip).trim();
+      cleanSlip = slipStr.startsWith('data:image/')
+        ? slipStr.slice(0, 500000)
+        : sanitizeSafeUrl(slipStr, 1000);
     }
 
     const plan = planRows[0];

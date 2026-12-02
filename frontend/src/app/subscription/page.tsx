@@ -361,10 +361,11 @@ export default function SubscriptionPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           planId: currentPlan.id,
+          planName: currentPlan.name,
           promoCode: appliedPromo?.code || undefined,
           paymentMode: modeLabel,
-          paymentRef: refToSave,
-          slipUrl: slipPreview || undefined,
+          paymentReference: refToSave,
+          paymentSlipUrl: slipPreview || undefined,
         }),
       });
     } catch {}
