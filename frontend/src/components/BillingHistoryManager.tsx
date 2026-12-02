@@ -268,7 +268,7 @@ export function BillingHistoryManager({
 
     // Persist renewal/subscription request to Neon PostgreSQL database
     try {
-      await fetch('/api/subscriptions', {
+      const apiRes = await fetch('/api/subscriptions', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -280,7 +280,15 @@ export function BillingHistoryManager({
           paymentSlipUrl: slipPreview || undefined,
         }),
       });
-    } catch {}
+      const apiData = await apiRes.json().catch(() => null);
+      if (!apiRes.ok || !apiData?.success) {
+        alert(apiData?.error || `Could not save renewal to server (${apiRes.status}). Please sign in again and retry.`);
+        return;
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Network error while saving renewal. Please try again.');
+      return;
+    }
 
     const record = recordSubscriptionPayment({
       userId: currentUser?.id || 'usr-lister-self',
