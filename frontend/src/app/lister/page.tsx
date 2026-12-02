@@ -977,7 +977,7 @@ export default function ListerDashboardPage() {
     setTimeout(() => {
       const hasActiveSub = currentUser?.subscription?.status === 'ACTIVE';
       // If user has no active subscription or chooses draft, strictly save as DRAFT/PAUSED
-      const vehicleStatus = (!hasActiveSub || isDraft) ? 'PENDING_SUBSCRIPTION' : 'PENDING_APPROVAL';
+      const vehicleStatus = (!hasActiveSub || isDraft) ? 'DRAFT' : 'PENDING_APPROVAL';
       const vehicleImg =
         carPhotoSlots.find((p) => p.url)?.url ||
         uploadedPhotos[0]?.url ||
@@ -1019,7 +1019,7 @@ export default function ListerDashboardPage() {
           selectedInfotainmentFeatures.length > 0 ? selectedInfotainmentFeatures : undefined,
         status: vehicleStatus,
         isPaused: !hasActiveSub || isDraft,
-        pauseReason: !hasActiveSub ? 'Pending — Awaiting Subscription Approval' : undefined,
+        pauseReason: !hasActiveSub ? 'Awaiting Active Subscription Payment' : undefined,
         views: 0,
         leads: 0,
         img: vehicleImg,
@@ -1081,7 +1081,7 @@ export default function ListerDashboardPage() {
         setWizardSuccessMsg('💾 Saved as Draft in your Fleet Roster!');
         setActiveTab('fleet');
       } else if (!hasActiveSub) {
-        setWizardSuccessMsg('⚠️ Vehicle saved as Pending! Your listing will go live after your subscription is approved by the SafarPK team.');
+        setWizardSuccessMsg('⚠️ Vehicle saved as Draft / Paused! Active subscription is required before listings can be published LIVE.');
         setShowSubscriptionRequiredModal(true);
         setActiveTab('fleet');
       } else {

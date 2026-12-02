@@ -144,7 +144,7 @@ import {
 
 export default function SuperAdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding' | 'subscription_approvals'
+    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding'
   >('overview');
 
   // Directory category & role filters
@@ -537,7 +537,7 @@ export default function SuperAdminDashboardPage() {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) localFleet.push(...parsed);
       }
-    } catch {}
+    } catch { }
     try {
       const res = await fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}&includePaused=true`, {
         cache: 'no-store',
@@ -573,7 +573,7 @@ export default function SuperAdminDashboardPage() {
         setAdminNotice('✅ Listing moderation / tier updated in Neon DB!');
         setTimeout(() => setAdminNotice(null), 3500);
       }
-    } catch {}
+    } catch { }
   };
 
   useEffect(() => {
@@ -1007,12 +1007,12 @@ export default function SuperAdminDashboardPage() {
         editingPlan.targetRole === 'DRIVER'
           ? 'DRIVER'
           : editingPlan.targetRole === 'CAR_RENTAL'
-          ? 'RENT_A_CAR'
-          : editingPlan.targetRole === 'PICK_AND_DROP'
-          ? 'PICK_AND_DROP'
-          : editingPlan.targetRole === 'SHIFTING'
-          ? 'HOME_SHIFTING'
-          : 'CITY_TO_CITY';
+            ? 'RENT_A_CAR'
+            : editingPlan.targetRole === 'PICK_AND_DROP'
+              ? 'PICK_AND_DROP'
+              : editingPlan.targetRole === 'SHIFTING'
+                ? 'HOME_SHIFTING'
+                : 'CITY_TO_CITY';
       const duration = editingPlan.billingCycle === 'ANNUAL' ? 365 : 30;
 
       updateCategoryPromoPolicy(catKey, {
@@ -1057,12 +1057,12 @@ export default function SuperAdminDashboardPage() {
         newPlan.targetRole === 'DRIVER'
           ? 'DRIVER'
           : newPlan.targetRole === 'CAR_RENTAL'
-          ? 'RENT_A_CAR'
-          : newPlan.targetRole === 'PICK_AND_DROP'
-          ? 'PICK_AND_DROP'
-          : newPlan.targetRole === 'SHIFTING'
-          ? 'HOME_SHIFTING'
-          : 'CITY_TO_CITY';
+            ? 'RENT_A_CAR'
+            : newPlan.targetRole === 'PICK_AND_DROP'
+              ? 'PICK_AND_DROP'
+              : newPlan.targetRole === 'SHIFTING'
+                ? 'HOME_SHIFTING'
+                : 'CITY_TO_CITY';
       const duration = newPlan.billingCycle === 'ANNUAL' ? 365 : 30;
 
       updateCategoryPromoPolicy(catKey, {
@@ -1347,18 +1347,18 @@ export default function SuperAdminDashboardPage() {
       role: ru.role === 'CUSTOMER'
         ? 'CUSTOMER'
         : ru.role === 'DRIVER'
-        ? 'DRIVER'
-        : ru.role === 'LISTER'
-        ? 'CAR_RENTAL'
-        : ru.role === 'SUPER_ADMIN'
-        ? 'SUPER_ADMIN'
-        : ru.role === 'AGENT'
-        ? 'AGENT'
-        : ru.providerSubtype === 'COMMERCIAL_CARGO'
-        ? 'SHIFTING'
-        : ru.providerSubtype === 'CITY_TO_CITY'
-        ? 'CITY_TO_CITY'
-        : 'PICK_AND_DROP',
+          ? 'DRIVER'
+          : ru.role === 'LISTER'
+            ? 'CAR_RENTAL'
+            : ru.role === 'SUPER_ADMIN'
+              ? 'SUPER_ADMIN'
+              : ru.role === 'AGENT'
+                ? 'AGENT'
+                : ru.providerSubtype === 'COMMERCIAL_CARGO'
+                  ? 'SHIFTING'
+                  : ru.providerSubtype === 'CITY_TO_CITY'
+                    ? 'CITY_TO_CITY'
+                    : 'PICK_AND_DROP',
       activeListingsCount: ru.subscription?.usedQuota || 0,
       activeBookingsCount: 0,
       quotaLimit: ru.subscription?.quota || 0,
@@ -1639,7 +1639,7 @@ export default function SuperAdminDashboardPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ permissions: newPermissions }),
-      }).catch(() => {});
+      }).catch(() => { });
     }
     setAdminNotice(`Enterprise permissions successfully updated for ${editingAgent.name} (${editingAgent.staffId}).`);
     setEditingAgent(null);
@@ -1829,22 +1829,20 @@ export default function SuperAdminDashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`py-1.5 rounded-lg transition cursor-pointer ${
-              activeTab === 'overview'
+            className={`py-1.5 rounded-lg transition cursor-pointer ${activeTab === 'overview'
                 ? 'bg-white text-[#101828] shadow-xs'
                 : 'text-slate-300 hover:text-white'
-            }`}
+              }`}
           >
             Today
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('subscription_approvals')}
-            className={`py-1.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
-              activeTab === 'subscription_approvals'
+            onClick={() => setActiveTab('plans')}
+            className={`py-1.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${activeTab === 'plans'
                 ? 'bg-white text-[#101828] shadow-xs'
                 : 'text-slate-300 hover:text-white'
-            }`}
+              }`}
           >
             <span>Approvals</span>
             {registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length > 0 && (
@@ -1866,7 +1864,6 @@ export default function SuperAdminDashboardPage() {
           <div className="flex items-center gap-1.5 min-w-max text-xs font-semibold">
             {[
               { id: 'overview', label: 'Overview' },
-              { id: 'subscription_approvals', label: '🔔 Approvals' },
               { id: 'system', label: 'System & DB' },
               { id: 'directory', label: 'Directory' },
               { id: 'listings', label: 'Listings' },
@@ -1885,11 +1882,10 @@ export default function SuperAdminDashboardPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
-                  activeTab === tab.id
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${activeTab === tab.id
                     ? 'bg-[#0B6B4F] text-white font-bold shadow-xs'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                }`}
+                  }`}
               >
                 {tab.label}
               </button>
@@ -1968,12 +1964,6 @@ export default function SuperAdminDashboardPage() {
                 label: 'Staff agents & creation',
                 icon: Headphones,
                 badge: agents.length,
-              },
-              {
-                id: 'subscription_approvals',
-                label: 'Subscription approvals',
-                icon: Receipt,
-                pendingCount: registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
               },
               {
                 id: 'plans',
@@ -2062,11 +2052,10 @@ export default function SuperAdminDashboardPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id as any)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition cursor-pointer text-left ${
-                    active
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition cursor-pointer text-left ${active
                       ? 'bg-[#0B6B4F] text-white font-bold shadow-xs'
                       : 'text-slate-400 hover:text-white hover:bg-white/5'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
                     <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
@@ -2239,11 +2228,10 @@ export default function SuperAdminDashboardPage() {
                           key={f.id}
                           type="button"
                           onClick={() => setTimeFilter(f.id as any)}
-                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-[11px] ${
-                            timeFilter === f.id
+                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer text-[11px] ${timeFilter === f.id
                               ? 'bg-[#101828] text-white'
                               : 'text-[#475467] hover:text-[#101828]'
-                          }`}
+                            }`}
                         >
                           {f.label}
                         </button>
@@ -2344,11 +2332,10 @@ export default function SuperAdminDashboardPage() {
                             key={chip.val}
                             type="button"
                             onClick={() => setQuickExtendDays(chip.val)}
-                            className={`h-11 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                              quickExtendDays === chip.val
+                            className={`h-11 rounded-xl text-xs font-extrabold transition cursor-pointer ${quickExtendDays === chip.val
                                 ? 'bg-white text-[#0B6B4F] shadow-xs'
                                 : 'bg-white/10 hover:bg-white/20 text-white'
-                            }`}
+                              }`}
                           >
                             {chip.label}
                           </button>
@@ -2488,11 +2475,10 @@ export default function SuperAdminDashboardPage() {
                           key={f.id}
                           type="button"
                           onClick={() => setAdminRoleFilter(f.id)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                            adminRoleFilter === f.id
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${adminRoleFilter === f.id
                               ? 'bg-[#0B6B4F] text-white shadow-xs'
                               : 'bg-white border border-[#D0D5DD] text-[#344054] hover:bg-slate-50'
-                          }`}
+                            }`}
                         >
                           {f.label}
                         </button>
@@ -2538,30 +2524,29 @@ export default function SuperAdminDashboardPage() {
                                 </td>
 
                                 <td className="p-2">
-                                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                                    u.role === 'LISTER' || u.role === 'OWNER'
+                                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${u.role === 'LISTER' || u.role === 'OWNER'
                                       ? 'bg-[#E9F3EE] text-[#08513C]'
                                       : u.role === 'DRIVER'
-                                      ? 'bg-amber-50 text-amber-800'
-                                      : u.role === 'PROVIDER'
-                                      ? u.providerSubtype === 'COMMERCIAL_CARGO'
-                                        ? 'bg-orange-50 text-orange-800'
-                                        : 'bg-indigo-50 text-indigo-800'
-                                      : u.role === 'SUPER_ADMIN'
-                                      ? 'bg-slate-900 text-[#F5B547]'
-                                      : 'bg-slate-100 text-slate-700'
-                                  }`}>
+                                        ? 'bg-amber-50 text-amber-800'
+                                        : u.role === 'PROVIDER'
+                                          ? u.providerSubtype === 'COMMERCIAL_CARGO'
+                                            ? 'bg-orange-50 text-orange-800'
+                                            : 'bg-indigo-50 text-indigo-800'
+                                          : u.role === 'SUPER_ADMIN'
+                                            ? 'bg-slate-900 text-[#F5B547]'
+                                            : 'bg-slate-100 text-slate-700'
+                                    }`}>
                                     {u.role === 'LISTER' || u.role === 'OWNER'
                                       ? 'Fleet owner'
                                       : u.role === 'DRIVER'
-                                      ? 'Chauffeur'
-                                      : u.role === 'PROVIDER'
-                                      ? u.providerSubtype === 'COMMERCIAL_CARGO'
-                                        ? 'Movers'
-                                        : 'Pick & Drop'
-                                      : u.role === 'SUPER_ADMIN'
-                                      ? 'Super Admin'
-                                      : 'Customer'}
+                                        ? 'Chauffeur'
+                                        : u.role === 'PROVIDER'
+                                          ? u.providerSubtype === 'COMMERCIAL_CARGO'
+                                            ? 'Movers'
+                                            : 'Pick & Drop'
+                                          : u.role === 'SUPER_ADMIN'
+                                            ? 'Super Admin'
+                                            : 'Customer'}
                                   </span>
                                 </td>
 
@@ -2575,13 +2560,12 @@ export default function SuperAdminDashboardPage() {
 
                                 <td className="p-2">
                                   <div className="flex flex-col items-start gap-1">
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                      u.subscription?.status === 'ACTIVE'
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.subscription?.status === 'ACTIVE'
                                         ? 'bg-emerald-50 text-emerald-700'
                                         : u.subscription?.status === 'PENDING_APPROVAL'
-                                        ? 'bg-amber-50 text-amber-700 animate-pulse'
-                                        : 'bg-slate-100 text-slate-600'
-                                    }`}>
+                                          ? 'bg-amber-50 text-amber-700 animate-pulse'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}>
                                       {u.subscription?.planName || 'No plan'} · {u.subscription?.status || 'UNSUBSCRIBED'}
                                     </span>
                                     {u.subscription?.validUntil && (
@@ -2680,9 +2664,8 @@ export default function SuperAdminDashboardPage() {
                             >
                               <div
                                 onClick={() => p.slipUrl && setAdminSlipModal(p.slipUrl)}
-                                className={`w-12 h-14 rounded-lg border border-[#E4E7EC] flex items-center justify-center text-[10px] font-bold text-[#667085] shrink-0 cursor-pointer ${
-                                  p.slipUrl ? 'bg-emerald-50 text-[#08513C] hover:opacity-80' : 'bg-[#F2F4F7]'
-                                }`}
+                                className={`w-12 h-14 rounded-lg border border-[#E4E7EC] flex items-center justify-center text-[10px] font-bold text-[#667085] shrink-0 cursor-pointer ${p.slipUrl ? 'bg-emerald-50 text-[#08513C] hover:opacity-80' : 'bg-[#F2F4F7]'
+                                  }`}
                                 title={p.slipUrl ? 'Click to inspect receipt slip' : 'No receipt attached'}
                               >
                                 {p.slipUrl ? 'SLIP 📷' : 'RECEIPT'}
@@ -2967,13 +2950,12 @@ export default function SuperAdminDashboardPage() {
                               {(l as any).vehicleTitle || (l as any).title || 'Vehicle Inquiry'}
                             </td>
                             <td className="p-2">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                l.leadType === 'CARGO_QUOTE'
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${l.leadType === 'CARGO_QUOTE'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : l.leadType === 'WHATSAPP'
-                                  ? 'bg-teal-50 text-teal-700'
-                                  : 'bg-blue-50 text-blue-700'
-                              }`}>
+                                    ? 'bg-teal-50 text-teal-700'
+                                    : 'bg-blue-50 text-blue-700'
+                                }`}>
                                 {l.leadType}
                               </span>
                             </td>
@@ -3020,11 +3002,10 @@ export default function SuperAdminDashboardPage() {
                               key={q.days}
                               type="button"
                               onClick={() => setExtendDays(q.days)}
-                              className={`h-10 rounded-xl font-bold text-xs transition cursor-pointer border ${
-                                extendDays === q.days
+                              className={`h-10 rounded-xl font-bold text-xs transition cursor-pointer border ${extendDays === q.days
                                   ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
                                   : 'border-[#E4E7EC] bg-white text-[#344054] hover:bg-slate-50'
-                              }`}
+                                }`}
                             >
                               {q.label}
                             </button>
@@ -3154,9 +3135,8 @@ export default function SuperAdminDashboardPage() {
                       <div>
                         <div className="flex items-center gap-2">
                           <h4 className="font-bold text-sm text-white">{item.name}</h4>
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                            isEnabled ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black ${isEnabled ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'
+                            }`}>
                             {isEnabled ? 'LIVE ON MARKETPLACE' : 'PAUSED PLATFORM-WIDE'}
                           </span>
                         </div>
@@ -3166,11 +3146,10 @@ export default function SuperAdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => toggleModule(item.key as any)}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                          isEnabled
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${isEnabled
                             ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm'
                             : 'bg-rose-700 hover:bg-rose-600 text-white'
-                        }`}
+                          }`}
                       >
                         {isEnabled ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
                         <span>{isEnabled ? 'Turn OFF' : 'Turn ON'}</span>
@@ -3229,11 +3208,10 @@ export default function SuperAdminDashboardPage() {
                       key={tab.id}
                       type="button"
                       onClick={() => setListingCategoryFilter(tab.id)}
-                      className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${
-                        listingCategoryFilter === tab.id
+                      className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${listingCategoryFilter === tab.id
                           ? 'bg-[#0B6B4F] text-white shadow-xs font-bold'
                           : 'text-slate-400 hover:text-white hover:bg-slate-900'
-                      }`}
+                        }`}
                     >
                       {tab.label}
                     </button>
@@ -3254,9 +3232,8 @@ export default function SuperAdminDashboardPage() {
                               {l.ref}
                             </span>
                             <h4 className="font-bold text-white text-sm">{l.title}</h4>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              l.status === 'LIVE' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-amber-950 text-amber-300 border border-amber-800'
-                            }`}>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${l.status === 'LIVE' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-amber-950 text-amber-300 border border-amber-800'
+                              }`}>
                               {l.status}
                             </span>
                           </div>
@@ -3276,11 +3253,10 @@ export default function SuperAdminDashboardPage() {
 
                           <button
                             onClick={() => toggleListingStatus(l.id)}
-                            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                              l.status === 'LIVE'
+                            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${l.status === 'LIVE'
                                 ? 'bg-amber-950 text-amber-300 border border-amber-800 hover:bg-amber-900'
                                 : 'bg-emerald-950 text-emerald-300 border border-emerald-800 hover:bg-emerald-900'
-                            }`}
+                              }`}
                           >
                             {l.status === 'LIVE' ? 'Suspend' : 'Make LIVE'}
                           </button>
@@ -3366,11 +3342,10 @@ export default function SuperAdminDashboardPage() {
                   {categoryPromoPolicies.map((pol) => (
                     <div
                       key={pol.category}
-                      className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 transition ${
-                        pol.isFreePromoActive
+                      className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 transition ${pol.isFreePromoActive
                           ? 'bg-slate-900/90 border-emerald-500/50 shadow-md'
                           : 'bg-slate-950/60 border-slate-800 opacity-60'
-                      }`}
+                        }`}
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
@@ -3379,11 +3354,10 @@ export default function SuperAdminDashboardPage() {
                             <span>{pol.label}</span>
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                              pol.isFreePromoActive
+                            className={`px-2 py-0.5 rounded text-[10px] font-black ${pol.isFreePromoActive
                                 ? 'bg-emerald-500 text-black'
                                 : 'bg-slate-800 text-slate-400'
-                            }`}
+                              }`}
                           >
                             {pol.isFreePromoActive ? '100% FREE ACTIVE' : 'CHARGED (PAID)'}
                           </span>
@@ -3430,11 +3404,10 @@ export default function SuperAdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() => handleToggleCategoryPromo(pol.category)}
-                          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer text-center ${
-                            pol.isFreePromoActive
+                          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer text-center ${pol.isFreePromoActive
                               ? 'bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800'
                               : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm'
-                          }`}
+                            }`}
                         >
                           {pol.isFreePromoActive ? 'Disable Free Promo' : 'Enable 100% Free Launch Offer'}
                         </button>
@@ -3530,15 +3503,14 @@ export default function SuperAdminDashboardPage() {
                                   {user.role}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                                    isActive
+                                  className={`px-2 py-0.5 rounded text-[10px] font-black ${isActive
                                       ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                       : isPaused
-                                      ? 'bg-amber-950 text-amber-300 border border-amber-800'
-                                      : isExpired
-                                      ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                                      : 'bg-slate-800 text-slate-400 border border-slate-700'
-                                  }`}
+                                        ? 'bg-amber-950 text-amber-300 border border-amber-800'
+                                        : isExpired
+                                          ? 'bg-rose-950 text-rose-300 border border-rose-800'
+                                          : 'bg-slate-800 text-slate-400 border border-slate-700'
+                                    }`}
                                 >
                                   {sub?.status || 'UNSUBSCRIBED'}
                                 </span>
@@ -3596,11 +3568,10 @@ export default function SuperAdminDashboardPage() {
                                   setAdminNotice(res.message);
                                   setTimeout(() => setAdminNotice(null), 3500);
                                 }}
-                                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer border ${
-                                  isPaused
+                                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer border ${isPaused
                                     ? 'bg-emerald-950 text-emerald-300 border-emerald-800 hover:bg-emerald-900'
                                     : 'bg-amber-950 text-amber-300 border-amber-800 hover:bg-amber-900'
-                                }`}
+                                  }`}
                               >
                                 {isPaused ? '▶️ Resume Sub' : '⏸️ Pause Sub'}
                               </button>
@@ -3722,20 +3693,18 @@ export default function SuperAdminDashboardPage() {
                 {plans.map((p) => (
                   <div
                     key={p.id}
-                    className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 transition ${
-                      p.isActive
+                    className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 transition ${p.isActive
                         ? 'bg-slate-950/80 border-slate-800 hover:border-slate-700'
                         : 'bg-slate-950/40 border-slate-900 opacity-60'
-                    }`}
+                      }`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-[10px] font-bold text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800 uppercase">
                           {p.targetRole}
                         </span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                          p.isActive ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-slate-800 text-slate-400'
-                        }`}>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${p.isActive ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-slate-800 text-slate-400'
+                          }`}>
                           {p.isActive ? 'ACTIVE' : 'INACTIVE'}
                         </span>
                       </div>
@@ -3973,11 +3942,10 @@ export default function SuperAdminDashboardPage() {
                   return (
                     <div
                       key={promo.id}
-                      className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 transition ${
-                        promo.isActive
+                      className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 transition ${promo.isActive
                           ? 'bg-slate-950/90 border-slate-800 hover:border-slate-700 shadow-md'
                           : 'bg-slate-950/40 border-slate-900 opacity-60'
-                      }`}
+                        }`}
                     >
                       <div className="space-y-3">
                         {/* Header Badges */}
@@ -3989,11 +3957,10 @@ export default function SuperAdminDashboardPage() {
                             </span>
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                              promo.isActive
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${promo.isActive
                                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                 : 'bg-slate-800 text-slate-400'
-                            }`}
+                              }`}
                           >
                             {promo.isActive ? 'ACTIVE' : 'DISABLED'}
                           </span>
@@ -4119,9 +4086,8 @@ export default function SuperAdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setPromoEnabled(!promoEnabled)}
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center gap-2 ${
-                    promoEnabled ? 'bg-emerald-600 text-white shadow-md' : 'bg-slate-800 text-slate-400'
-                  }`}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center gap-2 ${promoEnabled ? 'bg-emerald-600 text-white shadow-md' : 'bg-slate-800 text-slate-400'
+                    }`}
                 >
                   <Radio className={`w-3.5 h-3.5 ${promoEnabled ? 'animate-pulse text-white' : 'text-slate-500'}`} />
                   <span>{promoEnabled ? 'BROADCAST ACTIVE' : 'DISABLED'}</span>
@@ -4280,13 +4246,12 @@ export default function SuperAdminDashboardPage() {
                         <div className="flex items-center gap-2">
                           <h4 className="font-extrabold text-sm text-white">{user.name}</h4>
                           <span
-                            className={`px-2 py-0.2 rounded text-[10px] font-bold ${
-                              user.subscriptionStatus === 'ACTIVE' || user.kycStatus === 'VERIFIED'
+                            className={`px-2 py-0.2 rounded text-[10px] font-bold ${user.subscriptionStatus === 'ACTIVE' || user.kycStatus === 'VERIFIED'
                                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                 : user.subscriptionStatus === 'PENDING_APPROVAL'
-                                ? 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
-                                : 'bg-slate-800 text-slate-400 border border-slate-700'
-                            }`}
+                                  ? 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
+                                  : 'bg-slate-800 text-slate-400 border border-slate-700'
+                              }`}
                           >
                             {user.subscriptionStatus === 'PENDING_APPROVAL'
                               ? '⏳ SUBSCRIPTION PENDING'
@@ -4425,11 +4390,10 @@ export default function SuperAdminDashboardPage() {
                             setAdminNotice(res.message);
                             setTimeout(() => setAdminNotice(null), 3000);
                           }}
-                          className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer border ${
-                            user.rawUser?.subscription?.status === 'PAUSED'
+                          className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer border ${user.rawUser?.subscription?.status === 'PAUSED'
                               ? 'bg-emerald-950 text-emerald-300 border-emerald-800 hover:bg-emerald-900'
                               : 'bg-amber-950 text-amber-300 border-amber-800 hover:bg-amber-900'
-                          }`}
+                            }`}
                           title={user.rawUser?.subscription?.status === 'PAUSED' ? 'Resume user subscription' : 'Pause user subscription'}
                         >
                           {user.rawUser?.subscription?.status === 'PAUSED' ? '▶️ Resume Sub' : '⏸️ Pause Sub'}
@@ -4445,11 +4409,10 @@ export default function SuperAdminDashboardPage() {
                           setAdminNotice(res.message);
                           setTimeout(() => setAdminNotice(null), 3000);
                         }}
-                        className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer border ${
-                          user.rawUser?.isDeactivated
+                        className={`px-2.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer border ${user.rawUser?.isDeactivated
                             ? 'bg-emerald-950 text-emerald-300 border-emerald-800 hover:bg-emerald-900'
                             : 'bg-rose-950 text-rose-300 border-rose-800 hover:bg-rose-900'
-                        }`}
+                          }`}
                         title={user.rawUser?.isDeactivated ? 'Reactivate user profile' : 'Deactivate user profile'}
                       >
                         {user.rawUser?.isDeactivated ? '✅ Reactivate' : '🚫 Deactivate'}
@@ -4566,11 +4529,10 @@ export default function SuperAdminDashboardPage() {
                     key={t.id}
                     type="button"
                     onClick={() => setLeadFilterType(t.id)}
-                    className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${
-                      leadFilterType === t.id
+                    className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${leadFilterType === t.id
                         ? 'bg-rose-600 text-white shadow-sm'
                         : 'text-slate-400 hover:text-white hover:bg-slate-900'
-                    }`}
+                      }`}
                   >
                     {t.label}
                   </button>
@@ -4589,13 +4551,12 @@ export default function SuperAdminDashboardPage() {
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                              lead.leadType === 'WHATSAPP'
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${lead.leadType === 'WHATSAPP'
                                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                 : lead.leadType === 'DIRECT_CALL'
-                                ? 'bg-sky-950 text-sky-300 border border-sky-800'
-                                : 'bg-purple-950 text-purple-300 border border-purple-800'
-                            }`}
+                                  ? 'bg-sky-950 text-sky-300 border border-sky-800'
+                                  : 'bg-purple-950 text-purple-300 border border-purple-800'
+                              }`}
                           >
                             {lead.leadType}
                           </span>
@@ -4605,15 +4566,14 @@ export default function SuperAdminDashboardPage() {
                             <span className="text-[10px] text-slate-400 font-semibold">📍 {lead.customerCity}</span>
                           )}
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              lead.status === 'CONVERTED'
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${lead.status === 'CONVERTED'
                                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                 : lead.status === 'CONTACTED'
-                                ? 'bg-sky-950 text-sky-300 border border-sky-800'
-                                : lead.status === 'CANCELLED'
-                                ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                                : 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
-                            }`}
+                                  ? 'bg-sky-950 text-sky-300 border border-sky-800'
+                                  : lead.status === 'CANCELLED'
+                                    ? 'bg-rose-950 text-rose-300 border border-rose-800'
+                                    : 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
+                              }`}
                           >
                             {lead.status}
                           </span>
@@ -4741,9 +4701,8 @@ export default function SuperAdminDashboardPage() {
                             <span className="font-mono text-[10px] font-bold text-rose-400 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
                               {ag.staffId}
                             </span>
-                            <span className={`px-2 py-0.2 rounded text-[10px] font-bold ${
-                              ag.status === 'ACTIVE' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'
-                            }`}>
+                            <span className={`px-2 py-0.2 rounded text-[10px] font-bold ${ag.status === 'ACTIVE' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'
+                              }`}>
                               {ag.status}
                             </span>
                           </div>
@@ -4765,9 +4724,8 @@ export default function SuperAdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() => handleToggleAgentStatus(ag.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                            ag.status === 'ACTIVE' ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                          }`}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${ag.status === 'ACTIVE' ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                            }`}
                         >
                           {ag.status === 'ACTIVE' ? 'Suspend Access' : 'Activate'}
                         </button>
@@ -4826,11 +4784,10 @@ export default function SuperAdminDashboardPage() {
                             setAdminNotice(`✓ Analytics access for ${ag.name} set to ${!cur ? 'ALLOWED' : 'RESTRICTED'}`);
                             setTimeout(() => setAdminNotice(null), 3000);
                           }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${
-                            getAgentAnalyticsPermission(ag.id)
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${getAgentAnalyticsPermission(ag.id)
                               ? 'bg-emerald-950/90 text-emerald-300 border-emerald-700'
                               : 'bg-rose-950/90 text-rose-300 border-rose-700'
-                          }`}
+                            }`}
                         >
                           {getAgentAnalyticsPermission(ag.id) ? '✓ Analytics & Export Allowed' : '✕ Analytics Restricted'}
                         </button>
@@ -4886,11 +4843,10 @@ export default function SuperAdminDashboardPage() {
                 {filteredAuditLogs.map((log) => (
                   <div
                     key={log.id}
-                    className={`p-4 rounded-2xl border text-xs space-y-3 ${
-                      log.isSuspicious
+                    className={`p-4 rounded-2xl border text-xs space-y-3 ${log.isSuspicious
                         ? 'bg-rose-950/20 border-rose-700/80'
                         : 'bg-slate-950/60 border-slate-800'
-                    }`}
+                      }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
@@ -4997,11 +4953,10 @@ export default function SuperAdminDashboardPage() {
                     key={item.id}
                     type="button"
                     onClick={() => setActivePolicyTab(item.id as any)}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                      activePolicyTab === item.id
+                    className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${activePolicyTab === item.id
                         ? 'bg-rose-600 text-white shadow-xs'
                         : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                    }`}
+                      }`}
                   >
                     {item.label}
                   </button>
@@ -5142,13 +5097,12 @@ export default function SuperAdminDashboardPage() {
                                 <p className="text-slate-400 text-[10px]">{inq.email}</p>
                               </td>
                               <td className="py-3 px-3">
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  inq.status === 'NEW'
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${inq.status === 'NEW'
                                     ? 'bg-amber-950 text-amber-400 border border-amber-800'
                                     : inq.status === 'CONTACTED'
-                                    ? 'bg-blue-950 text-blue-400 border border-blue-800'
-                                    : 'bg-emerald-950 text-emerald-400 border border-emerald-800'
-                                }`}>
+                                      ? 'bg-blue-950 text-blue-400 border border-blue-800'
+                                      : 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                  }`}>
                                   {inq.status}
                                 </span>
                               </td>
@@ -5226,11 +5180,10 @@ export default function SuperAdminDashboardPage() {
                         key={c.code}
                         type="button"
                         onClick={() => setSelectedAdminCountry(c.code)}
-                        className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                          active
+                        className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${active
                             ? 'bg-rose-600 text-white shadow-md shadow-rose-900/40 border border-rose-500'
                             : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700'
-                        }`}
+                          }`}
                       >
                         <span className="text-sm">{c.flag}</span>
                         <span>{c.label}</span>
@@ -5261,11 +5214,10 @@ export default function SuperAdminDashboardPage() {
                         {/* REQUIRED */}
                         <div
                           onClick={() => handleUpdateCountryPolicy(selectedAdminCountry, 'REQUIRED')}
-                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${
-                            currentPolicy === 'REQUIRED'
+                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${currentPolicy === 'REQUIRED'
                               ? 'bg-rose-950/40 border-rose-500 ring-2 ring-rose-500/30 text-rose-200'
                               : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300'
-                          }`}
+                            }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-black text-xs">MANDATORY / REQUIRED</span>
@@ -5279,11 +5231,10 @@ export default function SuperAdminDashboardPage() {
                         {/* OPTIONAL */}
                         <div
                           onClick={() => handleUpdateCountryPolicy(selectedAdminCountry, 'OPTIONAL')}
-                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${
-                            currentPolicy === 'OPTIONAL'
+                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${currentPolicy === 'OPTIONAL'
                               ? 'bg-amber-950/40 border-amber-500 ring-2 ring-amber-500/30 text-amber-200'
                               : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300'
-                          }`}
+                            }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-black text-xs">OPTIONAL / FLEXIBLE</span>
@@ -5297,11 +5248,10 @@ export default function SuperAdminDashboardPage() {
                         {/* HIDDEN */}
                         <div
                           onClick={() => handleUpdateCountryPolicy(selectedAdminCountry, 'HIDDEN')}
-                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${
-                            currentPolicy === 'HIDDEN'
+                          className={`p-4 rounded-2xl border cursor-pointer transition space-y-1.5 ${currentPolicy === 'HIDDEN'
                               ? 'bg-blue-950/40 border-blue-500 ring-2 ring-blue-500/30 text-blue-200'
                               : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300'
-                          }`}
+                            }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-black text-xs">HIDDEN / DISABLED</span>
@@ -5333,11 +5283,10 @@ export default function SuperAdminDashboardPage() {
                               key={cat.id}
                               type="button"
                               onClick={() => handleToggleCountryCategory(selectedAdminCountry, cat.id as any)}
-                              className={`p-2.5 rounded-xl border text-center font-bold transition cursor-pointer ${
-                                isEnabled
+                              className={`p-2.5 rounded-xl border text-center font-bold transition cursor-pointer ${isEnabled
                                   ? 'bg-emerald-950/60 border-emerald-600 text-emerald-300'
                                   : 'bg-slate-900 border-slate-800 text-slate-500'
-                              }`}
+                                }`}
                             >
                               <span className="block truncate">{cat.label}</span>
                               <span className="text-[10px] block mt-0.5 opacity-80">
@@ -5386,11 +5335,10 @@ export default function SuperAdminDashboardPage() {
                 {featuredSlots.map((slot) => (
                   <div
                     key={slot.slot}
-                    className={`p-4 rounded-2xl border transition-all ${
-                      slot.active
+                    className={`p-4 rounded-2xl border transition-all ${slot.active
                         ? 'bg-slate-950/80 border-slate-800 hover:border-amber-500/50'
                         : 'bg-slate-950/40 border-slate-900 opacity-60'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                       <div className="flex items-center gap-2">
@@ -5406,11 +5354,10 @@ export default function SuperAdminDashboardPage() {
                             featuredSlots.map((s) => (s.slot === slot.slot ? { ...s, active: !s.active } : s))
                           );
                         }}
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded cursor-pointer ${
-                          slot.active
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded cursor-pointer ${slot.active
                             ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                             : 'bg-slate-800 text-slate-400 border border-slate-700'
-                        }`}
+                          }`}
                       >
                         {slot.active ? 'ACTIVE' : 'INACTIVE'}
                       </button>
@@ -5451,9 +5398,8 @@ export default function SuperAdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setMasterDocAsk(!masterDocAsk)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                      masterDocAsk ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'
-                    }`}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${masterDocAsk ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'
+                      }`}
                   >
                     <span>Master Ask: {masterDocAsk ? 'ENABLED' : 'PAUSED'}</span>
                   </button>
@@ -5501,11 +5447,10 @@ export default function SuperAdminDashboardPage() {
                     key={c.code}
                     type="button"
                     onClick={() => setDocCountry(c.code)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                      docCountry === c.code
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${docCountry === c.code
                         ? 'bg-rose-600 text-white shadow-md'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
+                      }`}
                   >
                     {c.name}
                   </button>
@@ -6398,11 +6343,10 @@ export default function SuperAdminDashboardPage() {
                       });
                       setTimeout(() => setAdminNotice(null), 3000);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                      inspectingUser.status === 'SUBSCRIPTION_PAUSED' || inspectingUser.rawUser?.subscription?.status === 'PAUSED'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${inspectingUser.status === 'SUBSCRIPTION_PAUSED' || inspectingUser.rawUser?.subscription?.status === 'PAUSED'
                         ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
                         : 'bg-amber-700 hover:bg-amber-600 text-white'
-                    }`}
+                      }`}
                   >
                     {inspectingUser.status === 'SUBSCRIPTION_PAUSED' || inspectingUser.rawUser?.subscription?.status === 'PAUSED'
                       ? '▶️ Resume Subscription'
@@ -6422,11 +6366,10 @@ export default function SuperAdminDashboardPage() {
                       });
                       setTimeout(() => setAdminNotice(null), 3000);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                      inspectingUser.isDeactivated
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${inspectingUser.isDeactivated
                         ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
                         : 'bg-rose-700 hover:bg-rose-600 text-white'
-                    }`}
+                      }`}
                   >
                     {inspectingUser.isDeactivated ? '✅ Reactivate Profile' : '🚫 Deactivate Profile'}
                   </button>
@@ -6490,11 +6433,10 @@ export default function SuperAdminDashboardPage() {
                 return (
                   <label
                     key={svc.id}
-                    className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer ${
-                      isChecked
+                    className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer ${isChecked
                         ? 'bg-emerald-950/40 border-emerald-500/80 text-white'
                         : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -7105,22 +7047,20 @@ export default function SuperAdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() => handleSelectMvRole('LISTER')}
-                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${
-                      mvRole === 'LISTER'
+                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${mvRole === 'LISTER'
                         ? 'border-emerald-500 bg-emerald-950 text-emerald-300'
                         : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     🚗 Car Rental Fleet
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSelectMvRole('DRIVER')}
-                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${
-                      mvRole === 'DRIVER'
+                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${mvRole === 'DRIVER'
                         ? 'border-blue-500 bg-blue-950 text-blue-300'
                         : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     👨‍✈️ Chauffeur Driver
                   </button>
@@ -7134,11 +7074,10 @@ export default function SuperAdminDashboardPage() {
                       setMvQuota(5);
                       setMvAmountPaid(5500);
                     }}
-                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${
-                      mvRole === 'PROVIDER' && mvProviderSubtype === 'COMMERCIAL_CARGO'
+                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${mvRole === 'PROVIDER' && mvProviderSubtype === 'COMMERCIAL_CARGO'
                         ? 'border-orange-500 bg-orange-950 text-orange-300'
                         : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     📦 Cargo & Movers
                   </button>
@@ -7152,11 +7091,10 @@ export default function SuperAdminDashboardPage() {
                       setMvQuota(5);
                       setMvAmountPaid(4800);
                     }}
-                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${
-                      mvRole === 'PROVIDER' && mvProviderSubtype === 'PICK_AND_DROP'
+                    className={`p-2.5 rounded-xl border text-center font-bold cursor-pointer transition ${mvRole === 'PROVIDER' && mvProviderSubtype === 'PICK_AND_DROP'
                         ? 'border-teal-500 bg-teal-950 text-teal-300'
                         : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     🚌 Commuter Shuttles
                   </button>
@@ -7653,11 +7591,10 @@ export default function SuperAdminDashboardPage() {
                     key={d.val}
                     type="button"
                     onClick={() => setFreeDurationPreset(d.val as any)}
-                    className={`py-2 px-1 text-center rounded-xl text-xs font-bold transition cursor-pointer border ${
-                      freeDurationPreset === d.val
+                    className={`py-2 px-1 text-center rounded-xl text-xs font-bold transition cursor-pointer border ${freeDurationPreset === d.val
                         ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
                         : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                    }`}
+                      }`}
                   >
                     {d.label}
                   </button>
@@ -7764,11 +7701,10 @@ export default function SuperAdminDashboardPage() {
                           billingCycle: preset.cycle as any,
                         })
                       }
-                      className={`p-2 rounded-xl text-[11px] font-bold border transition cursor-pointer text-center ${
-                        editingPromoPolicy.freeDurationDays === preset.days
+                      className={`p-2 rounded-xl text-[11px] font-bold border transition cursor-pointer text-center ${editingPromoPolicy.freeDurationDays === preset.days
                           ? 'bg-emerald-600 text-white border-emerald-500'
                           : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                      }`}
+                        }`}
                     >
                       {preset.label}
                     </button>
@@ -7912,23 +7848,22 @@ export default function SuperAdminDashboardPage() {
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Subscription Status</span>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
-                      accountListingsModalUser.subscriptionStatus === 'ACTIVE'
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${accountListingsModalUser.subscriptionStatus === 'ACTIVE'
                         ? 'bg-emerald-950 text-emerald-300 border border-emerald-700'
                         : accountListingsModalUser.subscriptionStatus === 'PENDING_APPROVAL'
-                        ? 'bg-amber-950 text-amber-300 border border-amber-700'
-                        : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
-                        ? 'bg-rose-950 text-rose-300 border border-rose-700'
-                        : 'bg-slate-800 text-slate-300 border border-slate-700'
-                    }`}
+                          ? 'bg-amber-950 text-amber-300 border border-amber-700'
+                          : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
+                            ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                            : 'bg-slate-800 text-slate-300 border border-slate-700'
+                      }`}
                   >
                     {accountListingsModalUser.subscriptionStatus === 'ACTIVE'
                       ? 'PAID / ACTIVE'
                       : accountListingsModalUser.subscriptionStatus === 'PENDING_APPROVAL'
-                      ? 'PENDING APPROVAL'
-                      : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
-                      ? 'EXPIRED'
-                      : 'UNPAID / NEW PROFILE'}
+                        ? 'PENDING APPROVAL'
+                        : accountListingsModalUser.subscriptionStatus === 'EXPIRED'
+                          ? 'EXPIRED'
+                          : 'UNPAID / NEW PROFILE'}
                   </span>
                   {accountListingsModalUser.rawUser?.subscription?.expiresAt && (
                     <span className="text-slate-400">
@@ -7993,22 +7928,20 @@ export default function SuperAdminDashboardPage() {
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-sm text-white">{item.title}</span>
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  modStatus === 'APPROVED' || modStatus === 'LIVE'
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${modStatus === 'APPROVED' || modStatus === 'LIVE'
                                     ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                                     : isSusp || modStatus === 'SUSPICIOUS'
-                                    ? 'bg-rose-950 text-rose-300 border border-rose-700'
-                                    : 'bg-amber-950 text-amber-300 border border-amber-800'
-                                }`}
+                                      ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                                      : 'bg-amber-950 text-amber-300 border border-amber-800'
+                                  }`}
                               >
                                 {isSusp ? '⚠️ SUSPICIOUS' : modStatus}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  tier === 'FEATURED'
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${tier === 'FEATURED'
                                     ? 'bg-purple-950 text-purple-300 border border-purple-700'
                                     : 'bg-slate-800 text-slate-300'
-                                }`}
+                                  }`}
                               >
                                 {tier}
                               </span>

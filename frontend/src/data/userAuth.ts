@@ -716,6 +716,44 @@ export const DEMO_USERS: RegisteredUser[] = [
       usedQuota: 0,
     },
   },
+  {
+    id: 'usr-demo-agent',
+    name: 'Kashif Raza (Staff Agent)',
+    businessName: 'SafarPK Verification & Support Desk',
+    phone: '+92 300 5550001',
+    phoneVerified: true,
+    phoneLocked: true,
+    email: 'kashif.agent@safarpk.com',
+    city: 'Islamabad',
+    countryCode: 'PK',
+    role: 'AGENT',
+    registeredAt: '2026-02-01T00:00:00Z',
+    nationalId: '37405-5550001-3',
+    cnicNumber: '37405-5550001-3',
+    cnicName: 'Kashif Raza',
+    cnicLocked: true,
+    metrics: {
+      viewCount: 0,
+      leadsCount: 0,
+      clickCount: 0,
+      lastActive: '2026-12-01T12:00:00Z',
+    },
+    activities: [
+      {
+        id: 'act-agent-01',
+        type: 'LOGIN',
+        title: 'Staff Agent Desk Active',
+        description: 'Support & verification agent logged into /agent desk',
+        timestamp: '2026-02-01T00:00:00Z',
+      },
+    ],
+    subscription: {
+      status: 'ACTIVE',
+      planName: 'Staff Agent Access',
+      quota: 0,
+      usedQuota: 0,
+    },
+  },
 ];
 
 const STORAGE_USERS_KEY = 'safarpk_registered_users_v2';
@@ -2566,7 +2604,7 @@ export const DEFAULT_CATEGORY_PROMO_POLICIES: CategoryPromoPolicy[] = [
     category: 'DRIVER',
     label: 'Hire a Driver (Chauffeur Directory)',
     role: 'DRIVER',
-    isFreePromoActive: false, // Drivers must subscribe (admin can still grant free waivers manually)
+    isFreePromoActive: true, // Free subscription for drivers by default!
     freeDurationDays: 365, // 12 Months / 1 Year Annual Free Launch Pass
     displayOriginalPrice: 7000,
     quota: 1, // Drivers have 1 profile/listing!
@@ -2680,13 +2718,6 @@ export function updateCategoryPromoPolicy(category: string, updates: Partial<Cat
 }
 
 export function isCategoryFreePromoActive(role: UserRole, subtype?: ProviderSubtype): CategoryPromoPolicy | null {
-  // ALL partner accounts (LISTER, DRIVER, PROVIDER) must subscribe via the subscription page.
-  // No automatic free promo is granted on registration — partners start as UNSUBSCRIBED.
-  // The admin can still manually grant free waivers from the Packages & Approvals panel.
-  if (role === 'LISTER' || role === 'DRIVER' || role === 'PROVIDER') {
-    return null;
-  }
-
   const policies = getCategoryPromoPolicies();
   let categoryKey: 'DRIVER' | 'RENT_A_CAR' | 'PICK_AND_DROP' | 'HOME_SHIFTING' | 'CITY_TO_CITY' = 'RENT_A_CAR';
   let targetRoleKey: 'CAR_RENTAL' | 'DRIVER' | 'PICK_AND_DROP' | 'SHIFTING' | 'PROVIDER' = 'CAR_RENTAL';
@@ -2694,6 +2725,9 @@ export function isCategoryFreePromoActive(role: UserRole, subtype?: ProviderSubt
   if (role === 'DRIVER') {
     categoryKey = 'DRIVER';
     targetRoleKey = 'DRIVER';
+  } else if (role === 'LISTER') {
+    // Lister / Rent a car partners must subscribe to a paid package; no default active free promo
+    return null;
   } else if (role === 'PROVIDER') {
     if (subtype === 'PICK_AND_DROP') {
       categoryKey = 'PICK_AND_DROP';

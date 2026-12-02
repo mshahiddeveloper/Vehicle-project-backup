@@ -396,13 +396,14 @@ function LoginContent() {
               <span>Super Admin</span>
             </button>
 
-            <Link
-              href="/admin/agents"
-              className="h-11 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-blue-100 text-[#1E3A8A] flex items-center justify-center gap-1.5 transition"
+            <button
+              type="button"
+              onClick={() => quickSwitch('kashif.agent@safarpk.com')}
+              className="h-11 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-blue-100 text-[#1E3A8A] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
             >
               <User className="w-3.5 h-3.5" />
-              <span>Staff Agents</span>
-            </Link>
+              <span>Agent Demo</span>
+            </button>
           </div>
         </section>
       </main>
