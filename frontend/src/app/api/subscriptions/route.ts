@@ -102,7 +102,8 @@ export async function POST(req: NextRequest) {
       body as Record<string, unknown>;
 
     const sql = getNeonSqlClient();
-    const planRows = isValidUuid(planId)
+    const cleanPlanName = typeof planName === 'string' ? sanitizePlainText(planName, 120) : '';
+    let planRows = isValidUuid(planId)
       ? await sql`
           SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
           FROM subscription_plans
@@ -113,13 +114,33 @@ export async function POST(req: NextRequest) {
           SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
           FROM subscription_plans
           WHERE is_active = true
-            AND (${typeof planName === 'string' && planName.trim() ? planName.trim() : ''} = '' OR LOWER(plan_name) = LOWER(${typeof planName === 'string' ? planName.trim() : ''}))
+            AND (${cleanPlanName} = '' OR LOWER(plan_name) LIKE '%' || LOWER(${cleanPlanName}) || '%')
           ORDER BY display_order ASC, price_pkr ASC
           LIMIT 1;
         `;
 
+    if (planRows.length === 0 && !isValidUuid(planId)) {
+      planRows = await sql`
+        SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+        FROM subscription_plans
+        WHERE is_active = true AND price_pkr > 0
+        ORDER BY display_order ASC, price_pkr ASC
+        LIMIT 1;
+      `;
+    }
+
     if (planRows.length === 0) {
       return jsonError('Selected subscription plan was not found or is inactive.', 404);
+    }
+
+    // Prevent duplicate pending subscription requests for the same user
+    const existingPending = await sql`
+      SELECT id FROM user_subscriptions
+      WHERE user_id = ${session.id}::uuid AND status = 'PENDING_APPROVAL'::subscription_status_enum
+      LIMIT 1;
+    `;
+    if (existingPending.length > 0) {
+      return jsonError('You already have a pending subscription request awaiting Super Admin approval.', 409);
     }
 
     const rawSlip = paymentSlipUrl ?? slipUrl;
