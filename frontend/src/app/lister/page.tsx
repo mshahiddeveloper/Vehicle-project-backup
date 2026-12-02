@@ -220,6 +220,7 @@ export default function ListerDashboardPage() {
   // Lister Data State (Step 1: Your Business)
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
   const [showSubscriptionRequiredModal, setShowSubscriptionRequiredModal] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [businessName, setBusinessName] = useState('Fleet Partner');
   const [operatingCity, setOperatingCity] = useState('Islamabad');
 
@@ -233,6 +234,7 @@ export default function ListerDashboardPage() {
         .then((data) => {
           if (data?.authenticated && data?.user) {
             setActiveUser(data.user);
+            setAuthReady(true);
             return;
           }
           window.location.replace('/login?redirect=/lister');
@@ -248,6 +250,7 @@ export default function ListerDashboardPage() {
       }
       return;
     }
+    setAuthReady(true);
 
     setCurrentUser(user);
     if (user.businessName) setBusinessName(user.businessName);
