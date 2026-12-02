@@ -215,7 +215,7 @@ export default function ListerDashboardPage() {
         setWizardStep(Number(stepParam) || 1);
       }
     }
-  }, []);
+  }, [userSessionTick]);
 
   // Lister Data State (Step 1: Your Business)
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
@@ -223,6 +223,8 @@ export default function ListerDashboardPage() {
   const [authReady, setAuthReady] = useState(false);
   const [businessName, setBusinessName] = useState('Fleet Partner');
   const [operatingCity, setOperatingCity] = useState('Islamabad');
+
+  const [userSessionTick, setUserSessionTick] = useState(0);
 
   // Sync with active authenticated registered user & enforce Lister role guard
   useEffect(() => {
@@ -234,7 +236,7 @@ export default function ListerDashboardPage() {
         .then((data) => {
           if (data?.authenticated && data?.user) {
             setActiveUser(data.user);
-            setAuthReady(true);
+            setUserSessionTick((t) => t + 1);
             return;
           }
           window.location.replace('/login?redirect=/lister');
@@ -342,7 +344,7 @@ export default function ListerDashboardPage() {
         setIncomingRequests([]);
       }
     }
-  }, []);
+  }, [userSessionTick]);
   const [operatingArea, setOperatingArea] = useState('F-10 Markaz');
   const [listerAddress, setListerAddress] = useState('Plaza 14, Main Road, F-10 Markaz');
   const [listerWebsite, setListerWebsite] = useState('https://salmanrentacar.pk');

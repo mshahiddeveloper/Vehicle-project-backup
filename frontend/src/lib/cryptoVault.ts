@@ -24,7 +24,22 @@ function getRuntimeIntegrityKey(): string {
     }
   }
   if (!globalForVault.__safarpkVaultRuntimeKey) {
-    globalForVault.__safarpkVaultRuntimeKey = generateSecureRandomHex(32);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const storedKey = window.localStorage.getItem('safarpk_vault_key_v1');
+        if (storedKey && storedKey.length >= 32) {
+          globalForVault.__safarpkVaultRuntimeKey = storedKey;
+        } else {
+          const freshKey = generateSecureRandomHex(32);
+          window.localStorage.setItem('safarpk_vault_key_v1', freshKey);
+          globalForVault.__safarpkVaultRuntimeKey = freshKey;
+        }
+      } catch {
+        globalForVault.__safarpkVaultRuntimeKey = generateSecureRandomHex(32);
+      }
+    } else {
+      globalForVault.__safarpkVaultRuntimeKey = generateSecureRandomHex(32);
+    }
   }
   return globalForVault.__safarpkVaultRuntimeKey;
 }
