@@ -333,6 +333,9 @@ export default function SuperAdminDashboardPage() {
 
   // Country Specific Verification & Document Upload Rules
   const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
+  const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
+  const [approvalsSubTab, setApprovalsSubTab] = useState<'subscriptions' | 'listings'>('subscriptions');
+  const [autoApproveOnSub, setAutoApproveOnSub] = useState<Record<string, boolean>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
 
   const loadDbPendingSubs = () => {
@@ -348,11 +351,24 @@ export default function SuperAdminDashboardPage() {
       .catch(() => {});
   };
 
+  const loadDbPendingListings = () => {
+    fetch('/api/listings?status=PENDING_APPROVAL', { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+        setDbPendingListings(
+          list.filter((l: any) => (l.moderation_status || l.approval_status || l.status) === 'PENDING_APPROVAL')
+        );
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     loadDbPendingSubs();
+    loadDbPendingListings();
   }, []);
 
-  const handleDbSubAction = async (id: string, action: 'APPROVE' | 'REJECT') => {
+  const handleDbSubAction = async (id: string, action: 'APPROVE' | 'REJECT', userId?: string) => {
     setSubActionBusyId(id);
     try {
       const res = await fetch('/api/subscriptions', {
@@ -362,7 +378,35 @@ export default function SuperAdminDashboardPage() {
         body: JSON.stringify({ id, action }),
       });
       if (res.ok) {
+        if (action === 'APPROVE' && userId && autoApproveOnSub[id]) {
+          await fetch('/api/admin/users', {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId, listingApprovalMode: 'AUTO' }),
+          }).catch(() => {});
+        }
         setDbPendingSubs((prev) => prev.filter((s) => s.id !== id));
+      }
+    } catch {}
+    setSubActionBusyId(null);
+  };
+
+  const handleDbListingAction = async (id: string, action: 'APPROVE' | 'REJECT') => {
+    setSubActionBusyId(id);
+    try {
+      const res = await fetch(`/api/listings/${id}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          moderationStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+          approvalStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+          status: action === 'APPROVE' ? 'LIVE' : 'REJECTED',
+        }),
+      });
+      if (res.ok) {
+        setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
       }
     } catch {}
     setSubActionBusyId(null);
@@ -2003,10 +2047,10 @@ export default function SuperAdminDashboardPage() {
                 badge: agents.length,
               },
               {
-                id: 'plans',
+                id: 'approvals',
                 label: 'Pending approvals',
                 icon: AlertTriangle,
-                pendingCount: dbPendingSubs.length + registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
+                pendingCount: dbPendingSubs.length + dbPendingListings.length + registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
               },
               {
                 id: 'plans',
@@ -3382,6 +3426,169 @@ export default function SuperAdminDashboardPage() {
           {/* ========================================================================= */}
           {/* TAB 3: SUBSCRIPTION PLANS & PACKAGES FULL CRUD (ADD, EDIT, DELETE)        */}
           {/* ========================================================================= */}
+          {(activeTab as string) === 'approvals' && (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-extrabold text-2xl text-white tracking-tight">Pending Approvals Queue</h2>
+                  <p className="text-xs text-slate-400">
+                    Review partner subscription payments and pending vehicle/service listings separately.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadDbPendingSubs();
+                    loadDbPendingListings();
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 cursor-pointer self-start sm:self-auto"
+                >
+                  ↻ Refresh Queue
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setApprovalsSubTab('subscriptions')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    approvalsSubTab === 'subscriptions'
+                      ? 'bg-[#0B6B4F] text-white'
+                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  Partner Subscriptions ({dbPendingSubs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalsSubTab('listings')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    approvalsSubTab === 'listings'
+                      ? 'bg-[#0B6B4F] text-white'
+                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  Pending Listings ({dbPendingListings.length})
+                </button>
+              </div>
+
+              {approvalsSubTab === 'subscriptions' && (
+                <div className="space-y-3">
+                  {dbPendingSubs.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                      No pending partner subscription requests in Neon DB right now.
+                    </div>
+                  ) : (
+                    dbPendingSubs.map((s: any) => (
+                      <div
+                        key={s.id}
+                        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-sm text-white">{s.full_name || 'Partner'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                              {s.role || 'PARTNER'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                              PENDING_APPROVAL
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Phone: <span className="font-semibold text-white">{s.phone || 'N/A'}</span> · Plan:{' '}
+                            <span className="font-semibold text-emerald-400">{s.catalog_plan_name || s.plan_name}</span> · Amount:{' '}
+                            <span className="font-semibold text-white">PKR {Number(s.price_pkr || 0).toLocaleString()}</span>
+                          </p>
+                          <label className="inline-flex items-center gap-2 text-xs text-slate-300 pt-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(autoApproveOnSub[s.id])}
+                              onChange={(e) =>
+                                setAutoApproveOnSub((prev) => ({ ...prev, [s.id]: e.target.checked }))
+                              }
+                              className="rounded border-slate-600"
+                            />
+                            <span>Auto-approve future listings for this partner</span>
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === s.id}
+                            onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            ✓ Approve Subscription
+                          </button>
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === s.id}
+                            onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
+                            className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            ✕ Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {approvalsSubTab === 'listings' && (
+                <div className="space-y-3">
+                  {dbPendingListings.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                      No pending listings waiting for approval right now.
+                    </div>
+                  ) : (
+                    dbPendingListings.map((l: any) => (
+                      <div
+                        key={l.id}
+                        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-sm text-white">{l.title || l.name || 'Listing'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                              {l.category || 'VEHICLE'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                              {l.city || 'Pakistan'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Partner: <span className="font-semibold text-white">{l.owner_name || l.host_name || 'Partner'}</span> ·{' '}
+                            {l.owner_phone || l.phone || ''} · Price:{' '}
+                            <span className="font-semibold text-emerald-400">PKR {Number(l.price_per_day || l.price || 0).toLocaleString()}</span>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === l.id}
+                            onClick={() => handleDbListingAction(l.id, 'APPROVE')}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            ✓ Approve & Publish
+                          </button>
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === l.id}
+                            onClick={() => handleDbListingAction(l.id, 'REJECT')}
+                            className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            ✕ Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'plans' && (
             <div className="bg-slate-900/80 rounded-3xl border border-slate-800 p-6 space-y-5 shadow-xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
