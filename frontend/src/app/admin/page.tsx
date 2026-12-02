@@ -2004,9 +2004,14 @@ export default function SuperAdminDashboardPage() {
               },
               {
                 id: 'plans',
-                label: 'Packages & approvals',
+                label: 'Pending approvals',
+                icon: AlertTriangle,
+                pendingCount: dbPendingSubs.length + registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
+              },
+              {
+                id: 'plans',
+                label: 'Packages & plans',
                 icon: DollarSign,
-                pendingCount: registeredUsersList.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length,
               },
               {
                 id: 'promocodes',
@@ -3339,7 +3344,7 @@ export default function SuperAdminDashboardPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
                           <button
                             onClick={() => setEditingListing(l)}
                             className="px-3 py-1.5 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1 transition cursor-pointer"
@@ -3762,7 +3767,7 @@ export default function SuperAdminDashboardPage() {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
                             <button
                               type="button"
                               onClick={() => handleApproveUserSubscription(user.id)}
@@ -4426,7 +4431,7 @@ export default function SuperAdminDashboardPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
                       {user.subscriptionStatus === 'PENDING_APPROVAL' && (
                         <button
                           type="button"
