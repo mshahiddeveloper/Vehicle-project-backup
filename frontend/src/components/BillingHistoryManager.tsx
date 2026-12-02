@@ -266,6 +266,22 @@ export function BillingHistoryManager({
     const isInstantCard = paymentChannel === 'CARD';
     const newStatus: 'CONFIRMED' | 'PENDING' = isInstantCard ? 'CONFIRMED' : 'PENDING';
 
+    // Persist renewal/subscription request to Neon PostgreSQL database
+    try {
+      await fetch('/api/subscriptions', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: currentUser?.subscription?.planId || 'p-standard',
+          planName: activePlanName,
+          paymentMode: modeLabel,
+          paymentReference: refToSave,
+          paymentSlipUrl: slipPreview || undefined,
+        }),
+      });
+    } catch {}
+
     const record = recordSubscriptionPayment({
       userId: currentUser?.id || 'usr-lister-self',
       userName: currentUser?.name || businessName || 'Salman Rent a Car',
