@@ -161,19 +161,44 @@ function LoginContent() {
     router.push(dest);
   };
 
-  const quickSwitch = (demoId: string) => {
-    const res = authenticateUser(demoId, 'password123');
-    if (res.success && res.user) {
-      const pending = executePendingWishlistIfAny();
-      let dest: string;
-      if (pending.executed) {
-        dest = pending.returnUrl || '/saved';
-      } else if (returnUrl) {
-        dest = returnUrl;
-      } else {
-        dest = getUserDashboardPath(res.user);
+  const quickSwitch = async (demoId: string) => {
+    setError('');
+    setIsLoading(true);
+    try {
+      // 1. Try real Neon DB login first so server session cookie & DB APIs work seamlessly
+      try {
+        const apiRes = await fetch('/api/auth/login', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: demoId, password: 'password123' }),
+        });
+        const data = await apiRes.json().catch(() => null);
+        if (apiRes.ok && data?.success && data?.user) {
+          setActiveUser(data.user);
+          const pending = executePendingWishlistIfAny();
+          const dest = pending.executed
+            ? pending.returnUrl || '/saved'
+            : returnUrl || getUserDashboardPath(data.user);
+          window.location.assign(dest);
+          return;
+        }
+      } catch {}
+
+      // 2. Local demo fallback
+      const res = authenticateUser(demoId, 'password123');
+      if (res.success && res.user) {
+        const pending = executePendingWishlistIfAny();
+        const dest = pending.executed
+          ? pending.returnUrl || '/saved'
+          : returnUrl || getUserDashboardPath(res.user);
+        window.location.assign(dest);
+        return;
       }
-      router.push(dest);
+
+      setError(`Could not sign in to ${demoId}. Please try again.`);
+    } finally {
+      setIsLoading(false);
     }
   };
 
