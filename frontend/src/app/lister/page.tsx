@@ -220,7 +220,7 @@ export default function ListerDashboardPage() {
   // Lister Data State (Step 1: Your Business)
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
   const [showSubscriptionRequiredModal, setShowSubscriptionRequiredModal] = useState(false);
-  const [businessName, setBusinessName] = useState('Salman Rent a Car & Tours');
+  const [businessName, setBusinessName] = useState('Fleet Partner');
   const [operatingCity, setOperatingCity] = useState('Islamabad');
 
   // Sync with active authenticated registered user & enforce Lister role guard
@@ -364,13 +364,13 @@ export default function ListerDashboardPage() {
       bio: 'Leading corporate and executive car rental in Islamabad with modern fleet and vetted chauffeurs.',
     },
     {
-      companyName: 'Salman Rent a Car & Tours',
+      companyName: 'Fleet Partner',
       city: 'Islamabad',
       area: 'F-10 Markaz',
       address: 'Plaza 14, Main Road, F-10 Markaz',
       website: 'https://salmanrentacar.pk',
       googleMaps: 'https://maps.google.com/?q=Islamabad+F10',
-      name: 'Muhammad Salman',
+      name: 'Partner',
       whatsapp: '+92 300 1234567',
       phone: '+92 312 9876543',
       fleetCount: '3-5 Cars',
@@ -496,10 +496,10 @@ export default function ListerDashboardPage() {
   ]);
 
   // Step 3: Personal Info (Matching Reference Image 1)
-  const [personalFullName, setPersonalFullName] = useState('Muhammad Salman');
+  const [personalFullName, setPersonalFullName] = useState('');
   const [personalPrimaryNumber, setPersonalPrimaryNumber] = useState('03102355671');
   const [personalSecondaryNumber, setPersonalSecondaryNumber] = useState('03219876543');
-  const [shopName, setShopName] = useState('Salman Rent a Car & Tours');
+  const [shopName, setShopName] = useState('');
   const [personalCity, setPersonalCity] = useState('Islamabad');
   const [personalSearchLocation, setPersonalSearchLocation] = useState('Centaurus Mall, F-8, Islamabad');
   const [showGeoBanner, setShowGeoBanner] = useState(true);
