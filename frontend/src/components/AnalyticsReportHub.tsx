@@ -128,12 +128,36 @@ export function AnalyticsReportHub({
       list = getListingMetricsForRole('ALL');
     } else if (role === 'AGENT') {
       list = getListingMetricsForRole('ALL');
-    } else if (role === 'LISTER') {
-      list = getListingMetricsForRole('LISTER', viewerPhone || viewerName);
-    } else if (role === 'DRIVER') {
-      list = getListingMetricsForRole('DRIVER', viewerPhone || viewerName);
-    } else if (role === 'PROVIDER') {
-      list = getListingMetricsForRole('PROVIDER', viewerPhone || viewerName);
+    } else {
+      // Partner roles (LISTER, DRIVER, PROVIDER): strictly use real DB analytics for their own listings (no demo fallback)
+      const realListings = Array.isArray(dbAnalytics?.listings) ? dbAnalytics.listings : [];
+      list = realListings.map((l: any) => {
+        const views = Number(l.views || 0);
+        const whatsappClicks = Number(l.whatsappClicks || 0);
+        const callClicks = Number(l.callClicks || 0);
+        const inAppChats = Number(l.inAppChats || 0);
+        const bookings = Number(l.bookingRequests || l.bookings || 0);
+        const totalLeads = whatsappClicks + callClicks + bookings;
+        return {
+          id: String(l.listingId || l.id || ''),
+          name: l.title || l.name || 'Listing',
+          city: l.city || '',
+          category: l.category || 'CAR',
+          ownerName: viewerName,
+          ownerPhone: viewerPhone || '',
+          regOrRef: l.regOrRef || '',
+          shownCount: views,
+          views,
+          whatsappClicks,
+          callClicks,
+          inAppChats,
+          bookings,
+          totalInquiries: Number(l.totalInquiries || l.totalEvents || totalLeads),
+          uniqueIps: Number(l.uniqueIps || 0),
+          conversionRate: views > 0 ? Math.round((totalLeads / views) * 1000) / 10 : 0,
+          growth: '+0%',
+        } as ListingActionMetrics;
+      });
     }
 
     if (selectedCategoryFilter !== 'ALL') {
@@ -141,7 +165,7 @@ export function AnalyticsReportHub({
     }
 
     return list;
-  }, [role, viewerName, viewerPhone, selectedCategoryFilter]);
+  }, [role, viewerName, viewerPhone, selectedCategoryFilter, dbAnalytics]);
 
   // Table search items: searches name, city, ownerName, regOrRef, ownerPhone, category with Pakistani phone/plate normalizer
   const tableFilteredItems = useMemo(() => {

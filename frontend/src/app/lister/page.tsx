@@ -1245,7 +1245,6 @@ export default function ListerDashboardPage() {
             {[
               { id: 'overview', label: 'Fleet Overview', icon: Car },
               { id: 'fleet', label: 'My Vehicles Roster', icon: Car, badge: fleetList.length },
-              { id: 'intercity', label: 'Intercity & Carpool', icon: Navigation, badge: listerIntercityRides.length || 'New' },
               { id: 'analytics', label: 'Ad Analytics & Leads', icon: BarChart2, badge: 'Live' },
               { id: 'add_vehicle', label: '+ Add New Vehicle', icon: PlusCircle },
               { id: 'requests', label: 'Customer Requests', icon: Calendar, badge: incomingRequests.length },
@@ -1392,7 +1391,7 @@ export default function ListerDashboardPage() {
                   title="Click to view full Ad Analytics & Customer Leads"
                 >
                   <span className="text-[11px] text-slate-400 font-semibold block group-hover:text-emerald-700">Monthly Leads</span>
-                  <span className="text-2xl font-black text-emerald-600 mt-1 block">135</span>
+                  <span className="text-2xl font-black text-emerald-600 mt-1 block">{incomingRequests.length}</span>
                   <span className="text-[10px] text-emerald-600 font-bold mt-1 flex items-center gap-1">
                     <span>View Ad Analytics</span>
                     <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition" />
