@@ -1108,6 +1108,14 @@ export default function ListerDashboardPage() {
     }, 700);
   };
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm font-semibold text-slate-500">
+        Loading your dashboard...
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans pb-32 md:pb-0">
       {/* Top Navbar */}
