@@ -147,9 +147,18 @@ function IntercityPortalContent() {
   useEffect(() => {
     const user = getActiveUser();
     if (!user) {
-      if (typeof window !== 'undefined') {
-        window.location.replace('/login?redirect=/intercity');
-      }
+      fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data?.user) {
+            setActiveUser(data.user);
+            return;
+          }
+          window.location.replace('/login?redirect=/intercity');
+        })
+        .catch(() => {
+          window.location.replace('/login?redirect=/intercity');
+        });
       return;
     }
     if (user.role === 'DRIVER') {

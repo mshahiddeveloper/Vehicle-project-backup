@@ -228,9 +228,18 @@ export default function ListerDashboardPage() {
     syncSubscriptionExpiries();
     const user = getActiveUser();
     if (!user) {
-      if (typeof window !== 'undefined') {
-        window.location.replace('/login?redirect=/lister');
-      }
+      fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data?.user) {
+            setActiveUser(data.user);
+            return;
+          }
+          window.location.replace('/login?redirect=/lister');
+        })
+        .catch(() => {
+          window.location.replace('/login?redirect=/lister');
+        });
       return;
     }
     if (user.role !== 'LISTER' && (user.role as string) !== 'OWNER') {

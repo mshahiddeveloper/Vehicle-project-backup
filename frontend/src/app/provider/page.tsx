@@ -432,9 +432,18 @@ export default function ServiceProviderDashboardPage() {
     syncSubscriptionExpiries();
     const user = getActiveUser();
     if (!user) {
-      if (typeof window !== 'undefined') {
-        window.location.replace('/login?redirect=/provider');
-      }
+      fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data?.user) {
+            setActiveUser(data.user);
+            return;
+          }
+          window.location.replace('/login?redirect=/provider');
+        })
+        .catch(() => {
+          window.location.replace('/login?redirect=/provider');
+        });
       return;
     }
 
