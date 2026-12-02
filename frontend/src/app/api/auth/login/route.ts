@@ -289,15 +289,19 @@ export async function POST(req: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
 
-    await setSessionCookie(res, {
-      id: matchedUser.id,
-      phone: matchedUser.phone,
-      email: matchedUser.email,
-      name: matchedUser.name,
-      role: matchedUser.role,
-      providerSubtype: matchedUser.providerSubtype,
-      city: matchedUser.city,
-    });
+    try {
+      await setSessionCookie(res, {
+        id: matchedUser.id,
+        phone: matchedUser.phone,
+        email: matchedUser.email,
+        name: matchedUser.name,
+        role: matchedUser.role,
+        providerSubtype: matchedUser.providerSubtype,
+        city: matchedUser.city,
+      });
+    } catch (cookieErr) {
+      console.error('Login setSessionCookie error:', cookieErr);
+    }
     return res;
   } catch (error) {
     return safeApiError(error, 'Authentication failed. Please try again.');
