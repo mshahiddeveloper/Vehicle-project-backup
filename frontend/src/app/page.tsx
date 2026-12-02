@@ -1996,39 +1996,6 @@ export default function HomePage() {
               )}
             </div>
           )}
-
-          {/* Desktop Only: Simple, Transparent 3-Step Flow */}
-          <div className="hidden md:grid grid-cols-3 gap-3 pt-1">
-            <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0B6B4F] font-heading font-extrabold text-xs flex items-center justify-center shrink-0 border border-emerald-100">
-                1
-              </div>
-              <div className="min-w-0">
-                <h4 className="font-heading font-bold text-xs text-slate-900">Find What You Need</h4>
-                <p className="text-[11px] text-slate-500 truncate">Cars, private drivers, shuttles, or home movers.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0B6B4F] font-heading font-extrabold text-xs flex items-center justify-center shrink-0 border border-emerald-100">
-                2
-              </div>
-              <div className="min-w-0">
-                <h4 className="font-heading font-bold text-xs text-slate-900">Connect with Host</h4>
-                <p className="text-[11px] text-slate-500 truncate">Chat on WhatsApp or in-app to confirm trip details.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0B6B4F] font-heading font-extrabold text-xs flex items-center justify-center shrink-0 border border-emerald-100">
-                3
-              </div>
-              <div className="min-w-0">
-                <h4 className="font-heading font-bold text-xs text-slate-900">Inspect & Settle Directly</h4>
-                <p className="text-[11px] text-slate-500 truncate">Review vehicle in person and pay host at handover.</p>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 

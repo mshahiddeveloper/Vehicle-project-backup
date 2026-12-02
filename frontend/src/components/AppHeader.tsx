@@ -198,8 +198,8 @@ export function AppHeader({
   const getListingButtonConfig = () => {
     if (!activeUser) {
       return {
-        label: 'List your vehicle',
-        href: '/post-ad',
+        label: 'Post a Service',
+        href: '/register',
         icon: PlusCircle,
         visible: true,
       };
@@ -207,7 +207,7 @@ export function AppHeader({
 
     const role = (activeUser.role || '').toUpperCase();
 
-    if (role === 'CUSTOMER') {
+    if (role === 'CUSTOMER' || role === 'SUPER_ADMIN' || role === 'AGENT') {
       return {
         label: '',
         href: '',
@@ -291,7 +291,7 @@ export function AppHeader({
       {/* ========================================================================= */}
       {/* 1. DESKTOP HEADER (Screens md and above)                                 */}
       {/* ========================================================================= */}
-      <div className="hidden md:flex max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-17 items-center justify-between gap-3 lg:gap-6">
+      <div className="hidden md:flex w-full max-w-[1360px] mx-auto px-3 lg:px-6 h-16 items-center justify-between gap-2">
         {/* Brand Logo & Desktop Nav Links */}
         <div className="flex items-center gap-3 lg:gap-6 xl:gap-8 shrink-0">
           <Link href="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
