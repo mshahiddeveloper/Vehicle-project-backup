@@ -2238,8 +2238,9 @@ export default function SuperAdminDashboardPage() {
               (u) => u.subscription?.status === 'PENDING_APPROVAL'
             );
 
-            // Filter users for the table
+            // Filter users for the table (exclude SUPER_ADMIN from customer/partner directory)
             const filteredUsersForTable = registeredUsersList.filter((u) => {
+              if (u.role === 'SUPER_ADMIN') return false;
               if (adminRoleFilter === 'CUSTOMER' && u.role !== 'CUSTOMER') return false;
               if (adminRoleFilter === 'LISTER' && u.role !== 'LISTER' && (u as any).role !== 'OWNER') return false;
               if (adminRoleFilter === 'DRIVER' && u.role !== 'DRIVER') return false;
