@@ -324,8 +324,13 @@ function RegisterForm() {
       return;
     }
 
-    if (!password || password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (!password || password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+
+    if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setError('Password must include at least one letter and one number.');
       return;
     }
 
@@ -1015,7 +1020,7 @@ function RegisterForm() {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
-                      minLength={6}
+                      minLength={8}
                       placeholder="Create password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -1028,6 +1033,17 @@ function RegisterForm() {
                     >
                       {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] font-semibold">
+                    <span className={password.length >= 8 ? 'text-emerald-600' : 'text-slate-400'}>
+                      {password.length >= 8 ? '✓' : '○'} 8+ chars
+                    </span>
+                    <span className={/[A-Za-z]/.test(password) ? 'text-emerald-600' : 'text-slate-400'}>
+                      {/[A-Za-z]/.test(password) ? '✓' : '○'} 1 letter (A-Z)
+                    </span>
+                    <span className={/\d/.test(password) ? 'text-emerald-600' : 'text-slate-400'}>
+                      {/\d/.test(password) ? '✓' : '○'} 1 number (0-9)
+                    </span>
                   </div>
                 </label>
 
