@@ -155,7 +155,7 @@ export default function SuperAdminDashboardPage() {
 
   // Enforce Super Admin role guard & sync URL search params (?tab=..., ?role=..., ?cat=..., ?filter=...)
   useEffect(() => {
-    let user = getActiveUser();
+    const user = getActiveUser();
     // Security Guard: If logged in as another role (e.g. CUSTOMER, LISTER, DRIVER), redirect to user portal
     if (user && user.role !== 'SUPER_ADMIN') {
       if (typeof window !== 'undefined') {
@@ -164,11 +164,24 @@ export default function SuperAdminDashboardPage() {
       return;
     }
 
-    // Security Guard: Redirect unauthenticated visitors to unified login
+    // If localStorage is empty, verify live server session (/api/auth/me) before redirecting
     if (!user) {
-      if (typeof window !== 'undefined') {
-        window.location.replace('/login?returnUrl=/admin');
-      }
+      fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data?.user?.role === 'SUPER_ADMIN') {
+            setActiveUser(data.user);
+            return;
+          }
+          if (data?.authenticated && data?.user) {
+            window.location.replace(getUserDashboardPath(data.user));
+            return;
+          }
+          window.location.replace('/login?returnUrl=/admin');
+        })
+        .catch(() => {
+          window.location.replace('/login?returnUrl=/admin');
+        });
       return;
     }
 
