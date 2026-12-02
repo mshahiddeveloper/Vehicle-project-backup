@@ -317,6 +317,39 @@ export async function PATCH(req: NextRequest) {
           SET status = 'CONFIRMED', verified_by = ${session.id}::uuid, verified_at = NOW(), updated_at = NOW()
           WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
         `.catch(() => {});
+
+        // Auto-reactivate ONLY previously approved, unedited, non-rejected/non-suspended listings
+        // (New drafts or never-approved listings are NEVER auto-published on subscription approval)
+        const reactivated = await sql`
+          UPDATE vehicle_listings
+          SET is_paused = false,
+              pause_reason = NULL,
+              moderation_status = 'APPROVED',
+              approval_status = 'APPROVED',
+              approval_source = 'REACTIVATED',
+              reactivated_at = NOW(),
+              updated_at = NOW()
+          WHERE owner_id = ${updated[0].user_id}::uuid
+            AND was_previously_approved = true
+            AND COALESCE(content_edited_since_approval, false) = false
+            AND COALESCE(is_suspicious, false) = false
+            AND COALESCE(moderation_status, '') NOT IN ('REJECTED', 'SUSPENDED')
+          RETURNING id;
+        `.catch(() => []);
+
+        const reactivatedCount = Array.isArray(reactivated) ? reactivated.length : 0;
+        await sql`
+          INSERT INTO notifications (user_id, type, title, message, link_url)
+          VALUES (
+            ${updated[0].user_id}::uuid,
+            'SUBSCRIPTION_APPROVED',
+            'Subscription Approved 🎉',
+            ${reactivatedCount > 0
+              ? `Your subscription is now Active! ${reactivatedCount} previously approved listing(s) have been automatically reactivated.`
+              : 'Your subscription is now Active! You can now submit your draft listings for moderation & publishing.'},
+            '/lister?tab=fleet'
+          );
+        `.catch(() => {});
       }
     } else if (cleanAction === 'REJECT') {
       const reason = sanitizePlainText(rejectionReason || 'Payment could not be verified.', 500);
@@ -334,6 +367,17 @@ export async function PATCH(req: NextRequest) {
           UPDATE subscription_payments
           SET status = 'REJECTED', verified_by = ${session.id}::uuid, verified_at = NOW(), rejection_reason = ${reason}, updated_at = NOW()
           WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
+        `.catch(() => {});
+
+        await sql`
+          INSERT INTO notifications (user_id, type, title, message, link_url)
+          VALUES (
+            ${updated[0].user_id}::uuid,
+            'SUBSCRIPTION_EXPIRING',
+            'Subscription Payment Rejected ⚠️',
+            ${`Your subscription payment was rejected: ${reason}. Please submit a valid payment proof.`},
+            '/subscription'
+          );
         `.catch(() => {});
       }
     } else if (cleanAction === 'EXTEND') {

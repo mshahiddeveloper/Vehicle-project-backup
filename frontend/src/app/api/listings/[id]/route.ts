@@ -121,7 +121,9 @@ export async function PATCH(
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
 
     const cleanModStatus =
-      isAdmin && typeof moderationStatus === 'string' && ['APPROVED', 'PENDING_APPROVAL', 'SUSPICIOUS', 'REJECTED'].includes(moderationStatus)
+      isAdmin &&
+      typeof moderationStatus === 'string' &&
+      ['APPROVED', 'PENDING_APPROVAL', 'SUSPICIOUS', 'REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(moderationStatus)
         ? moderationStatus
         : null;
     const cleanAdTier =
@@ -129,14 +131,47 @@ export async function PATCH(
         ? adTier.toUpperCase()
         : null;
 
+    const isPartnerContentEdit =
+      !isAdmin &&
+      (title !== undefined ||
+        dailyRatePkr !== undefined ||
+        description !== undefined ||
+        city !== undefined ||
+        category !== undefined);
+
     const updated = await sql`
       UPDATE vehicle_listings
       SET
-        is_paused = COALESCE(${typeof isPaused === 'boolean' ? isPaused : cleanModStatus === 'APPROVED' ? false : cleanModStatus === 'REJECTED' ? true : null}, is_paused),
-        pause_reason = COALESCE(${pauseReason !== undefined ? sanitizePlainText(pauseReason, 100) : cleanModStatus === 'APPROVED' ? null : null}, pause_reason),
-        moderation_status = COALESCE(${cleanModStatus}, moderation_status),
+        is_paused = COALESCE(${
+          typeof isPaused === 'boolean'
+            ? isPaused
+            : cleanModStatus === 'APPROVED'
+            ? false
+            : cleanModStatus && ['REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(cleanModStatus)
+            ? true
+            : isPartnerContentEdit
+            ? true
+            : null
+        }, is_paused),
+        pause_reason = COALESCE(${
+          pauseReason !== undefined
+            ? sanitizePlainText(pauseReason, 100)
+            : cleanModStatus === 'APPROVED'
+            ? null
+            : isPartnerContentEdit
+            ? 'Edited — Pending Re-Approval'
+            : null
+        }, pause_reason),
+        moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
         approval_status = COALESCE(${cleanModStatus === 'APPROVED' ? 'APPROVED' : cleanModStatus === 'REJECTED' ? 'REJECTED' : null}, approval_status),
         is_suspicious = COALESCE(${cleanModStatus === 'APPROVED' ? false : null}, is_suspicious),
+        was_previously_approved = CASE WHEN ${cleanModStatus === 'APPROVED'} THEN true ELSE was_previously_approved END,
+        content_edited_since_approval = CASE WHEN ${isPartnerContentEdit} THEN true WHEN ${cleanModStatus === 'APPROVED'} THEN false ELSE content_edited_since_approval END,
+        published_at = CASE WHEN ${cleanModStatus === 'APPROVED'} AND published_at IS NULL THEN NOW() ELSE published_at END,
+        approved_by_id = CASE WHEN ${cleanModStatus !== null} THEN ${session.id} ELSE approved_by_id END,
+        approved_by_name = CASE WHEN ${cleanModStatus !== null} THEN ${session.name || session.email || 'Staff'} ELSE approved_by_name END,
+        approved_by_role = CASE WHEN ${cleanModStatus !== null} THEN ${session.role} ELSE approved_by_role END,
+        approval_source = CASE WHEN ${cleanModStatus === 'APPROVED'} THEN ${session.role === 'AGENT' ? 'MANUAL_AGENT' : 'MANUAL_ADMIN'} ELSE approval_source END,
         ad_tier = COALESCE(${cleanAdTier}, ad_tier),
         is_featured = COALESCE(${cleanAdTier ? cleanAdTier === 'FEATURED' : null}, is_featured),
         daily_rate_pkr = COALESCE(${dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null}, daily_rate_pkr),

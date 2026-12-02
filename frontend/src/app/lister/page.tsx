@@ -1063,6 +1063,7 @@ export default function ListerDashboardPage() {
             fuelType: 'Petrol',
             imageGallery: newVehicle.image ? [newVehicle.image] : [],
             youtubeUrl: newVehicle.youtubeUrl || null,
+            isDraft: Boolean(isDraft || !hasActiveSub),
           }),
         }).catch(() => {});
       }

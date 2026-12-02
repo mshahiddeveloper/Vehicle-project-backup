@@ -51,7 +51,9 @@ export async function GET(req: NextRequest) {
             u.id, u.phone, u.phone_verified, u.email, u.full_name, u.business_name,
             u.role, u.provider_subtype, u.city, u.country_code, u.kyc_status,
             u.is_blocked, u.is_deactivated, u.assigned_agent_id, u.assigned_agent_name,
-            u.approved_services, u.created_at, u.updated_at,
+            u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
+            u.created_at, u.updated_at,
+            (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
             s.status as subscription_status, s.plan_name as subscription_plan_name,
             s.max_quota as subscription_quota, s.expires_at as subscription_expires_at
           FROM users u
@@ -71,7 +73,9 @@ export async function GET(req: NextRequest) {
             u.id, u.phone, u.phone_verified, u.email, u.full_name, u.business_name,
             u.role, u.provider_subtype, u.city, u.country_code, u.kyc_status,
             u.is_blocked, u.is_deactivated, u.assigned_agent_id, u.assigned_agent_name,
-            u.approved_services, u.created_at, u.updated_at,
+            u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
+            u.created_at, u.updated_at,
+            (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
             s.status as subscription_status, s.plan_name as subscription_plan_name,
             s.max_quota as subscription_quota, s.expires_at as subscription_expires_at
           FROM users u
@@ -269,6 +273,7 @@ export async function PATCH(req: NextRequest) {
       assignedAgentId,
       assignedAgentName,
       approvedServices,
+      listingApprovalMode,
     } = body as Record<string, unknown>;
 
     if (!isValidUuid(id)) {
@@ -295,6 +300,13 @@ export async function PATCH(req: NextRequest) {
       ? approvedServices.map((s) => sanitizePlainText(s, 40)).filter(Boolean).slice(0, 10)
       : null;
 
+    const cleanApprovalMode =
+      session.role === 'SUPER_ADMIN' &&
+      typeof listingApprovalMode === 'string' &&
+      ['GLOBAL', 'MANUAL', 'AUTO'].includes(listingApprovalMode.toUpperCase())
+        ? listingApprovalMode.toUpperCase()
+        : null;
+
     const updated = await sql`
       UPDATE users
       SET
@@ -304,9 +316,10 @@ export async function PATCH(req: NextRequest) {
         assigned_agent_id = COALESCE(${isValidUuid(assignedAgentId) ? assignedAgentId : null}::uuid, assigned_agent_id),
         assigned_agent_name = COALESCE(${assignedAgentName ? sanitizePlainText(assignedAgentName, 100) : null}, assigned_agent_name),
         approved_services = COALESCE(${cleanServices}, approved_services),
+        listing_approval_mode = COALESCE(${cleanApprovalMode}, listing_approval_mode),
         updated_at = NOW()
       WHERE id = ${id}::uuid
-      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, updated_at;
+      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, listing_approval_mode, updated_at;
     `;
 
     if (updated.length === 0) {

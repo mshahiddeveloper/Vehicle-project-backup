@@ -72,6 +72,7 @@ import {
   DocRequirement,
 } from '@/data/docRules';
 import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
+import { AdminWorkflowConsole } from '@/components/AdminWorkflowConsole';
 import {
   getAgentAnalyticsPermission,
   setAgentAnalyticsPermission,

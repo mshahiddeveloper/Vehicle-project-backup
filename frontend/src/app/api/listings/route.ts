@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = v.owner_id
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
           AND LOWER(v.city) = LOWER(${city})
-        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC
+        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
         LIMIT 100;
       `;
     } else {
@@ -120,7 +120,7 @@ export async function GET(req: NextRequest) {
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
-        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC
+        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
         LIMIT 100;
       `;
     }
@@ -272,9 +272,19 @@ export async function POST(req: NextRequest) {
     ]);
 
     let ownerSubActive = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    let ownerApprovalMode = 'GLOBAL';
     try {
-      const uRows = await sql`SELECT subscription_status FROM users WHERE id = ${session.id}::uuid LIMIT 1;`;
-      if (uRows[0]?.subscription_status === 'ACTIVE') {
+      const uRows = await sql`SELECT COALESCE(listing_approval_mode, 'GLOBAL') as listing_approval_mode FROM users WHERE id = ${session.id}::uuid LIMIT 1;`;
+      if (uRows[0]?.listing_approval_mode) {
+        ownerApprovalMode = String(uRows[0].listing_approval_mode).toUpperCase();
+      }
+      const sRows = await sql`
+        SELECT status FROM user_subscriptions
+        WHERE user_id = ${session.id}::uuid AND status = 'ACTIVE'::subscription_status_enum
+          AND (expires_at IS NULL OR expires_at > NOW())
+        ORDER BY created_at DESC LIMIT 1;
+      `;
+      if (sRows.length > 0) {
         ownerSubActive = true;
       }
     } catch {}
@@ -292,28 +302,48 @@ export async function POST(req: NextRequest) {
 
     const normalizedAdTier = String(adTier || 'NORMAL').toUpperCase() === 'FEATURED' ? 'FEATURED' : 'NORMAL';
     const isFeaturedBool = normalizedAdTier === 'FEATURED';
+    const isDraftRequested = Boolean((body as Record<string, unknown>).isDraft);
+
+    // Individual partner setting overrides global policy
+    const effectiveAutoApprove =
+      ownerApprovalMode === 'AUTO'
+        ? true
+        : ownerApprovalMode === 'MANUAL'
+        ? false
+        : modPolicy.autoApprovePaidSubscribers;
 
     let moderationStatus = 'PENDING_APPROVAL';
     let approvalStatus = 'PENDING';
     let isPaused = true;
-    let pauseReason: string | null = ownerSubActive
-      ? 'Awaiting Admin/Agent Approval'
-      : 'Awaiting Active Subscription & Approval';
+    let pauseReason: string | null = 'Awaiting Admin/Agent Approval';
     let autoApproveAt: string | null = null;
+    let approvalSource: string | null = null;
+    let wasPreviouslyApproved = false;
+    let publishedAt: string | null = null;
 
-    if (safety.flagged) {
+    if (isDraftRequested || !ownerSubActive) {
+      moderationStatus = ownerSubActive ? 'DRAFT' : 'PENDING_PAYMENT';
+      approvalStatus = 'PENDING';
+      isPaused = true;
+      pauseReason = ownerSubActive
+        ? 'Saved as Draft'
+        : 'Subscription Required — Payment Due before publishing';
+    } else if (safety.flagged) {
       moderationStatus = 'SUSPICIOUS';
       approvalStatus = 'PENDING';
       isPaused = true;
       pauseReason = safety.reason;
       autoApproveAt = null;
-    } else if (ownerSubActive && modPolicy.autoApprovePaidSubscribers) {
+    } else if (ownerSubActive && effectiveAutoApprove) {
       if (modPolicy.autoApproveDelayMinutes <= 0) {
         moderationStatus = 'APPROVED';
         approvalStatus = 'APPROVED';
         isPaused = false;
         pauseReason = null;
         autoApproveAt = new Date().toISOString();
+        approvalSource = 'AUTO_POLICY';
+        wasPreviouslyApproved = true;
+        publishedAt = new Date().toISOString();
       } else {
         moderationStatus = 'PENDING_APPROVAL';
         approvalStatus = 'PENDING';
