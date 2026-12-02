@@ -355,7 +355,7 @@ export default function SubscriptionPage() {
 
     // Persist subscription request to Neon PostgreSQL database
     try {
-      await fetch('/api/subscriptions', {
+      const apiRes = await fetch('/api/subscriptions', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -368,7 +368,15 @@ export default function SubscriptionPage() {
           paymentSlipUrl: slipPreview || undefined,
         }),
       });
-    } catch {}
+      const apiData = await apiRes.json().catch(() => null);
+      if (!apiRes.ok || !apiData?.success) {
+        setValidationError(apiData?.error || `Could not submit subscription (${apiRes.status}). Please sign in again and retry.`);
+        return;
+      }
+    } catch (err: any) {
+      setValidationError(err?.message || 'Network error while submitting subscription. Please try again.');
+      return;
+    }
 
     // Record into financial ledger
     recordSubscriptionPayment({
