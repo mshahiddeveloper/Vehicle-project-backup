@@ -3427,7 +3427,7 @@ export default function SuperAdminDashboardPage() {
           {/* TAB 3: SUBSCRIPTION PLANS & PACKAGES FULL CRUD (ADD, EDIT, DELETE)        */}
           {/* ========================================================================= */}
           {(activeTab as string) === 'approvals' && (
-            <div className="space-y-5">
+            <div className="bg-slate-900/95 rounded-3xl border border-slate-800 p-5 sm:p-6 space-y-5 shadow-xl text-white">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="font-extrabold text-2xl text-white tracking-tight">Pending Approvals Queue</h2>
