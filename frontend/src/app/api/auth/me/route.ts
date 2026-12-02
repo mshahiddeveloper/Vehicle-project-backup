@@ -33,29 +33,31 @@ export async function GET(req: NextRequest) {
         LIMIT 1;
       `;
 
-      if (staffRows.length === 0 || !staffRows[0].is_active) {
-        return unauthenticatedResponse();
-      }
+      if (staffRows.length > 0) {
+        if (!staffRows[0].is_active) {
+          return unauthenticatedResponse();
+        }
 
-      const staff = staffRows[0];
-      return NextResponse.json(
-        {
-          authenticated: true,
-          user: {
-            id: staff.id,
-            username: staff.username,
-            phone: staff.phone,
-            email: staff.email,
-            name: staff.full_name,
-            role: staff.role,
-            city: staff.city || session.city || 'Islamabad',
-            permissions: staff.permissions,
-            uiPermissions: staff.ui_permissions,
-            isStaff: true,
+        const staff = staffRows[0];
+        return NextResponse.json(
+          {
+            authenticated: true,
+            user: {
+              id: staff.id,
+              username: staff.username,
+              phone: staff.phone,
+              email: staff.email,
+              name: staff.full_name,
+              role: staff.role,
+              city: staff.city || session.city || 'Islamabad',
+              permissions: staff.permissions,
+              uiPermissions: staff.ui_permissions,
+              isStaff: true,
+            },
           },
-        },
-        { headers: NO_STORE_HEADERS }
-      );
+          { headers: NO_STORE_HEADERS }
+        );
+      }
     }
 
     const userRows = await sql`
