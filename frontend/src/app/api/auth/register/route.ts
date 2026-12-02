@@ -249,7 +249,11 @@ export async function POST(req: NextRequest) {
       { status: 201, headers: NO_STORE_HEADERS }
     );
 
-    await setSessionCookie(res, userPayload);
+    try {
+      await setSessionCookie(res, userPayload);
+    } catch (cookieErr) {
+      console.error('Register setSessionCookie error:', cookieErr);
+    }
     return res;
   } catch (error) {
     return safeApiError(error, 'Registration failed. Please try again.');
