@@ -234,7 +234,7 @@ export function BillingHistoryManager({
     setShowRenewModal(true);
   };
 
-  const handleRenewSubmit = (e: React.FormEvent) => {
+  const handleRenewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Check mandatory slip upload for manual channels
