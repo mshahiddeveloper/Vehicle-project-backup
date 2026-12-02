@@ -318,7 +318,7 @@ export default function SubscriptionPage() {
   };
 
   // Full Subscription Activation with Payment Submission
-  const handleSubmitPayment = () => {
+  const handleSubmitPayment = async () => {
     const u = getActiveUser();
     if (!u) {
       window.location.href = '/login?redirect=/subscription';
@@ -352,6 +352,22 @@ export default function SubscriptionPage() {
         : paymentMethod === 'manual'
         ? 'JazzCash / Easypaisa Direct'
         : 'Credit / Debit Card Online';
+
+    // Persist subscription request to Neon PostgreSQL database
+    try {
+      await fetch('/api/subscriptions', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: currentPlan.id,
+          promoCode: appliedPromo?.code || undefined,
+          paymentMode: modeLabel,
+          paymentRef: refToSave,
+          slipUrl: slipPreview || undefined,
+        }),
+      });
+    } catch {}
 
     // Record into financial ledger
     recordSubscriptionPayment({
