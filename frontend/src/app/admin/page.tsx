@@ -332,6 +332,42 @@ export default function SuperAdminDashboardPage() {
   });
 
   // Country Specific Verification & Document Upload Rules
+  const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
+  const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
+
+  const loadDbPendingSubs = () => {
+    fetch('/api/subscriptions', { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.subscriptions)) {
+          setDbPendingSubs(
+            data.subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL')
+          );
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadDbPendingSubs();
+  }, []);
+
+  const handleDbSubAction = async (id: string, action: 'APPROVE' | 'REJECT') => {
+    setSubActionBusyId(id);
+    try {
+      const res = await fetch('/api/subscriptions', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action }),
+      });
+      if (res.ok) {
+        setDbPendingSubs((prev) => prev.filter((s) => s.id !== id));
+      }
+    } catch {}
+    setSubActionBusyId(null);
+  };
+
   const [selectedAdminCountry, setSelectedAdminCountry] = useState<string>('GLOBAL');
   const [countryRules, setCountryRules] = useState<Record<string, {
     cardUploadPolicy: 'REQUIRED' | 'OPTIONAL' | 'HIDDEN';
@@ -2211,6 +2247,66 @@ export default function SuperAdminDashboardPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Priority Pending Actions Banner (Top of Admin Overview) */}
+                {(dbPendingSubs.length > 0 || pendingSubs.length > 0) && (
+                  <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4 sm:p-5 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-[#D92D20] text-white animate-pulse">
+                          PRIORITY
+                        </span>
+                        <h2 className="font-extrabold text-sm sm:text-base text-[#101828]">
+                          {dbPendingSubs.length + pendingSubs.length} Pending Subscription Approval(s)
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('plans')}
+                        className="text-xs font-bold text-[#0B6B4F] hover:underline cursor-pointer"
+                      >
+                        Open Packages & Approvals →
+                      </button>
+                    </div>
+                    {dbPendingSubs.length > 0 && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {dbPendingSubs.slice(0, 6).map((s: any) => (
+                          <div
+                            key={s.id}
+                            className="flex items-center justify-between gap-3 bg-white border border-amber-200 rounded-xl p-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-[#101828] truncate">
+                                {s.full_name || 'Partner'} · {s.catalog_plan_name || s.plan_name || 'Subscription'}
+                              </p>
+                              <p className="text-[11px] text-[#475467] truncate">
+                                {s.phone || ''} · PKR {Number(s.price_pkr || 0).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={subActionBusyId === s.id}
+                                onClick={() => handleDbSubAction(s.id, 'APPROVE')}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#0B6B4F] hover:bg-[#08513C] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={subActionBusyId === s.id}
+                                onClick={() => handleDbSubAction(s.id, 'REJECT')}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
 
                 {/* Section 1: Key Numbers / KPIs (matching Desktop-Admin.dc.html #overview) */}
                 <section id="overview" aria-label="Key numbers" className="space-y-3">

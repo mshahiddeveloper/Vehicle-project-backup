@@ -713,6 +713,20 @@ export default function AgentDashboardPage() {
 
   // Pending Payments Queue
   const pendingPayments = subscriptionLedger.filter((p) => p.status === 'PENDING');
+  const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch('/api/subscriptions', { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.subscriptions)) {
+          setDbPendingSubs(
+            data.subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL')
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Rejection Notice Modal State
   const [rejectingItem, setRejectingItem] = useState<any | null>(null);
@@ -1195,6 +1209,38 @@ export default function AgentDashboardPage() {
 
         {/* Canvas */}
         <main className="lg:col-span-3 space-y-6">
+          {(dbPendingSubs.length > 0 || pendingPayments.length > 0 || pendingListings.length > 0) && (
+            <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-[#D92D20] text-white animate-pulse">
+                  PRIORITY
+                </span>
+                <div className="text-xs sm:text-sm font-extrabold text-[#101828]">
+                  Pending Actions: {dbPendingSubs.length + pendingPayments.length} Subscription(s) · {pendingListings.length} Listing(s)
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {(dbPendingSubs.length + pendingPayments.length) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('payments')}
+                    className="px-3 py-1.5 rounded-lg bg-[#0B6B4F] hover:bg-[#08513C] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Review Payments ({dbPendingSubs.length + pendingPayments.length})
+                  </button>
+                )}
+                {pendingListings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('listings')}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Review Listings ({pendingListings.length})
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           {actionNotice && (
             <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-900 text-xs font-bold flex items-center justify-between">
               <span>{actionNotice}</span>
