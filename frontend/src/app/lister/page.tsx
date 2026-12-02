@@ -215,7 +215,7 @@ export default function ListerDashboardPage() {
         setWizardStep(Number(stepParam) || 1);
       }
     }
-  }, [userSessionTick]);
+  }, []);
 
   // Lister Data State (Step 1: Your Business)
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
