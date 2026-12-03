@@ -42,6 +42,7 @@ export async function GET(
         v.with_driver, v.transmission, v.fuel_type, v.seats, v.color,
         v.description, v.features, v.unavailable_dates,
         v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
+        v.moderation_status, v.moderation_note,
         v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
         u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
         u.is_blocked as owner_blocked, u.is_deactivated as owner_deactivated
@@ -106,8 +107,15 @@ export async function PATCH(
       description,
       youtubeUrl,
       moderationStatus,
+      moderationNote,
+      rejectionReason,
       adTier,
     } = body as Record<string, unknown>;
+
+    const cleanModerationNote =
+      isAdmin && (moderationNote !== undefined || rejectionReason !== undefined)
+        ? sanitizePlainText(moderationNote ?? rejectionReason, 500)
+        : null;
 
     if (youtubeUrl && String(youtubeUrl).trim() && !isValidYouTubeUrl(String(youtubeUrl))) {
       return jsonError('Only valid YouTube video links are accepted.', 400);
@@ -158,11 +166,18 @@ export async function PATCH(
             ? sanitizePlainText(pauseReason, 100)
             : cleanModStatus === 'APPROVED'
             ? null
+            : cleanModStatus === 'REJECTED' && cleanModerationNote
+            ? sanitizePlainText(cleanModerationNote, 100)
             : isPartnerContentEdit
             ? 'Edited — Pending Re-Approval'
             : null
         }, pause_reason),
         moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
+        moderation_note = CASE
+          WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
+          WHEN ${cleanModerationNote !== null} THEN ${cleanModerationNote}
+          ELSE moderation_note
+        END,
         approval_status = COALESCE(${cleanModStatus === 'APPROVED' ? 'APPROVED' : cleanModStatus === 'REJECTED' ? 'REJECTED' : null}, approval_status),
         is_suspicious = COALESCE(${cleanModStatus === 'APPROVED' ? false : null}, is_suspicious),
         was_previously_approved = CASE WHEN ${cleanModStatus === 'APPROVED'} THEN true ELSE was_previously_approved END,
@@ -190,6 +205,20 @@ export async function PATCH(
 
     if (updated.length === 0) {
       return jsonError('Listing not found or unauthorized.', 404);
+    }
+
+    if (cleanModStatus === 'REJECTED' && updated[0].owner_id) {
+      const reasonText = cleanModerationNote || 'Listing did not meet marketplace guidelines.';
+      await sql`
+        INSERT INTO notifications (user_id, title, body, category, is_read)
+        VALUES (
+          ${updated[0].owner_id}::uuid,
+          ${`Listing Cancelled: ${updated[0].title || 'Vehicle'}`},
+          ${`Your listing was rejected by ${session.role === 'AGENT' ? 'Agent' : 'Super Admin'}. Reason: ${reasonText}`},
+          'LISTING',
+          false
+        );
+      `.catch(() => {});
     }
 
     return NextResponse.json({ success: true, listing: updated[0] }, { headers: NO_STORE_HEADERS });

@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
     const city = searchParams.get('city') ? sanitizePlainText(searchParams.get('city'), 50) : null;
     const category = searchParams.get('category') ? sanitizePlainText(searchParams.get('category'), 50) : null;
     const ownerId = searchParams.get('ownerId');
+    const statusFilter = searchParams.get('status') ? sanitizePlainText(searchParams.get('status'), 40) : null;
     const requestedIncludePaused = searchParams.get('includePaused') === 'true';
 
     if (ownerId && !isValidUuid(ownerId)) {
@@ -114,9 +115,10 @@ export async function GET(req: NextRequest) {
           LIMIT 1
         ) sub ON true
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
+          AND (${!(statusFilter && canSeePaused)} OR COALESCE(v.moderation_status, v.approval_status, 'PENDING_APPROVAL') = ${statusFilter})
           AND LOWER(v.city) = LOWER(${city})
-        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
-        LIMIT 100;
+        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
+        LIMIT ${includePaused ? 500 : 100};
       `;
     } else {
       rows = await sql`
@@ -141,8 +143,9 @@ export async function GET(req: NextRequest) {
           LIMIT 1
         ) sub ON true
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
-        ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
-        LIMIT 100;
+          AND (${!(statusFilter && canSeePaused)} OR COALESCE(v.moderation_status, v.approval_status, 'PENDING_APPROVAL') = ${statusFilter})
+        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
+        LIMIT ${includePaused ? 500 : 100};
       `;
     }
 

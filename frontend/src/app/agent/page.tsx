@@ -906,22 +906,64 @@ export default function AgentDashboardPage() {
     setTimeout(() => setActionNotice(null), 4000);
   };
 
+  const handleApproveDbListing = async (id: string, title?: string) => {
+    try {
+      const res = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          moderationStatus: 'APPROVED',
+          approvalStatus: 'APPROVED',
+          status: 'LIVE',
+        }),
+      });
+      if (res.ok) {
+        setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
+        setActionNotice(`✅ Vehicle Listing "${title || id}" APPROVED & Published LIVE on SafarPK.`);
+        setTimeout(() => setActionNotice(null), 4000);
+      }
+    } catch {}
+  };
+
   const handleApproveListing = (id: string, ref: string) => {
     setPendingListings(pendingListings.filter((l) => l.id !== id));
     setActionNotice(`✅ Vehicle Listing ${ref} APPROVED & Published LIVE on SafarPK.`);
     setTimeout(() => setActionNotice(null), 4000);
   };
 
-  const handleRejectListing = () => {
+  const handleRejectListing = async () => {
     if (!rejectingItem) return;
-    const phone = rejectingItem.listerPhone?.replace(/[^0-9]/g, '') || '923001234567';
-    const waText = `As-salamu alaykum ${rejectingItem.listerName}! Regarding your vehicle listing (${rejectingItem.listingRef} - ${rejectingItem.vehicleTitle}) on SafarPK:\n\nOur compliance officer noted: "${rejectionReason}".\n\nPlease login to your Lister Dashboard (http://localhost:3000/lister) to re-upload clear documents.`;
-    
-    // Open WhatsApp rejection notice to lister
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(waText)}`, '_blank');
+    const reasonText = (rejectionReason || '').trim() || 'Did not meet listing requirements.';
+    if (rejectingItem.isDbListing) {
+      try {
+        const res = await fetch(`/api/listings/${encodeURIComponent(rejectingItem.id)}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            moderationStatus: 'REJECTED',
+            approvalStatus: 'REJECTED',
+            status: 'REJECTED',
+            moderationNote: reasonText,
+            pauseReason: reasonText,
+          }),
+        });
+        if (res.ok) {
+          setDbPendingListings((prev) => prev.filter((l) => l.id !== rejectingItem.id));
+        }
+      } catch {}
+    } else {
+      setPendingListings(pendingListings.filter((l) => l.id !== rejectingItem.id));
+    }
 
-    setPendingListings(pendingListings.filter((l) => l.id !== rejectingItem.id));
-    setActionNotice(`❌ Vehicle Listing ${rejectingItem.listingRef} rejected. Rejection notice sent to lister on WhatsApp.`);
+    const phone = rejectingItem.listerPhone?.replace(/[^0-9]/g, '');
+    if (phone) {
+      const waText = `As-salamu alaykum ${rejectingItem.listerName || 'Partner'}! Regarding your vehicle listing (${rejectingItem.listingRef} - ${rejectingItem.vehicleTitle}) on SafarPK:\n\nOur compliance officer noted: "${reasonText}".\n\nPlease login to your Lister Dashboard to review and re-submit.`;
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(waText)}`, '_blank');
+    }
+
+    setActionNotice(`❌ Vehicle Listing ${rejectingItem.listingRef} rejected & cancelled. Reason: "${reasonText}"`);
     setRejectingItem(null);
     setTimeout(() => setActionNotice(null), 4000);
   };
@@ -1788,8 +1830,13 @@ export default function AgentDashboardPage() {
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div>
-                    <h3 className="font-extrabold text-base text-slate-900">
-                      Pending Vehicle Listings Queue ({pendingListings.length})
+                    <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                      <span>Pending Vehicle Listings Queue ({dbPendingListings.length + pendingListings.length})</span>
+                      {dbPendingListings.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 animate-pulse">
+                          {dbPendingListings.length} Live DB Request{dbPendingListings.length > 1 ? 's' : ''}
+                        </span>
+                      )}
                     </h3>
                     <p className="text-xs text-slate-500">
                       Verify Registration Book / Smart Card, Chassis number, Engine number, and Owner NADRA CNIC before approving.
@@ -1797,12 +1844,82 @@ export default function AgentDashboardPage() {
                   </div>
                 </div>
 
-                {pendingListings.length === 0 ? (
+                {dbPendingListings.length === 0 && pendingListings.length === 0 ? (
                   <div className="py-8 text-center text-slate-400 text-xs">
                     ✓ All pending listings have been reviewed and audited.
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    {dbPendingListings.map((l: any) => {
+                      const hasValidSub =
+                        l.subscription_status === 'ACTIVE' &&
+                        (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      return (
+                        <div key={l.id} className="p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/40 space-y-3">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              <img
+                                src={(Array.isArray(l.image_gallery) && l.image_gallery[0]) || 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80'}
+                                alt={l.title || 'Vehicle'}
+                                className="w-24 h-16 object-cover rounded-xl border border-slate-200"
+                              />
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                                    {l.registration_number || 'LIVE DB'}
+                                  </span>
+                                  <h4 className="font-bold text-sm text-slate-900">{l.title || 'Vehicle Listing'}</h4>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${hasValidSub ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                    {hasValidSub ? 'Sub: ACTIVE' : `Sub: ${l.subscription_status || 'UNSUBSCRIBED'}`}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  Partner: <strong>{l.owner_name || l.business_name || 'Partner'}</strong> ({l.owner_phone || 'N/A'}) · City: {l.city || 'Pakistan'}
+                                </p>
+                                <span className="text-xs font-black text-slate-900 mt-1 block">
+                                  Daily Rent: PKR {formatPKR(Number(l.daily_rate_pkr || 0))}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {hasValidSub ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveDbListing(l.id, l.title)}
+                                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Approve &amp; Make LIVE</span>
+                                </button>
+                              ) : (
+                                <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold">
+                                  🔒 Active Subscription Required
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectionReason('');
+                                  setRejectingItem({
+                                    ...l,
+                                    isDbListing: true,
+                                    listingRef: l.registration_number || l.id.slice(0, 8),
+                                    vehicleTitle: l.title || 'Vehicle Listing',
+                                    listerName: l.owner_name || l.business_name || 'Partner',
+                                    listerPhone: l.owner_phone || '',
+                                  });
+                                }}
+                                className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Reject with Notice</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                     {pendingListings.map((l) => (
                       <div key={l.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">

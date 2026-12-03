@@ -364,6 +364,8 @@ export default function SuperAdminDashboardPage() {
   const [rejectReasonBySubId, setRejectReasonBySubId] = useState<Record<string, string>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
   const [inspectingSubModal, setInspectingSubModal] = useState<any | null>(null);
+  const [rejectingListingModal, setRejectingListingModal] = useState<any | null>(null);
+  const [rejectListingReason, setRejectListingReason] = useState<string>('');
   const [freeTrialPolicy, setFreeTrialPolicy] = useState<{
     enabled: boolean;
     mode: 'ALL_PARTNERS' | 'AFTER_DAYS_UNSUBSCRIBED' | 'SPECIFIC_PARTNERS';
@@ -525,7 +527,7 @@ export default function SuperAdminDashboardPage() {
     setSubActionBusyId(null);
   };
 
-  const handleDbListingAction = async (id: string, action: 'APPROVE' | 'REJECT') => {
+  const handleDbListingAction = async (id: string, action: 'APPROVE' | 'REJECT', reason?: string) => {
     setSubActionBusyId(id);
     try {
       const res = await fetch(`/api/listings/${id}`, {
@@ -536,7 +538,23 @@ export default function SuperAdminDashboardPage() {
           moderationStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
           approvalStatus: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
           status: action === 'APPROVE' ? 'LIVE' : 'REJECTED',
+          ...(action === 'REJECT' && reason ? { moderationNote: reason, pauseReason: reason } : {}),
         }),
+      });
+      if (res.ok) {
+        setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
+      }
+    } catch { }
+    setSubActionBusyId(null);
+  };
+
+  const handleDeleteDbListing = async (id: string) => {
+    if (!confirm('Permanently delete this pending listing from Neon DB?')) return;
+    setSubActionBusyId(id);
+    try {
+      const res = await fetch(`/api/listings/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
@@ -3771,10 +3789,22 @@ export default function SuperAdminDashboardPage() {
                           <button
                             type="button"
                             disabled={subActionBusyId === l.id}
-                            onClick={() => handleDbListingAction(l.id, 'REJECT')}
+                            onClick={() => {
+                              setRejectListingReason('');
+                              setRejectingListingModal(l);
+                            }}
                             className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
                           >
                             ✕ Reject
+                          </button>
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === l.id}
+                            onClick={() => handleDeleteDbListing(l.id)}
+                            title="Delete Permanently"
+                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-200 border border-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            🗑
                           </button>
                         </div>
                       </div>
@@ -3783,6 +3813,84 @@ export default function SuperAdminDashboardPage() {
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {rejectingListingModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+              <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-extrabold text-base text-white">
+                      Reject &amp; Cancel Listing
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {rejectingListingModal.title || 'Vehicle Listing'} · Partner: {rejectingListingModal.owner_name || rejectingListingModal.business_name || 'Partner'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRejectingListingModal(null)}
+                    className="text-slate-400 hover:text-white text-sm font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Blurry or incomplete vehicle photos',
+                    'Invalid / missing registration or smart card',
+                    'Duplicate listing already exists',
+                    'Unrealistic pricing or misleading details',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRejectListingReason(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
+                    Rejection Reason (shown to Partner) *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={rejectListingReason}
+                    onChange={(e) => setRejectListingReason(e.target.value)}
+                    placeholder="Explain why this listing is rejected/cancelled so the partner can fix it..."
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 outline-none focus:border-rose-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setRejectingListingModal(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={subActionBusyId === rejectingListingModal.id || !rejectListingReason.trim()}
+                    onClick={async () => {
+                      const targetId = rejectingListingModal.id;
+                      const reason = rejectListingReason.trim();
+                      setRejectingListingModal(null);
+                      await handleDbListingAction(targetId, 'REJECT', reason);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Confirm Reject &amp; Cancel Listing
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

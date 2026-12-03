@@ -317,7 +317,7 @@ export default function ListerDashboardPage() {
       fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data?.success && Array.isArray(data.listings) && data.listings.length > 0) {
+          if (data?.success && Array.isArray(data.listings)) {
             const dbMapped = data.listings.map((l: any) => ({
               id: String(l.id),
               title: l.title || `${l.brand} ${l.model} ${l.model_year || ''}`.trim(),
@@ -330,6 +330,7 @@ export default function ListerDashboardPage() {
                 : (l.moderation_status || 'PENDING_APPROVAL'),
               isPaused: Boolean(l.is_paused),
               pauseReason: l.pause_reason,
+              moderationNote: l.moderation_note || l.pause_reason || '',
               isSuspicious: Boolean(l.is_suspicious),
               flaggedWords: l.flagged_words || [],
               adTier: l.ad_tier || 'NORMAL',
@@ -340,7 +341,14 @@ export default function ListerDashboardPage() {
             }));
             setFleetList((prev) => {
               const seen = new Set(dbMapped.map((d: any) => d.id));
-              return [...dbMapped, ...prev.filter((p) => !seen.has(p.id))];
+              const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              // Drop stale UUID items that were deleted from Neon DB
+              const localOnly = prev.filter((p) => !seen.has(p.id) && !uuidRegex.test(String(p.id)));
+              const merged = [...dbMapped, ...localOnly];
+              try {
+                localStorage.setItem(`safarpk_fleet_${user.id}`, JSON.stringify(merged));
+              } catch {}
+              return merged;
             });
           }
         })
@@ -1216,11 +1224,15 @@ export default function ListerDashboardPage() {
                 srv.moderation_status === 'APPROVED'
                   ? (srv.is_paused ? 'PAUSED' : 'LIVE')
                   : (srv.moderation_status || 'PENDING_APPROVAL');
-              setFleetList((prev) =>
-                prev.map((item) =>
+              setFleetList((prev) => {
+                const synced = prev.map((item) =>
                   item.id === newVehicle.id ? { ...item, id: srv.id, status: srvStatus } : item
-                )
-              );
+                );
+                try {
+                  localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(synced));
+                } catch {}
+                return synced;
+              });
             }
           })
           .catch(() => {});
@@ -1706,10 +1718,16 @@ export default function ListerDashboardPage() {
                           <h4 className="font-bold text-xs sm:text-sm text-slate-900 truncate">{f.title}</h4>
                           <span
                             className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              f.status === 'LIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+                              f.status === 'LIVE'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : f.status === 'REJECTED'
+                                ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                : f.status === 'PENDING_APPROVAL'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-200 text-slate-700'
                             }`}
                           >
-                            {f.status}
+                            {f.status === 'REJECTED' ? 'CANCELLED / REJECTED' : f.status}
                           </span>
                         </div>
 
@@ -1755,6 +1773,17 @@ export default function ListerDashboardPage() {
                         <span>{f.bookingRequirement === 'DIRECT_CONTACT' ? '⚡ Instant Contact' : '🔒 Required Details'}</span>
                       </button>
                     </div>
+
+                    {f.status === 'REJECTED' && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <span>❌ Listing Cancelled / Rejected</span>
+                        </div>
+                        <p className="text-[11px] text-rose-700">
+                          <strong>Reason:</strong> {(f as any).moderationNote || (f as any).pauseReason || 'Did not meet listing requirements. Please edit and re-submit.'}
+                        </p>
+                      </div>
+                    )}
 
                     {/* Actions Toolbar */}
                     <div className="grid grid-cols-3 gap-2 pt-1">
