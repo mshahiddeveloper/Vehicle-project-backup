@@ -368,6 +368,9 @@ export default function SuperAdminDashboardPage() {
   const [dbBookings, setDbBookings] = useState<any[]>([]);
   const [dbTickets, setDbTickets] = useState<any[]>([]);
   const [dbUpsellLeads, setDbUpsellLeads] = useState<any[]>([]);
+  const [dbOverviewVehicles, setDbOverviewVehicles] = useState<any[]>([]);
+  const [dbOverviewLeads, setDbOverviewLeads] = useState<any[]>([]);
+  const [dbAnalyticsClicks, setDbAnalyticsClicks] = useState<number>(0);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
 
@@ -620,6 +623,23 @@ export default function SuperAdminDashboardPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.success && Array.isArray(d.leads)) setDbUpsellLeads(d.leads);
+      })
+      .catch(() => {});
+    fetch(`/api/admin/overview?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success) {
+          if (Array.isArray(d.vehicles)) setDbOverviewVehicles(d.vehicles);
+          if (Array.isArray(d.leads)) setDbOverviewLeads(d.leads);
+        }
+      })
+      .catch(() => {});
+    fetch(`/api/analytics?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && d?.summary) {
+          setDbAnalyticsClicks(Number(d.summary.totalClicks || d.summary.totalViews || 0));
+        }
       })
       .catch(() => {});
     const refreshQueues = () => {
@@ -881,7 +901,13 @@ export default function SuperAdminDashboardPage() {
   // =========================================================================
   // FINANCIAL LEDGER & TIME FILTERED SUBSCRIPTION METRICS
   // =========================================================================
-  const [timeFilter, setTimeFilter] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('MONTH');
+  const [timeFilter, setTimeFilter] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL' | 'CUSTOM'>('MONTH');
+  const [kpiFromDate, setKpiFromDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [kpiToDate, setKpiToDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPaymentRecord[]>([]);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED' | 'FAILED'>('ALL');
   const [adminSlipModal, setAdminSlipModal] = useState<string | null>(null);
@@ -2422,7 +2448,7 @@ export default function SuperAdminDashboardPage() {
                 id: 'listings',
                 label: 'All vehicle listings',
                 icon: Car,
-                badge: listings.length,
+                badge: dbOverviewVehicles.length || listings.length,
               },
               {
                 id: 'leads',
@@ -2589,22 +2615,36 @@ export default function SuperAdminDashboardPage() {
             const startOfWeek = new Date();
             startOfWeek.setDate(now.getDate() - 7);
 
-            const filteredPayments = subscriptionPayments.filter((p) => {
-              if (timeFilter === 'TODAY') {
-                return p.date.startsWith(todayStr);
-              }
-              if (timeFilter === 'WEEK') {
-                return new Date(p.date) >= startOfWeek;
-              }
-              if (timeFilter === 'MONTH') {
-                const d = new Date(p.date);
-                return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+            const inSelectedKpiRange = (dateStr?: string | null) => {
+              if (timeFilter === 'ALL') return true;
+              if (!dateStr) return false;
+              const d = new Date(dateStr);
+              if (Number.isNaN(d.getTime())) return false;
+              if (timeFilter === 'TODAY') return dateStr.slice(0, 10) === todayStr;
+              if (timeFilter === 'WEEK') return d >= startOfWeek;
+              if (timeFilter === 'MONTH') return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+              if (timeFilter === 'CUSTOM') {
+                const startD = kpiFromDate ? new Date(`${kpiFromDate}T00:00:00`) : new Date(0);
+                const endD = kpiToDate ? new Date(`${kpiToDate}T23:59:59`) : new Date();
+                return d >= startD && d <= endD;
               }
               return true;
-            });
+            };
 
-            const periodRevenue = filteredPayments.reduce((sum, p) => sum + (p.amountPaid || 0), 0);
-            const allTimeRevenue = subscriptionPayments.reduce((sum, p) => sum + (p.amountPaid || 0), 0);
+            const dbPeriodSubs = dbApprovedSubs.filter((s: any) => inSelectedKpiRange(s.created_at || s.updated_at));
+            const periodRevenue = dbPeriodSubs.reduce(
+              (sum: number, s: any) => sum + Number(s.amount_paid_pkr ?? s.price_pkr ?? 0),
+              0
+            );
+            const allTimeRevenue = dbApprovedSubs.reduce(
+              (sum: number, s: any) => sum + Number(s.amount_paid_pkr ?? s.price_pkr ?? 0),
+              0
+            );
+
+            const kpiUsers = timeFilter === 'ALL' ? dbDirectoryUsers : dbDirectoryUsers.filter((u: any) => inSelectedKpiRange(u.created_at));
+            const kpiVehicles = timeFilter === 'ALL' ? dbOverviewVehicles : dbOverviewVehicles.filter((v: any) => inSelectedKpiRange(v.created_at));
+            const kpiActiveVehicles = kpiVehicles.filter((v: any) => !v.is_paused && (v.approval_status === 'APPROVED' || v.moderation_status === 'APPROVED'));
+            const kpiLeads = timeFilter === 'ALL' ? dbOverviewLeads : dbOverviewLeads.filter((l: any) => inSelectedKpiRange(l.created_at));
 
             const pendingSubs = registeredUsersList.filter(
               (u) => u.subscription?.status === 'PENDING_APPROVAL'
@@ -2675,7 +2715,7 @@ export default function SuperAdminDashboardPage() {
                   subscriptions={dbApprovedSubs}
                   users={dbDirectoryUsers}
                   bookings={dbBookings}
-                  leads={leadsList}
+                  leads={dbOverviewLeads}
                   upsellLeads={dbUpsellLeads}
                 />
 
@@ -2767,16 +2807,17 @@ export default function SuperAdminDashboardPage() {
 
                 {/* Section 1: Key Numbers / KPIs (matching Desktop-Admin.dc.html #overview) */}
                 <section id="overview" aria-label="Key numbers" className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[#475467] uppercase tracking-wider">
-                      Key Performance Indicators
+                      Key Performance Indicators (Click any card to open)
                     </span>
-                    <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E4E7EC] text-xs font-bold shadow-xs">
+                    <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-[#E4E7EC] text-xs font-bold shadow-xs">
                       {[
                         { id: 'TODAY', label: 'Today' },
                         { id: 'WEEK', label: '7 Days' },
                         { id: 'MONTH', label: 'This Month' },
                         { id: 'ALL', label: 'All Time' },
+                        { id: 'CUSTOM', label: 'Custom' },
                       ].map((f) => (
                         <button
                           key={f.id}
@@ -2793,46 +2834,92 @@ export default function SuperAdminDashboardPage() {
                     </div>
                   </div>
 
+                  {timeFilter === 'CUSTOM' && (
+                    <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-white border border-[#E4E7EC] text-xs">
+                      <span className="font-bold text-[#475467]">Filter Date Range:</span>
+                      <input
+                        type="date"
+                        value={kpiFromDate}
+                        onChange={(e) => setKpiFromDate(e.target.value)}
+                        className="px-2.5 py-1 rounded-lg border border-[#D0D5DD] text-[#101828] font-semibold"
+                      />
+                      <span className="text-[#667085]">to</span>
+                      <input
+                        type="date"
+                        value={kpiToDate}
+                        onChange={(e) => setKpiToDate(e.target.value)}
+                        className="px-2.5 py-1 rounded-lg border border-[#D0D5DD] text-[#101828] font-semibold"
+                      />
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                    <div className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs">
-                      <span className="text-xs font-semibold text-[#475467]">Registered users</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('directory')}
+                      className="bg-white border border-[#EEF0F2] hover:border-[#0B6B4F] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs text-left cursor-pointer transition group"
+                    >
+                      <span className="text-xs font-semibold text-[#475467] group-hover:text-[#0B6B4F]">
+                        Registered users →
+                      </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#101828]">
-                        {registeredUsersList.length}
+                        {kpiUsers.length}
                       </span>
                       <span className="text-xs text-[#667085] truncate">
-                        {registeredUsersList.filter((u) => u.role === 'LISTER' || u.role === 'OWNER').length} fleet · {registeredUsersList.filter((u) => u.role === 'DRIVER').length} drivers
+                        {kpiUsers.filter((u: any) => u.role === 'LISTER' || u.role === 'PROVIDER').length} partners · {kpiUsers.filter((u: any) => u.role === 'DRIVER').length} drivers
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs">
-                      <span className="text-xs font-semibold text-[#475467]">Live listings</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('listings')}
+                      className="bg-white border border-[#EEF0F2] hover:border-[#0B6B4F] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs text-left cursor-pointer transition group"
+                    >
+                      <span className="text-xs font-semibold text-[#475467] group-hover:text-[#0B6B4F]">
+                        Live listings →
+                      </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#101828]">
-                        {listings.length}
+                        {kpiVehicles.length}
                       </span>
                       <span className="text-xs text-[#667085] truncate">
-                        {listings.filter((l) => l.isActive !== false).length} active · {listings.filter((l) => l.isVerified).length} verified
+                        {kpiActiveVehicles.length} active · {kpiVehicles.filter((v: any) => v.approval_status === 'APPROVED').length} approved
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs">
-                      <span className="text-xs font-semibold text-[#475467]">Leads & clicks</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('analytics')}
+                      className="bg-white border border-[#EEF0F2] hover:border-[#0B6B4F] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs text-left cursor-pointer transition group"
+                    >
+                      <span className="text-xs font-semibold text-[#475467] group-hover:text-[#0B6B4F]">
+                        Leads &amp; clicks →
+                      </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#101828]">
-                        {leadsList.length + clicksList.length}
+                        {kpiLeads.length + dbAnalyticsClicks}
                       </span>
                       <span className="text-xs text-[#667085] truncate">
-                        {leadsList.length} leads · {clicksList.length} clicks
+                        {kpiLeads.length} DB leads · {dbAnalyticsClicks} ad clicks
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs">
-                      <span className="text-xs font-semibold text-[#475467]">Plan revenue</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApprovalsSubTab('approved_subs');
+                        setActiveTab('approvals' as any);
+                      }}
+                      className="bg-white border border-[#EEF0F2] hover:border-[#0B6B4F] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs text-left cursor-pointer transition group"
+                    >
+                      <span className="text-xs font-semibold text-[#475467] group-hover:text-[#0B6B4F]">
+                        Plan revenue →
+                      </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#0B6B4F]">
                         PKR {formatPKR(periodRevenue)}
                       </span>
                       <span className="text-xs text-[#667085] truncate">
                         All-time: PKR {formatPKR(allTimeRevenue)}
                       </span>
-                    </div>
+                    </button>
                   </div>
                 </section>
 

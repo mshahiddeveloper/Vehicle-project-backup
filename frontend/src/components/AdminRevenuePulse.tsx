@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 
-type PulsePeriod = 'TODAY' | 'WEEK' | 'MONTH' | 'YEAR';
+type PulsePeriod = 'TODAY' | 'WEEK' | 'MONTH' | 'YEAR' | 'ALL_TIME' | 'CUSTOM';
 
 interface AdminRevenuePulseProps {
   subscriptions: any[];
@@ -55,6 +55,12 @@ export function AdminRevenuePulse({
   upsellLeads = [],
 }: AdminRevenuePulseProps) {
   const [period, setPeriod] = useState<PulsePeriod>('MONTH');
+  const [customFrom, setCustomFrom] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customTo, setCustomTo] = useState<string>(() => new Date().toISOString().slice(0, 10));
 
   const computed = useMemo(() => {
     const now = new Date();
@@ -97,6 +103,20 @@ export function AdminRevenuePulse({
       prevEnd = startOfThisYear;
       curLabel = 'This Year';
       prevLabel = 'Previous Year';
+    } else if (period === 'ALL_TIME') {
+      curStart = new Date(2020, 0, 1);
+      prevStart = new Date(2019, 0, 1);
+      prevEnd = new Date(2020, 0, 1);
+      curLabel = 'All Time';
+      prevLabel = 'Baseline';
+    } else if (period === 'CUSTOM') {
+      curStart = customFrom ? new Date(`${customFrom}T00:00:00`) : startOfThisMonth;
+      const customEnd = customTo ? new Date(`${customTo}T23:59:59`) : now;
+      const spanMs = Math.max(86400000, customEnd.getTime() - curStart.getTime());
+      prevStart = new Date(curStart.getTime() - spanMs);
+      prevEnd = curStart;
+      curLabel = `${customFrom || '...'} → ${customTo || '...'}`;
+      prevLabel = 'Previous Range';
     }
 
     const activePaidSubs = subscriptions.filter(
@@ -108,6 +128,10 @@ export function AdminRevenuePulse({
       const d = new Date(dtStr);
       if (Number.isNaN(d.getTime())) return false;
       if (end) return d >= start && d < end;
+      if (period === 'CUSTOM' && customTo) {
+        const endDt = new Date(`${customTo}T23:59:59`);
+        return d >= start && d <= endDt;
+      }
       return d >= start;
     };
 
@@ -195,7 +219,7 @@ export function AdminRevenuePulse({
       maxBucketRev,
       convertedByAgents: upsellLeads.filter((u) => u.upsell_status === 'CONVERTED' && u.converted_by_agent_name).length,
     };
-  }, [subscriptions, users, bookings, leads, upsellLeads, period]);
+  }, [subscriptions, users, bookings, leads, upsellLeads, period, customFrom, customTo]);
 
   const maxCompareRev = Math.max(computed.curRevenue, computed.prevRevenue, 1);
 
@@ -225,6 +249,8 @@ export function AdminRevenuePulse({
               { id: 'WEEK', label: 'This Week' },
               { id: 'MONTH', label: 'This Month' },
               { id: 'YEAR', label: 'This Year' },
+              { id: 'ALL_TIME', label: 'All Time' },
+              { id: 'CUSTOM', label: 'Custom' },
             ] as { id: PulsePeriod; label: string }[]
           ).map((tab) => (
             <button
@@ -242,6 +268,25 @@ export function AdminRevenuePulse({
           ))}
         </div>
       </div>
+
+      {period === 'CUSTOM' && (
+        <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <span className="font-bold text-slate-600">Date Range:</span>
+          <input
+            type="date"
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+            className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+          />
+          <span className="text-slate-400">to</span>
+          <input
+            type="date"
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+            className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+          />
+        </div>
+      )}
 
       {/* Shopify-style 4 Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
