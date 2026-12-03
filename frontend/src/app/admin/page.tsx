@@ -579,11 +579,16 @@ export default function SuperAdminDashboardPage() {
     loadDbDirectoryUsers();
     loadDbBookings();
     loadDbTickets();
-    const timer = setInterval(() => {
+    const refreshQueues = () => {
       loadDbPendingSubs();
       loadDbPendingListings();
-    }, 10000);
-    return () => clearInterval(timer);
+    };
+    const timer = setInterval(refreshQueues, 5000);
+    window.addEventListener('focus', refreshQueues);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshQueues);
+    };
   }, []);
 
   const handleDbSubAction = async (id: string, action: 'APPROVE' | 'REJECT', userId?: string) => {

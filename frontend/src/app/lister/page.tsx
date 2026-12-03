@@ -883,16 +883,29 @@ export default function ListerDashboardPage() {
     setMultiCars(multiCars.filter((c) => c.id !== id));
   };
 
-  // 3-Step Photo Upload Handlers (persisted as data URLs so auto-draft survives refresh)
+  // 3-Step Photo Upload Handlers (uploads to /api/upload with data-URL fallback)
   const handlePhotoUpload = (slotIdx: number, file: File) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : URL.createObjectURL(file);
       setCarPhotoSlots((prev) => {
         const updated = [...prev];
         updated[slotIdx] = { ...updated[slotIdx], file, url: dataUrl };
         return updated;
       });
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/upload', { method: 'POST', credentials: 'include', body: formData });
+        const up = await res.json().catch(() => null);
+        if (res.ok && up?.url) {
+          setCarPhotoSlots((prev) => {
+            const updated = [...prev];
+            updated[slotIdx] = { ...updated[slotIdx], file, url: up.url };
+            return updated;
+          });
+        }
+      } catch {}
     };
     reader.readAsDataURL(file);
   };
@@ -1191,16 +1204,19 @@ export default function ListerDashboardPage() {
         try {
           localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(updated));
         } catch (e) {}
+        const allGalleryUrls = carPhotoSlots
+          .map((s) => s.url)
+          .filter((u): u is string => Boolean(u && !u.startsWith('blob:')));
         fetch('/api/listings', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: newVehicle.title,
-            brand: newVehicle.brand,
-            model: newVehicle.model,
-            modelYear: newVehicle.year,
-            category: newVehicle.category,
+            brand: carBrand || newVehicle.title.split(' ')[0] || 'Toyota',
+            model: carModel || newVehicle.title.split(' ').slice(1).join(' ') || 'Sedan',
+            modelYear: Number(carYear) || 2024,
+            category: carBodyType || 'Sedan',
             registrationNumber: newVehicle.registrationNumber,
             city: newVehicle.city,
             pickupAddress: newVehicle.location,
@@ -1210,30 +1226,40 @@ export default function ListerDashboardPage() {
             withDriver: carDriver !== 'WITHOUT_DRIVER',
             transmission: newVehicle.transmission,
             fuelType: 'Petrol',
+            seats: Number(carSeats) || 5,
             description: carDescription || undefined,
-            imageGallery: newVehicle.img ? [newVehicle.img] : [],
+            imageGallery: allGalleryUrls.length > 0 ? allGalleryUrls : (newVehicle.img ? [newVehicle.img] : []),
             youtubeUrl: newVehicle.youtubeUrl || null,
             isDraft: Boolean(isDraft || !hasActiveSub),
           }),
         })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((resData) => {
-            if (resData?.listing) {
-              const srv = resData.listing;
-              const srvStatus =
-                srv.moderation_status === 'APPROVED'
-                  ? (srv.is_paused ? 'PAUSED' : 'LIVE')
-                  : (srv.moderation_status || 'PENDING_APPROVAL');
+          .then(async (r) => {
+            const resData = await r.json().catch(() => null);
+            if (!r.ok || !resData?.listing) {
               setFleetList((prev) => {
-                const synced = prev.map((item) =>
-                  item.id === newVehicle.id ? { ...item, id: srv.id, status: srvStatus } : item
-                );
+                const rolledBack = prev.filter((item) => item.id !== newVehicle.id);
                 try {
-                  localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(synced));
+                  localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(rolledBack));
                 } catch {}
-                return synced;
+                return rolledBack;
               });
+              alert(resData?.error || '⚠️ Failed to save listing to database. Please check fields and try again.');
+              return;
             }
+            const srv = resData.listing;
+            const srvStatus =
+              srv.moderation_status === 'APPROVED'
+                ? (srv.is_paused ? 'PAUSED' : 'LIVE')
+                : (srv.moderation_status || 'PENDING_APPROVAL');
+            setFleetList((prev) => {
+              const synced = prev.map((item) =>
+                item.id === newVehicle.id ? { ...item, id: srv.id, status: srvStatus } : item
+              );
+              try {
+                localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(synced));
+              } catch {}
+              return synced;
+            });
           })
           .catch(() => {});
       }

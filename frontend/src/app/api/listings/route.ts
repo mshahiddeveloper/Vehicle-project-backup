@@ -262,9 +262,13 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(imageGallery)) {
       for (const u of imageGallery.slice(0, 15)) {
         if (u !== undefined && u !== null && String(u).trim() !== '') {
-          const safeImg = sanitizeSafeUrl(u, 1000);
+          const rawStr = String(u).trim();
+          const isSafeBase64Image =
+            /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawStr) &&
+            rawStr.length <= 2_000_000;
+          const safeImg = isSafeBase64Image ? rawStr : sanitizeSafeUrl(rawStr, 2000);
           if (!safeImg) {
-            return jsonError('Invalid URL in imageGallery. Only https:// or relative / paths are allowed.', 400);
+            return jsonError('Invalid URL in imageGallery. Only https://, relative /, or standard image uploads are allowed.', 400);
           }
           images.push(safeImg);
         }

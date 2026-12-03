@@ -825,8 +825,12 @@ export default function AgentDashboardPage() {
     };
 
     pollAgentQueues();
-    const timer = setInterval(pollAgentQueues, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(pollAgentQueues, 5000);
+    window.addEventListener('focus', pollAgentQueues);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', pollAgentQueues);
+    };
   }, []);
 
   // Rejection Notice Modal State
