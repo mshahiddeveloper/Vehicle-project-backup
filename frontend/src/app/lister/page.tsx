@@ -1711,18 +1711,51 @@ export default function ListerDashboardPage() {
           {/* TAB 2: FLEET ROSTER */}
           {activeTab === 'fleet' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="font-extrabold text-base text-slate-900">My Vehicles Roster</h3>
-                  <p className="text-xs text-slate-500">Currently active and inspected rental fleet.</p>
-                </div>
-                <button
-                  onClick={() => setActiveTab('add_vehicle')}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                >
-                  + Add Vehicle
-                </button>
-              </div>
+              {(() => {
+                const activeQuotaLimit = Number(currentUser?.subscription?.quota || 2);
+                const usedQuotaCount = fleetList.filter((f) => f.status !== 'REJECTED').length;
+                const quotaReached = currentUser?.subscription?.status === 'ACTIVE' && usedQuotaCount >= activeQuotaLimit;
+                return (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                      <div>
+                        <h3 className="font-extrabold text-base text-slate-900">
+                          My Vehicles Roster ({usedQuotaCount} / {activeQuotaLimit} Quota Used)
+                        </h3>
+                        <p className="text-xs text-slate-500">Currently active and inspected rental fleet.</p>
+                      </div>
+                      {quotaReached ? (
+                        <Link
+                          href={`/subscription?upgrade=true&minQuota=${activeQuotaLimit + 1}`}
+                          className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-extrabold transition shadow-sm"
+                        >
+                          ⚡ Limit Reached — Upgrade Package
+                        </Link>
+                      ) : (
+                        <button
+                          onClick={() => setActiveTab('add_vehicle')}
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                        >
+                          + Add Vehicle
+                        </button>
+                      )}
+                    </div>
+                    {quotaReached && (
+                      <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="text-amber-950">
+                          <strong>Listing Limit Reached ({usedQuotaCount}/{activeQuotaLimit}):</strong> Your existing live vehicles remain active and will not be paused. Upgrade your package to post more vehicles!
+                        </div>
+                        <Link
+                          href={`/subscription?upgrade=true&minQuota=${activeQuotaLimit + 1}`}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0 text-center"
+                        >
+                          Upgrade &amp; Pay →
+                        </Link>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               <div className="space-y-3">
                 {fleetList.map((f) => (

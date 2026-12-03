@@ -60,11 +60,18 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    await sql`
+      ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS default_promo_code TEXT,
+      ADD COLUMN IF NOT EXISTS default_promo_expires_at TIMESTAMPTZ;
+    `.catch(() => {});
+
     const userRows = await sql`
       SELECT
         id, phone, email, full_name, business_name, role, provider_subtype,
         city, country_code, kyc_status, phone_verified, is_blocked, is_deactivated,
-        deleted_at, approved_services, avatar_url, currency, language
+        deleted_at, approved_services, avatar_url, currency, language,
+        default_promo_code, default_promo_expires_at
       FROM users
       WHERE id = ${session.id}::uuid
       LIMIT 1;
@@ -98,6 +105,8 @@ export async function GET(req: NextRequest) {
           avatarUrl: u.avatar_url || undefined,
           currency: u.currency || 'PKR',
           language: u.language || 'English',
+          defaultPromoCode: u.default_promo_code || undefined,
+          defaultPromoExpiresAt: u.default_promo_expires_at || undefined,
         },
       },
       { headers: NO_STORE_HEADERS }

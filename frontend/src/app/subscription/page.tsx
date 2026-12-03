@@ -192,6 +192,8 @@ export default function SubscriptionPage() {
   // Promo Code
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
+  const [suggestedPromoCode, setSuggestedPromoCode] = useState<string>('');
+  const [suggestedPromoExpiresAt, setSuggestedPromoExpiresAt] = useState<string>('');
   const [promoMessage, setPromoMessage] = useState('');
   const [promoError, setPromoError] = useState(false);
 
@@ -292,6 +294,42 @@ export default function SubscriptionPage() {
         setSelectedPlanIdx(1); // Professional
       }
     }
+
+    // Auto-select upgrade plan when navigated with ?upgrade=true&minQuota=...
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('upgrade') === 'true') {
+        const minQ = Number(sp.get('minQuota') || 3);
+        const targetList = u?.role === 'DRIVER' ? DRIVER_PLANS : u?.role === 'PROVIDER' ? PROVIDER_PLANS : FLEET_PLANS;
+        const foundIdx = targetList.findIndex((pl) => pl.quota >= minQ);
+        if (foundIdx >= 0) {
+          setSelectedPlanIdx(foundIdx);
+        } else {
+          setSelectedPlanIdx(Math.max(0, targetList.length - 1));
+        }
+      }
+    }
+
+    // Fetch live default promo assigned to this partner profile
+    fetch(`/api/auth/me?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => {
+        const defCode = me?.user?.defaultPromoCode;
+        const defExp = me?.user?.defaultPromoExpiresAt;
+        if (defCode && (!defExp || new Date(defExp) > new Date())) {
+          setSuggestedPromoCode(String(defCode).toUpperCase());
+          setSuggestedPromoExpiresAt(defExp ? String(defExp).slice(0, 10) : '');
+          setPromoCodeInput(String(defCode).toUpperCase());
+          const targetAud = me?.user?.role === 'DRIVER' ? 'driver' : 'fleet';
+          const res = validatePromoCode(String(defCode).toUpperCase(), 'PK', targetAud);
+          if (res.valid && res.promo) {
+            setAppliedPromo(res.promo);
+            setPromoError(false);
+            setPromoMessage(`🎁 Default partner promo ${String(defCode).toUpperCase()} auto-applied!`);
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const getPlansForAudience = () => {
@@ -1205,7 +1243,43 @@ export default function SubscriptionPage() {
                 >
                   Apply
                 </button>
+                {appliedPromo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedPromo(null);
+                      setPromoCodeInput('');
+                      setPromoMessage('');
+                      setPromoError(false);
+                    }}
+                    className="h-11 px-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs hover:bg-rose-100 transition cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
+
+              {suggestedPromoCode && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs">
+                  <div className="text-amber-950">
+                    <span className="font-bold">🎁 Suggested Promo:</span>{' '}
+                    <span className="font-mono font-black">{suggestedPromoCode}</span>
+                    {suggestedPromoExpiresAt && (
+                      <span className="text-[10px] text-amber-800 ml-1">(Valid till {suggestedPromoExpiresAt})</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromoCodeInput(suggestedPromoCode);
+                      handleApplyPromo(suggestedPromoCode);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#0B6B4F] text-white font-bold text-[11px] hover:bg-[#08513C] cursor-pointer shrink-0"
+                  >
+                    Apply Promo
+                  </button>
+                </div>
+              )}
 
               {promoMessage && (
                 <div

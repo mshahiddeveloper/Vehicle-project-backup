@@ -178,6 +178,7 @@ export async function PATCH(
       ADD COLUMN IF NOT EXISTS was_previously_approved BOOLEAN DEFAULT false,
       ADD COLUMN IF NOT EXISTS content_edited_since_approval BOOLEAN DEFAULT false,
       ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS approved_by_id TEXT,
       ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
       ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
@@ -185,114 +186,154 @@ export async function PATCH(
       ADD COLUMN IF NOT EXISTS ad_tier TEXT DEFAULT 'NORMAL';
     `.catch(() => {});
 
-    let updated;
-    try {
+    const whereAuthorized = isAdmin
+      ? sql`id = ${params.id}::uuid`
+      : safeStaffId
+      ? sql`id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid`
+      : null;
+
+    if (!whereAuthorized) {
+      return jsonError('Unauthorized.', 403);
+    }
+
+    let updated: any[] = [];
+
+    if (cleanModStatus === 'APPROVED') {
+      updated = isAdmin
+        ? await sql`
+            UPDATE vehicle_listings
+            SET is_paused = false,
+                pause_reason = NULL,
+                moderation_status = 'APPROVED',
+                moderation_note = NULL,
+                approval_status = 'APPROVED',
+                is_suspicious = false,
+                updated_at = NOW()
+            WHERE id = ${params.id}::uuid
+            RETURNING *;
+          `
+        : await sql`
+            UPDATE vehicle_listings
+            SET is_paused = false,
+                pause_reason = NULL,
+                moderation_status = 'APPROVED',
+                moderation_note = NULL,
+                approval_status = 'APPROVED',
+                is_suspicious = false,
+                updated_at = NOW()
+            WHERE id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid
+            RETURNING *;
+          `;
+
+      if (updated.length > 0) {
+        const approverName = session.name || session.email || 'Staff';
+        const approverRole = session.role;
+        const appSource = session.role === 'AGENT' ? 'MANUAL_AGENT' : 'MANUAL_ADMIN';
+        await sql`
+          UPDATE vehicle_listings
+          SET was_previously_approved = true,
+              content_edited_since_approval = false,
+              published_at = COALESCE(published_at, NOW()),
+              approved_at = NOW(),
+              approved_by_name = ${approverName},
+              approved_by_role = ${approverRole},
+              approval_source = ${appSource}
+          WHERE id = ${params.id}::uuid;
+        `.catch(() => {});
+        if (safeStaffId) {
+          await sql`
+            UPDATE vehicle_listings SET approved_by_id = ${safeStaffId} WHERE id = ${params.id}::uuid;
+          `.catch(() => {});
+        }
+      }
+    } else if (cleanModStatus === 'REJECTED') {
+      const reasonShort = cleanModerationNote ? sanitizePlainText(cleanModerationNote, 100) : 'Rejected by Admin/Agent';
       updated = await sql`
         UPDATE vehicle_listings
-        SET
-          is_paused = COALESCE(${
-            typeof isPaused === 'boolean'
-              ? isPaused
-              : cleanModStatus === 'APPROVED'
-              ? false
-              : cleanModStatus && ['REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(cleanModStatus)
-              ? true
-              : isPartnerContentEdit
-              ? true
-              : null
-          }, is_paused),
-          pause_reason = CASE
-            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
-            ELSE COALESCE(${
-              pauseReason !== undefined
-                ? sanitizePlainText(pauseReason, 100)
-                : cleanModStatus === 'REJECTED' && cleanModerationNote
-                ? sanitizePlainText(cleanModerationNote, 100)
-                : isPartnerContentEdit
-                ? 'Edited — Pending Re-Approval'
-                : null
-            }, pause_reason)
-          END,
-          moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
-          moderation_note = CASE
-            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
-            WHEN ${cleanModerationNote !== null} THEN ${cleanModerationNote}
-            ELSE moderation_note
-          END,
-          approval_status = COALESCE(${cleanModStatus === 'APPROVED' ? 'APPROVED' : cleanModStatus === 'REJECTED' ? 'REJECTED' : null}, approval_status),
-          is_suspicious = COALESCE(${cleanModStatus === 'APPROVED' ? false : null}, is_suspicious),
-          was_previously_approved = CASE WHEN ${cleanModStatus === 'APPROVED'} THEN true ELSE was_previously_approved END,
-          content_edited_since_approval = CASE WHEN ${isPartnerContentEdit} THEN true WHEN ${cleanModStatus === 'APPROVED'} THEN false ELSE content_edited_since_approval END,
-          published_at = CASE WHEN ${cleanModStatus === 'APPROVED'} AND published_at IS NULL THEN NOW() ELSE published_at END,
-          approved_by_id = CASE WHEN ${cleanModStatus !== null && safeStaffId !== null} THEN ${safeStaffId} ELSE approved_by_id END,
-          approved_by_name = CASE WHEN ${cleanModStatus !== null} THEN ${session.name || session.email || 'Staff'} ELSE approved_by_name END,
-          approved_by_role = CASE WHEN ${cleanModStatus !== null} THEN ${session.role} ELSE approved_by_role END,
-          approval_source = CASE WHEN ${cleanModStatus === 'APPROVED'} THEN ${session.role === 'AGENT' ? 'MANUAL_AGENT' : 'MANUAL_ADMIN'} ELSE approval_source END,
-          ad_tier = COALESCE(${cleanAdTier}, ad_tier),
-          is_featured = COALESCE(${cleanAdTier ? cleanAdTier === 'FEATURED' : null}, is_featured),
-          daily_rate_pkr = COALESCE(${dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null}, daily_rate_pkr),
-          title = COALESCE(${title ? sanitizePlainText(title, 150) : null}, title),
-          city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
-          category = COALESCE(${category ? sanitizePlainText(category, 50) : null}, category),
-          transmission = COALESCE(${transmission ? sanitizePlainText(transmission, 20) : null}, transmission),
-          seats = COALESCE(${seats !== undefined ? parseIntInRange(seats, 1, 60) : null}, seats),
-          description = COALESCE(${description !== undefined ? sanitizePlainText(description, 2000) : null}, description),
-          youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
-          updated_at = NOW()
+        SET is_paused = true,
+            pause_reason = ${reasonShort},
+            moderation_status = 'REJECTED',
+            moderation_note = ${cleanModerationNote || reasonShort},
+            approval_status = 'REJECTED',
+            updated_at = NOW()
         WHERE id = ${params.id}::uuid
-          AND (${isAdmin} OR (${safeStaffId}::uuid IS NOT NULL AND owner_id = ${safeStaffId}::uuid))
         RETURNING *;
       `;
-    } catch {
-      updated = await sql`
-        UPDATE vehicle_listings
-        SET
-          is_paused = COALESCE(${
-            typeof isPaused === 'boolean'
-              ? isPaused
-              : cleanModStatus === 'APPROVED'
-              ? false
-              : cleanModStatus && ['REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(cleanModStatus)
-              ? true
-              : isPartnerContentEdit
-              ? true
-              : null
-          }, is_paused),
-          pause_reason = CASE
-            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
-            ELSE COALESCE(${
-              pauseReason !== undefined
-                ? sanitizePlainText(pauseReason, 100)
-                : cleanModStatus === 'REJECTED' && cleanModerationNote
-                ? sanitizePlainText(cleanModerationNote, 100)
-                : isPartnerContentEdit
-                ? 'Edited — Pending Re-Approval'
-                : null
-            }, pause_reason)
-          END,
-          moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
-          moderation_note = CASE
-            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
-            WHEN ${cleanModerationNote !== null} THEN ${cleanModerationNote}
-            ELSE moderation_note
-          END,
-          approval_status = COALESCE(${cleanModStatus === 'APPROVED' ? 'APPROVED' : cleanModStatus === 'REJECTED' ? 'REJECTED' : null}, approval_status),
-          is_suspicious = COALESCE(${cleanModStatus === 'APPROVED' ? false : null}, is_suspicious),
-          ad_tier = COALESCE(${cleanAdTier}, ad_tier),
-          is_featured = COALESCE(${cleanAdTier ? cleanAdTier === 'FEATURED' : null}, is_featured),
-          daily_rate_pkr = COALESCE(${dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null}, daily_rate_pkr),
-          title = COALESCE(${title ? sanitizePlainText(title, 150) : null}, title),
-          city = COALESCE(${city ? sanitizePlainText(city, 50) : null}, city),
-          category = COALESCE(${category ? sanitizePlainText(category, 50) : null}, category),
-          transmission = COALESCE(${transmission ? sanitizePlainText(transmission, 20) : null}, transmission),
-          seats = COALESCE(${seats !== undefined ? parseIntInRange(seats, 1, 60) : null}, seats),
-          description = COALESCE(${description !== undefined ? sanitizePlainText(description, 2000) : null}, description),
-          youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
-          updated_at = NOW()
-        WHERE id = ${params.id}::uuid
-          AND (${isAdmin} OR (${safeStaffId}::uuid IS NOT NULL AND owner_id = ${safeStaffId}::uuid))
-        RETURNING *;
-      `;
+      if (updated.length > 0) {
+        const approverName = session.name || session.email || 'Staff';
+        await sql`
+          UPDATE vehicle_listings
+          SET approved_at = NOW(),
+              approved_by_name = ${approverName},
+              approved_by_role = ${session.role}
+          WHERE id = ${params.id}::uuid;
+        `.catch(() => {});
+      }
+    } else {
+      const nextPaused =
+        typeof isPaused === 'boolean'
+          ? isPaused
+          : cleanModStatus && ['CHANGES_REQUESTED', 'SUSPENDED'].includes(cleanModStatus)
+          ? true
+          : isPartnerContentEdit
+          ? true
+          : null;
+      const nextPauseReason =
+        pauseReason !== undefined
+          ? sanitizePlainText(pauseReason, 100)
+          : isPartnerContentEdit
+          ? 'Edited — Pending Re-Approval'
+          : null;
+      const nextModStatus = cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null);
+      const nextDaily = dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null;
+      const nextTitle = title ? sanitizePlainText(title, 150) : null;
+      const nextCity = city ? sanitizePlainText(city, 50) : null;
+      const nextCat = category ? sanitizePlainText(category, 50) : null;
+      const nextTrans = transmission ? sanitizePlainText(transmission, 20) : null;
+      const nextSeats = seats !== undefined ? parseIntInRange(seats, 1, 60) : null;
+      const nextDesc = description !== undefined ? sanitizePlainText(description, 2000) : null;
+      const nextYt = youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null;
+      const nextFeatured = cleanAdTier ? cleanAdTier === 'FEATURED' : null;
+
+      updated = isAdmin
+        ? await sql`
+            UPDATE vehicle_listings
+            SET
+              is_paused = COALESCE(${nextPaused}::boolean, is_paused),
+              pause_reason = COALESCE(${nextPauseReason}::text, pause_reason),
+              moderation_status = COALESCE(${nextModStatus}::text, moderation_status),
+              ad_tier = COALESCE(${cleanAdTier}::text, ad_tier),
+              is_featured = COALESCE(${nextFeatured}::boolean, is_featured),
+              daily_rate_pkr = COALESCE(${nextDaily}::numeric, daily_rate_pkr),
+              title = COALESCE(${nextTitle}::text, title),
+              city = COALESCE(${nextCity}::text, city),
+              category = COALESCE(${nextCat}::text, category),
+              transmission = COALESCE(${nextTrans}::text, transmission),
+              seats = COALESCE(${nextSeats}::int, seats),
+              description = COALESCE(${nextDesc}::text, description),
+              youtube_url = COALESCE(${nextYt}::text, youtube_url),
+              updated_at = NOW()
+            WHERE id = ${params.id}::uuid
+            RETURNING *;
+          `
+        : await sql`
+            UPDATE vehicle_listings
+            SET
+              is_paused = COALESCE(${nextPaused}::boolean, is_paused),
+              pause_reason = COALESCE(${nextPauseReason}::text, pause_reason),
+              moderation_status = COALESCE(${nextModStatus}::text, moderation_status),
+              daily_rate_pkr = COALESCE(${nextDaily}::numeric, daily_rate_pkr),
+              title = COALESCE(${nextTitle}::text, title),
+              city = COALESCE(${nextCity}::text, city),
+              category = COALESCE(${nextCat}::text, category),
+              transmission = COALESCE(${nextTrans}::text, transmission),
+              seats = COALESCE(${nextSeats}::int, seats),
+              description = COALESCE(${nextDesc}::text, description),
+              youtube_url = COALESCE(${nextYt}::text, youtube_url),
+              updated_at = NOW()
+            WHERE id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid
+            RETURNING *;
+          `;
     }
 
     if (updated.length === 0) {

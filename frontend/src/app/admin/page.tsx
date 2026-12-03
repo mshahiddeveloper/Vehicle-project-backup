@@ -1798,6 +1798,8 @@ export default function SuperAdminDashboardPage() {
       assignedAgentId: u.assigned_agent_id,
       assignedAgentName: u.assigned_agent_name || 'Unassigned',
       listingApprovalMode: u.listing_approval_mode || 'GLOBAL',
+      defaultPromoCode: u.default_promo_code || '',
+      defaultPromoExpiresAt: u.default_promo_expires_at ? String(u.default_promo_expires_at).slice(0, 10) : '',
       viewCount: 0,
       leadsCount: 0,
       clickCount: 0,
@@ -4344,6 +4346,12 @@ export default function SuperAdminDashboardPage() {
                           </p>
                           <p className="text-[11px] text-slate-400">
                             Updated: {l.updated_at ? new Date(l.updated_at).toLocaleString() : 'N/A'}
+                            {l.approved_by_name && (
+                              <span className="ml-2 text-emerald-300 font-semibold">
+                                · Approved by: {l.approved_by_name} ({l.approved_by_role || 'STAFF'})
+                                {l.approved_at ? ` on ${new Date(l.approved_at).toLocaleString()}` : ''}
+                              </span>
+                            )}
                           </p>
                         </div>
                         <button
@@ -4396,6 +4404,12 @@ export default function SuperAdminDashboardPage() {
                           </p>
                           <p className="text-[11px] text-slate-400">
                             Rejected: {l.updated_at ? new Date(l.updated_at).toLocaleString() : 'N/A'}
+                            {l.approved_by_name && (
+                              <span className="ml-2 text-rose-300 font-semibold">
+                                · Rejected by: {l.approved_by_name} ({l.approved_by_role || 'STAFF'})
+                                {l.approved_at ? ` on ${new Date(l.approved_at).toLocaleString()}` : ''}
+                              </span>
+                            )}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -7826,6 +7840,59 @@ export default function SuperAdminDashboardPage() {
                 )}
               </div>
 
+              {/* Super Admin Default Checkout Promo Assignment */}
+              <div className="p-3.5 bg-slate-900 rounded-xl border border-slate-800 space-y-2">
+                <span className="font-bold text-amber-300 block text-xs">
+                  🎁 Default Checkout Promo Code (Auto-Applies on Partner Checkout)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={inspectingUser.defaultPromoCode || ''}
+                    onChange={(e) =>
+                      setInspectingUser({ ...inspectingUser, defaultPromoCode: e.target.value.toUpperCase() })
+                    }
+                    placeholder="Promo code (e.g. LAUNCHPK)"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono uppercase"
+                  />
+                  <input
+                    type="date"
+                    value={inspectingUser.defaultPromoExpiresAt || ''}
+                    onChange={(e) =>
+                      setInspectingUser({ ...inspectingUser, defaultPromoExpiresAt: e.target.value })
+                    }
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch('/api/admin/users', {
+                        method: 'PATCH',
+                        credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          id: inspectingUser.id,
+                          defaultPromoCode: inspectingUser.defaultPromoCode || '',
+                          defaultPromoExpiresAt: inspectingUser.defaultPromoExpiresAt || null,
+                        }),
+                      });
+                      if (res.ok) {
+                        loadDbDirectoryUsers();
+                        setAdminNotice(
+                          inspectingUser.defaultPromoCode
+                            ? `✅ Default promo "${inspectingUser.defaultPromoCode}" assigned to ${inspectingUser.name}.`
+                            : `✅ Default promo cleared for ${inspectingUser.name}.`
+                        );
+                        setTimeout(() => setAdminNotice(null), 3500);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Save Default Promo
+                  </button>
+                </div>
+              </div>
+
               {/* Document Scans */}
               <div className="p-3.5 bg-slate-900 rounded-xl border border-slate-800 space-y-2">
                 <span className="font-bold text-white block">Official Verified Government Document:</span>
@@ -9598,6 +9665,12 @@ export default function SuperAdminDashboardPage() {
                             <p className="text-[11px] text-slate-400 mt-0.5">
                               {item.city} · PKR {formatPKR(Number(item.daily_rate_pkr ?? item.dailyRate ?? 0))}/day
                             </p>
+                            {item.approved_by_name && (
+                              <p className="text-[10px] text-sky-300 mt-0.5">
+                                {modStatus === 'REJECTED' ? 'Rejected' : 'Approved'} by: <strong>{item.approved_by_name}</strong> ({item.approved_by_role || 'STAFF'})
+                                {item.approved_at ? ` · ${new Date(item.approved_at).toLocaleString()}` : ''}
+                              </p>
+                            )}
                             {modStatus === 'REJECTED' && (
                               <p className="text-[11px] text-rose-300 mt-1">
                                 <strong>Reason:</strong> {item.moderation_note || item.pause_reason || 'No reason recorded'}

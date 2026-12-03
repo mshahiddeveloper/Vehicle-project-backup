@@ -52,6 +52,12 @@ export async function GET(req: NextRequest) {
     const sql = getNeonSqlClient();
 
     await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+    await sql`
+      ALTER TABLE vehicle_listings
+      ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
+      ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
+      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+    `.catch(() => {});
 
     // Auto-promote clean paid-subscriber listings whose scheduled auto_approve_at has elapsed
     await sql`
@@ -79,6 +85,7 @@ export async function GET(req: NextRequest) {
           v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          v.approved_by_name, v.approved_by_role, v.approved_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -106,6 +113,7 @@ export async function GET(req: NextRequest) {
           v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          v.approved_by_name, v.approved_by_role, v.approved_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -135,6 +143,7 @@ export async function GET(req: NextRequest) {
           v.is_paused, v.pause_reason, v.is_featured, v.approval_status,
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
+          v.approved_by_name, v.approved_by_role, v.approved_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -158,8 +167,12 @@ export async function GET(req: NextRequest) {
       ? rows.filter((r: any) => (r.category || '').toLowerCase().includes(category.toLowerCase()))
       : rows;
 
+    const sanitizedRows = isStaff
+      ? filtered
+      : filtered.map(({ approved_by_name, approved_by_role, approved_at, ...rest }: any) => rest);
+
     return NextResponse.json(
-      { success: true, listings: filtered, count: filtered.length },
+      { success: true, listings: sanitizedRows, count: sanitizedRows.length },
       { headers: NO_STORE_HEADERS }
     );
   } catch (error) {
@@ -306,6 +319,12 @@ export async function POST(req: NextRequest) {
 
     if (safety.flagged) {
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+    await sql`
+      ALTER TABLE vehicle_listings
+      ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
+      ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
+      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+    `.catch(() => {});
       const warningMsg = `Attempted prohibited word(s): ${safety.matchedWords.join(', ')} (${safety.reason}) on ${new Date().toISOString().slice(0, 10)}`;
       await sql`
         UPDATE users
@@ -322,21 +341,52 @@ export async function POST(req: NextRequest) {
 
     let ownerSubActive = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
     let ownerApprovalMode = 'GLOBAL';
+    let activeSubQuota = 15;
     try {
       const uRows = await sql`SELECT COALESCE(listing_approval_mode, 'GLOBAL') as listing_approval_mode FROM users WHERE id = ${session.id}::uuid LIMIT 1;`;
       if (uRows[0]?.listing_approval_mode) {
         ownerApprovalMode = String(uRows[0].listing_approval_mode).toUpperCase();
       }
       const sRows = await sql`
-        SELECT status FROM user_subscriptions
+        SELECT status, max_quota FROM user_subscriptions
         WHERE user_id = ${session.id}::uuid AND status = 'ACTIVE'::subscription_status_enum
           AND (expires_at IS NULL OR expires_at > NOW())
         ORDER BY created_at DESC LIMIT 1;
       `;
       if (sRows.length > 0) {
         ownerSubActive = true;
+        activeSubQuota = Math.max(1, Number(sRows[0].max_quota || 2));
       }
     } catch {}
+
+    const isDraftRequested = Boolean((body as Record<string, unknown>).isDraft);
+    if (session.role !== 'SUPER_ADMIN' && session.role !== 'AGENT' && ownerSubActive && !isDraftRequested) {
+      try {
+        const countRows = await sql`
+          SELECT COUNT(*)::int AS cnt
+          FROM vehicle_listings
+          WHERE owner_id = ${session.id}::uuid
+            AND COALESCE(moderation_status, 'PENDING_APPROVAL') <> 'REJECTED';
+        `;
+        const usedCount = Number(countRows[0]?.cnt || 0);
+        const effectiveQuota =
+          session.role === 'DRIVER'
+            ? Math.min(2, Math.max(1, activeSubQuota))
+            : activeSubQuota;
+        if (usedCount >= effectiveQuota) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'QUOTA_REACHED',
+              usedCount,
+              maxQuota: effectiveQuota,
+              error: `Listing limit reached (${usedCount}/${effectiveQuota} used). Please upgrade your subscription package to post more listings.`,
+            },
+            { status: 403, headers: NO_STORE_HEADERS }
+          );
+        }
+      } catch {}
+    }
 
     let modPolicy = DEFAULT_LISTING_MODERATION_POLICY;
     try {
@@ -351,7 +401,6 @@ export async function POST(req: NextRequest) {
 
     const normalizedAdTier = String(adTier || 'NORMAL').toUpperCase() === 'FEATURED' ? 'FEATURED' : 'NORMAL';
     const isFeaturedBool = normalizedAdTier === 'FEATURED';
-    const isDraftRequested = Boolean((body as Record<string, unknown>).isDraft);
 
     // Individual partner setting overrides global policy
     const effectiveAutoApprove =

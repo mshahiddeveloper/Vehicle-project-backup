@@ -36,6 +36,12 @@ export async function GET(req: NextRequest) {
 
   try {
     const sql = getNeonSqlClient();
+    await sql`
+      ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS default_promo_code TEXT,
+      ADD COLUMN IF NOT EXISTS default_promo_expires_at TIMESTAMPTZ;
+    `.catch(() => { });
+
     const permitted = await hasStaffPermission(sql, session, ['customer.view', 'customer.search']);
     if (!permitted) {
       return jsonError('Forbidden: Staff account lacks user directory permission.', 403);
@@ -52,6 +58,7 @@ export async function GET(req: NextRequest) {
             u.role, u.provider_subtype, u.city, u.country_code, u.kyc_status,
             u.is_blocked, u.is_deactivated, u.assigned_agent_id, u.assigned_agent_name,
             u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
+            u.default_promo_code, u.default_promo_expires_at,
             u.created_at, u.updated_at,
             (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
             s.id as subscription_id, s.status as subscription_status, s.plan_name as subscription_plan_name,
@@ -76,6 +83,7 @@ export async function GET(req: NextRequest) {
             u.role, u.provider_subtype, u.city, u.country_code, u.kyc_status,
             u.is_blocked, u.is_deactivated, u.assigned_agent_id, u.assigned_agent_name,
             u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
+            u.default_promo_code, u.default_promo_expires_at,
             u.created_at, u.updated_at,
             (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
             s.id as subscription_id, s.status as subscription_status, s.plan_name as subscription_plan_name,
@@ -233,7 +241,7 @@ export async function POST(req: NextRequest) {
           NOW(),
           ${notes ? sanitizePlainText(notes, 500) : 'Manual vendor activation by Super Admin'}
         );
-      `.catch(() => {});
+      `.catch(() => { });
     }
 
     await logAuditEvent({
@@ -244,7 +252,7 @@ export async function POST(req: NextRequest) {
       resourceId: newUser.id,
       ipAddress: getClientIp(req),
       stateDelta: { role: cleanRole, city, withSubscription: Boolean(subscription) },
-    }).catch(() => {});
+    }).catch(() => { });
 
     return NextResponse.json({ success: true, user: newUser, subscription }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
@@ -279,6 +287,8 @@ export async function PATCH(req: NextRequest) {
       assignedAgentName,
       approvedServices,
       listingApprovalMode,
+      defaultPromoCode,
+      defaultPromoExpiresAt,
     } = body as Record<string, unknown>;
 
     const targetId = isValidUuid(id) ? id : isValidUuid(userId) ? userId : null;
@@ -308,12 +318,25 @@ export async function PATCH(req: NextRequest) {
 
     const cleanApprovalMode =
       session.role === 'SUPER_ADMIN' &&
-      typeof listingApprovalMode === 'string' &&
-      ['GLOBAL', 'MANUAL', 'AUTO'].includes(listingApprovalMode.toUpperCase())
+        typeof listingApprovalMode === 'string' &&
+        ['GLOBAL', 'MANUAL', 'AUTO'].includes(listingApprovalMode.toUpperCase())
         ? listingApprovalMode.toUpperCase()
         : null;
 
-    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+    await sql`
+      ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS safety_warning_note TEXT,
+      ADD COLUMN IF NOT EXISTS default_promo_code TEXT,
+      ADD COLUMN IF NOT EXISTS default_promo_expires_at TIMESTAMPTZ;
+    `.catch(() => { });
+
+    const hasPromoUpdate = session.role === 'SUPER_ADMIN' && defaultPromoCode !== undefined;
+    const cleanDefaultPromo = hasPromoUpdate
+      ? (String(defaultPromoCode || '').trim().toUpperCase() || null)
+      : null;
+    const cleanPromoExpiry = hasPromoUpdate && defaultPromoExpiresAt
+      ? String(defaultPromoExpiresAt).trim()
+      : null;
 
     const updated = await sql`
       UPDATE users
@@ -326,9 +349,11 @@ export async function PATCH(req: NextRequest) {
         approved_services = COALESCE(${cleanServices}, approved_services),
         listing_approval_mode = COALESCE(${cleanApprovalMode}, listing_approval_mode),
         safety_warning_note = CASE WHEN ${cleanApprovalMode === 'AUTO'} THEN NULL ELSE safety_warning_note END,
+        default_promo_code = CASE WHEN ${hasPromoUpdate} THEN ${cleanDefaultPromo} ELSE default_promo_code END,
+        default_promo_expires_at = CASE WHEN ${hasPromoUpdate} THEN ${cleanPromoExpiry}::timestamptz ELSE default_promo_expires_at END,
         updated_at = NOW()
       WHERE id = ${targetId}::uuid
-      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, listing_approval_mode, safety_warning_note, updated_at;
+      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, listing_approval_mode, safety_warning_note, default_promo_code, default_promo_expires_at, updated_at;
     `;
 
     if (updated.length === 0) {
@@ -343,7 +368,7 @@ export async function PATCH(req: NextRequest) {
       resourceId: id,
       ipAddress: getClientIp(req),
       stateDelta: { isBlocked, isDeactivated, kycStatus: cleanKyc },
-    }).catch(() => {});
+    }).catch(() => { });
 
     return NextResponse.json({ success: true, user: updated[0] }, { headers: NO_STORE_HEADERS });
   } catch (error) {
