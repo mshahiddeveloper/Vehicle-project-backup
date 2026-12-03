@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { AdminRevenuePulse } from '@/components/AdminRevenuePulse';
 import {
   Settings,
   ShieldCheck,
@@ -362,6 +363,7 @@ export default function SuperAdminDashboardPage() {
   const [expandedListingDetailId, setExpandedListingDetailId] = useState<string | null>(null);
   const [dbBookings, setDbBookings] = useState<any[]>([]);
   const [dbTickets, setDbTickets] = useState<any[]>([]);
+  const [dbUpsellLeads, setDbUpsellLeads] = useState<any[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
 
@@ -579,6 +581,12 @@ export default function SuperAdminDashboardPage() {
     loadDbDirectoryUsers();
     loadDbBookings();
     loadDbTickets();
+    fetch(`/api/admin/upsell-leads?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.leads)) setDbUpsellLeads(d.leads);
+      })
+      .catch(() => {});
     const refreshQueues = () => {
       loadDbPendingSubs();
       loadDbPendingListings();
@@ -2604,6 +2612,15 @@ export default function SuperAdminDashboardPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Shopify-Style Real-Time Sales & Subscription Pulse */}
+                <AdminRevenuePulse
+                  subscriptions={dbApprovedSubs}
+                  users={dbDirectoryUsers}
+                  bookings={dbBookings}
+                  leads={leadsList}
+                  upsellLeads={dbUpsellLeads}
+                />
 
                 {/* Priority Pending Actions Banner (Top of Admin Overview) */}
                 {(dbPendingSubs.length > 0 || dbPendingListings.length > 0 || pendingSubs.length > 0) && (
@@ -7503,6 +7520,19 @@ export default function SuperAdminDashboardPage() {
                   <span className="text-slate-400 block">Joined:</span>
                   <strong className="text-slate-200">{inspectingUser.createdAt ? new Date(inspectingUser.createdAt).toLocaleDateString() : 'N/A'}</strong>
                 </div>
+                {(() => {
+                  const convRec = dbUpsellLeads.find((u: any) => String(u.id) === String(inspectingUser.id) && u.converted_by_agent_name);
+                  if (!convRec) return null;
+                  return (
+                    <div>
+                      <span className="text-slate-400 block">Converted By Agent:</span>
+                      <strong className="text-indigo-300">
+                        {convRec.converted_by_agent_name}
+                        {convRec.converted_at ? ` (${new Date(convRec.converted_at).toLocaleDateString()})` : ''}
+                      </strong>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
