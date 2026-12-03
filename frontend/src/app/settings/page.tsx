@@ -86,7 +86,7 @@ function getRoleTheme(role?: string, subtype?: string): RoleTheme {
   if (role === 'DRIVER') {
     return {
       type: 'DRIVER',
-      label: 'Independent Chauffeur',
+      label: 'Independent Captain',
       badge: '👨‍✈️ Driver Cockpit',
       badgeIcon: User,
       primaryColor: '#0284c7', // Sky-600
@@ -101,13 +101,13 @@ function getRoleTheme(role?: string, subtype?: string): RoleTheme {
       activeTabClass: 'bg-sky-600 text-white shadow-xs',
       dashboardHref: '/driver?tab=overview',
       dashboardLabel: 'Driver Cockpit',
-      locationCardTitle: 'Chauffeur Standby Base & Pinned GPS Location',
+      locationCardTitle: 'Captain Standby Base & Pinned GPS Location',
       locationCardDesc: 'Where you start your daily duty or where passengers pick you up.',
       locationFieldLabel: 'Standby Base / Starting Location',
       businessFieldLabel: 'Professional Driver Title',
-      businessPlaceholder: 'e.g. VIP Executive Chauffeur / Highway Expert',
-      planName: 'Independent Chauffeur Pass',
-      quotaText: '1 / 1 live chauffeur profile',
+      businessPlaceholder: 'e.g. VIP Executive Captain / Highway Expert',
+      planName: 'Independent Captain Pass',
+      quotaText: '1 / 1 live captain profile',
     };
   }
   if (role === 'LISTER' || role === 'OWNER') {
@@ -264,7 +264,7 @@ function getRoleTheme(role?: string, subtype?: string): RoleTheme {
     dashboardHref: '/customer',
     dashboardLabel: 'My Dashboard',
     locationCardTitle: 'Home Address & Preferred Drop-off Location',
-    locationCardDesc: 'Saved address for vehicle delivery or chauffeur pickup.',
+    locationCardDesc: 'Saved address for vehicle delivery or captain pickup.',
     locationFieldLabel: 'Delivery / Home Residential Address',
     businessFieldLabel: 'Profession / Workplace (Optional)',
     businessPlaceholder: 'e.g. Software Engineer / Business Owner',
@@ -1852,10 +1852,10 @@ export default function SettingsPage() {
               <div>
                 <h2 className="font-heading font-bold text-base sm:text-lg text-[#101828] flex items-center gap-2">
                   <User className="w-5 h-5 text-sky-600" />
-                  <span>Chauffeur Duty & Assignment Preferences</span>
+                  <span>Captain Duty & Assignment Preferences</span>
                 </h2>
                 <p className="text-xs text-[#667085] mt-0.5">
-                  Configure which types of chauffeur assignments and trips you accept from passengers.
+                  Configure which types of captain assignments and trips you accept from passengers.
                 </p>
               </div>
 
@@ -1936,7 +1936,7 @@ export default function SettingsPage() {
                       Offer Self-Drive Vehicle Rentals
                     </span>
                     <span className="text-[#667085]">
-                      Allow verified customers to rent and drive cars without a company chauffeur
+                      Allow verified customers to rent and drive cars without a company captain
                     </span>
                   </div>
                   <input
@@ -1950,7 +1950,7 @@ export default function SettingsPage() {
                 <div className="py-3 flex items-center justify-between">
                   <div>
                     <span className="font-bold text-[#101828] block">
-                      Provide Chauffeur-Driven Option
+                      Provide Captain-Driven Option
                     </span>
                     <span className="text-[#667085]">
                       Provide verified company drivers for airport pickups and wedding conveyance

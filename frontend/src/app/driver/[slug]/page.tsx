@@ -82,8 +82,8 @@ export default function PublicDriverProfilePage() {
       setPendingWishlist({
         id: driver.id,
         category: 'driver',
-        title: `${driver.name} (Professional Chauffeur)`,
-        name: `${driver.name} (Professional Chauffeur)`,
+        title: `${driver.name} (Professional Captain)`,
+        name: `${driver.name} (Professional Captain)`,
         specs: `${driver.exp} · ${driver.city}`,
         sub: `${driver.exp} · ${driver.city}`,
         city: driver.city,
@@ -107,7 +107,7 @@ export default function PublicDriverProfilePage() {
         list.unshift({
           id: driver.id,
           category: 'driver',
-          name: `${driver.name} (Professional Chauffeur)`,
+          name: `${driver.name} (Professional Captain)`,
           sub: `${driver.exp} · ${driver.city}`,
           price: formatPrice(driver.dailyRate12h) + ' / 12h',
           href: `/driver/${driver.slug}`,
@@ -175,7 +175,7 @@ export default function PublicDriverProfilePage() {
 
   const handleShareWhatsApp = () => {
     const text = encodeURIComponent(
-      `Check out ${driver.name}'s ${isPakistan ? 'verified driver profile' : 'professional chauffeur profile'} on SafarPK! View rates, licence categories, and hire directly: ${currentProfileUrl}`
+      `Check out ${driver.name}'s ${isPakistan ? 'verified driver profile' : 'professional captain profile'} on SafarPK! View rates, licence categories, and hire directly: ${currentProfileUrl}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
@@ -192,11 +192,11 @@ export default function PublicDriverProfilePage() {
     });
     recordLead({
       userId: driver.id,
-      customerName: 'Direct Chauffeur Caller',
+      customerName: 'Direct Captain Caller',
       customerPhone: 'Phone Dial',
       customerCity: driver.city,
       serviceType: 'Hire a Driver',
-      notes: `Direct call to chauffeur ${driver.name}`,
+      notes: `Direct call to captain ${driver.name}`,
     });
     if (phoneRevealed) {
       window.location.href = `tel:${(driver?.phone || '').replace(/[^0-9+]/g, '')}`;
@@ -221,7 +221,7 @@ export default function PublicDriverProfilePage() {
     });
     recordLead({
       userId: driver.id,
-      customerName: 'Chauffeur WhatsApp Inquirer',
+      customerName: 'Captain WhatsApp Inquirer',
       customerPhone: 'WhatsApp Chat',
       customerCity: driver.city,
       serviceType: 'Hire a Driver',
@@ -235,9 +235,9 @@ export default function PublicDriverProfilePage() {
         ? 'Outstation Tour'
         : isPakistan
         ? 'Monthly Dedicated Driver / Captain'
-        : 'Monthly Dedicated Chauffeur';
+        : 'Monthly Dedicated Captain';
 
-    const text = `Assalam-o-Alaikum ${driver.name},\n\nI want to hire you as a ${isPakistan ? 'verified driver' : 'professional chauffeur'} via SafarPK:\n• Duty Type: ${dutyLabel}\n• Starting Date: ${startDate}\n• Estimated Rate: ${currentRateDisplay}\n\nPlease let me know if you are available and confirm your rate.`;
+    const text = `Assalam-o-Alaikum ${driver.name},\n\nI want to hire you as a ${isPakistan ? 'verified driver' : 'professional captain'} via SafarPK:\n• Duty Type: ${dutyLabel}\n• Starting Date: ${startDate}\n• Estimated Rate: ${currentRateDisplay}\n\nPlease let me know if you are available and confirm your rate.`;
     const waUrl = getWhatsAppTargetUrl(driver?.whatsapp || driver?.phone || '', text);
     window.open(waUrl, '_blank');
   };
@@ -274,7 +274,7 @@ export default function PublicDriverProfilePage() {
         ? 'Outstation Tour'
         : isPakistan
         ? 'Monthly Dedicated Driver / Captain'
-        : 'Monthly Dedicated Chauffeur';
+        : 'Monthly Dedicated Captain';
 
     const convId = startOrOpenConversation({
       currentUser: user,
@@ -282,7 +282,7 @@ export default function PublicDriverProfilePage() {
       partnerName: driver.name,
       partnerRole: 'DRIVER',
       partnerPhone: driver.phone || driver.whatsapp || '+92 300 1234567',
-      about: `Hire Chauffeur ${driver.name} (${driver.city})`,
+      about: `Hire Captain ${driver.name} (${driver.city})`,
       bookingMetadata: {
         category: 'driver',
         customerName: user.name,
@@ -297,7 +297,7 @@ export default function PublicDriverProfilePage() {
         serviceMode: 'Professional Driver Duty',
         bookingRef: `DRV-${Math.floor(10000 + Math.random() * 90000)}`,
       },
-      initialGreeting: `Assalam-o-Alaikum ${driver.name}! I am interested in hiring you as a ${isPakistan ? 'driver' : 'chauffeur'} for ${dutyLabel} starting on ${startDate}. Estimated rate: ${currentRateDisplay}. Are you available?`,
+      initialGreeting: `Assalam-o-Alaikum ${driver.name}! I am interested in hiring you as a ${isPakistan ? 'driver' : 'captain'} for ${dutyLabel} starting on ${startDate}. Estimated rate: ${currentRateDisplay}. Are you available?`,
     });
 
     router.push(`/inbox?conv=${convId}`);
@@ -307,7 +307,7 @@ export default function PublicDriverProfilePage() {
     e.preventDefault();
     recordLead({
       userId: driver.id,
-      customerName: 'Chauffeur Inquiry Lead',
+      customerName: 'Captain Inquiry Lead',
       customerPhone: 'Online Request',
       customerCity: driver.city,
       serviceType: 'Hire a Driver',
@@ -326,8 +326,8 @@ export default function PublicDriverProfilePage() {
           <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl flex items-center gap-3 text-amber-900 text-xs font-semibold shadow-xs">
             <span className="text-xl">⏸️</span>
             <div>
-              <span className="font-bold block text-sm">Chauffeur Profile Currently Paused / Inactive</span>
-              This chauffeur profile is currently paused from public marketplace reservations.
+              <span className="font-bold block text-sm">Captain Profile Currently Paused / Inactive</span>
+              This captain profile is currently paused from public marketplace reservations.
             </div>
           </div>
         )}
@@ -353,7 +353,7 @@ export default function PublicDriverProfilePage() {
               {driver?.name || 'Driver Profile'}
             </span>
             <span className="text-[10px] text-emerald-700 font-bold block truncate">
-              {driver?.city} · Verified Chauffeur
+              {driver?.city} · Verified Captain
             </span>
           </div>
 
@@ -441,7 +441,7 @@ export default function PublicDriverProfilePage() {
           </div>
         </div>
 
-        {/* Inactive Chauffeur Subscription Alert */}
+        {/* Inactive Captain Subscription Alert */}
         {!isSubActive && (
           <div className="p-5 sm:p-6 bg-amber-50 border-2 border-amber-400 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in">
             <div className="space-y-1.5 min-w-0">
@@ -452,10 +452,10 @@ export default function PublicDriverProfilePage() {
                 <span className="text-xs text-amber-800 font-bold">Driver Subscription Inactive</span>
               </div>
               <p className="text-xs sm:text-sm text-amber-950 leading-relaxed">
-                <strong>For Passengers:</strong> This chauffeur profile is temporarily offline due to subscription renewal. Please browse alternative verified drivers in {driver.city}.
+                <strong>For Passengers:</strong> This captain profile is temporarily offline due to subscription renewal. Please browse alternative verified drivers in {driver.city}.
               </p>
               <p className="text-xs text-amber-800">
-                <strong>For Driver / Chauffeur:</strong> Sign in to your dashboard to renew your subscription and reactivate your public profile.
+                <strong>For Driver / Captain:</strong> Sign in to your dashboard to renew your subscription and reactivate your public profile.
               </p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
@@ -511,7 +511,7 @@ export default function PublicDriverProfilePage() {
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{isPakistan ? 'SafarPK Certified Chauffeur' : 'SafarPK Certified Chauffeur'}</span>
+                  <span>{isPakistan ? 'SafarPK Certified Captain' : 'SafarPK Certified Captain'}</span>
                 </span>
               </div>
 
@@ -803,7 +803,7 @@ export default function PublicDriverProfilePage() {
                   <span className="text-xl">⚠️</span>
                   <div className="text-xs space-y-1">
                     <strong className="block font-heading font-extrabold text-sm text-amber-900">
-                      Chauffeur Currently Offline
+                      Captain Currently Offline
                     </strong>
                     <p className="text-amber-800 leading-relaxed">
                       Direct booking is temporarily paused because this driver's subscription plan is awaiting renewal.
@@ -904,7 +904,7 @@ export default function PublicDriverProfilePage() {
                 className="w-full h-11 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white font-heading font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm active:scale-[0.99]"
               >
                 <MessageSquare className="w-4 h-4 text-emerald-200 shrink-0" />
-                <span>Book &amp; Chat with {isPakistan ? 'Driver' : 'Chauffeur'}</span>
+                <span>Book &amp; Chat with {isPakistan ? 'Driver' : 'Captain'}</span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -973,7 +973,7 @@ export default function PublicDriverProfilePage() {
                   <span>Send Inquiry to {(driver?.name || 'Driver').split(' ')[0]}</span>
                 </button>
                 <p className="text-[11px] text-slate-500 text-center font-medium pt-1">
-                  Direct chauffeur booking · No advance deposit required
+                  Direct captain booking · No advance deposit required
                 </p>
               </form>
             )}

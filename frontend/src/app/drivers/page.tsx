@@ -281,7 +281,7 @@ export default function DriversPage() {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://safar.pk';
     const profileUrl = `${origin}/driver/${slugify(driver.name)}`;
     const dutyStr = tripLabels[tripType];
-    const serviceTitle = isPakistan ? 'Verified Driver & Captain' : 'Professional Chauffeur';
+    const serviceTitle = isPakistan ? 'Verified Driver & Captain' : 'Professional Captain';
     const msg = `Hi, I would like to hire ${driver.name} listed on SafarPK: Service: ${serviceTitle} Duty: ${dutyStr} City: ${driver.city} Rates: City: ${driver.city12}/day | Outstation: ${driver.out}/day | Monthly: ${driver.monthly} Profile: ${profileUrl}`;
     const cleanNum = (driver.whatsapp || driver.phone).replace(/\D/g, '');
     const targetUrl = getWhatsAppTargetUrl(cleanNum, msg);
@@ -291,7 +291,7 @@ export default function DriversPage() {
   const handleCallClick = (driver: DriverItem) => {
     recordLead({
       listingId: driver.id,
-      listingTitle: `Chauffeur Hire: ${driver.name}`,
+      listingTitle: `Captain Hire: ${driver.name}`,
       listerPhone: driver.phone,
       type: 'CALL_CLICK',
     });
@@ -306,7 +306,7 @@ export default function DriversPage() {
   const handleConfirmRequest = (driver: DriverItem) => {
     recordLead({
       listingId: driver.id,
-      listingTitle: `Chauffeur Hire: ${driver.name}`,
+      listingTitle: `Captain Hire: ${driver.name}`,
       listerPhone: driver.phone,
       type: 'BOOKING_REQUEST',
     });
@@ -343,7 +343,7 @@ export default function DriversPage() {
     });
 
     const rateStr = tripType === 0 ? driver.city12 : tripType === 1 ? driver.out : driver.monthly;
-    const waText = `Assalam-o-Alaikum ${driver.name},\n\nI want to hire you as a chauffeur via SafarPK (Ref: *${ref}*).\n\n• Duty Type: ${tripLabels[tripType]}\n• Date: ${requestDate}\n• Rate: ${rateStr}\n• Customer: ${user?.name || 'Customer'} (${user?.phone || 'Provided at booking'})\n${requestNote ? `• Note: ${requestNote}\n` : ''}\nPlease confirm your availability.`;
+    const waText = `Assalam-o-Alaikum ${driver.name},\n\nI want to hire you as a captain via SafarPK (Ref: *${ref}*).\n\n• Duty Type: ${tripLabels[tripType]}\n• Date: ${requestDate}\n• Rate: ${rateStr}\n• Customer: ${user?.name || 'Customer'} (${user?.phone || 'Provided at booking'})\n${requestNote ? `• Note: ${requestNote}\n` : ''}\nPlease confirm your availability.`;
 
     const waUrl = getWhatsAppTargetUrl(driver.whatsapp || driver.phone, waText);
     window.open(waUrl, '_blank');
@@ -390,7 +390,7 @@ export default function DriversPage() {
       partnerName: driver.name,
       partnerRole: 'DRIVER',
       partnerPhone: driver.phone,
-      about: `Chauffeur Hire · ${tripLabels[tripType]} (${driver.name})`,
+      about: `Captain Hire · ${tripLabels[tripType]} (${driver.name})`,
       bookingRef: ref,
       bookingMetadata: {
         category: 'driver',
@@ -400,7 +400,7 @@ export default function DriversPage() {
         providerName: driver.name,
         providerManager: driver.name,
         providerPhone: driver.phone,
-        itemName: `Chauffeur Hire · ${tripLabels[tripType]}`,
+        itemName: `Captain Hire · ${tripLabels[tripType]}`,
         pickupDate: requestDate,
         duration: durationStr,
         totalEstimate: rateStr,
@@ -421,7 +421,7 @@ export default function DriversPage() {
         {/* Title & Tagline */}
         <div className="flex flex-col gap-1 sm:gap-1.5">
           <h1 className="font-heading font-extrabold text-lg sm:text-2xl md:text-3xl lg:text-4xl tracking-tight text-[#101828] leading-tight">
-            {isPakistan ? 'Hire a verified driver & captain' : 'Hire a professional chauffeur'}
+            {isPakistan ? 'Hire a verified driver & captain' : 'Hire a professional captain'}
           </h1>
           <p className="text-[#475467] text-xs sm:text-sm md:text-base leading-relaxed">
             {isPakistan
@@ -529,7 +529,7 @@ export default function DriversPage() {
                 key={d.id}
                 onClick={() => router.push(`/driver/${slugify(d.name)}`)}
                 className="border border-[#EEF0F2] rounded-[22px] p-5 flex flex-col gap-3.5 hover:shadow-md hover:border-emerald-300 transition bg-white cursor-pointer group"
-                title={isPakistan ? `Click to view driver profile for ${d.name}` : `Click to view chauffeur profile for ${d.name}`}
+                title={isPakistan ? `Click to view driver profile for ${d.name}` : `Click to view captain profile for ${d.name}`}
               >
                 {/* Header: Avatar, Name, Experience - Links to Driver Profile */}
                 <Link
@@ -573,7 +573,7 @@ export default function DriversPage() {
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#E9F3EE] text-[#0B6B4F] flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>{isPakistan ? 'SafarPK Certified Chauffeur' : 'Certified Chauffeur'}</span>
+                    <span>{isPakistan ? 'SafarPK Certified Captain' : 'Certified Captain'}</span>
                   </span>
                   {d.police && (
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#EEF4FF] text-[#1D3A8A]">
@@ -696,7 +696,7 @@ export default function DriversPage() {
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Available Driver" />
                       <span className="font-heading font-extrabold text-[11px] sm:text-xs text-slate-800 group-hover/store:text-emerald-700 truncate">
-                        {isPakistan ? 'Hire Captain' : 'Hire Chauffeur'}
+                        {isPakistan ? 'Hire Captain' : 'Hire Captain'}
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-400 group-hover/store:text-emerald-600 group-hover/store:translate-x-0.5 transition shrink-0">
@@ -782,7 +782,7 @@ export default function DriversPage() {
             <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl space-y-1.5 text-xs">
               <div className="flex items-center gap-1.5 font-bold text-emerald-950">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Verified Chauffeur Documents on File</span>
+                <span>Verified Captain Documents on File</span>
               </div>
               <div className="text-[11px] font-mono text-emerald-900 flex flex-wrap gap-x-3 gap-y-0.5">
                 <span>CNIC: <strong>{maskPakistaniCnic(requestModalDriver.cnic)}</strong></span>

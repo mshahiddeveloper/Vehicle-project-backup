@@ -321,7 +321,7 @@ export default function AdminAgentsPage() {
         { time: '12:40 pm', type: 'Deleted', text: 'Deleted duplicate note on account', user: 'Hamza Ali' },
         { time: '11:22 am', type: 'Added', text: 'Added note: “Owner called about plan renewal. Explained bank transfer steps.”', user: 'Kashif Motors' },
         { time: '11:20 am', type: 'Call', text: 'Clicked Call to Kashif Motors', user: 'Kashif Motors' },
-        { time: '10:55 am', type: 'Approved', text: 'Approved payment JC-77010293 · Independent Chauffeur Pass', user: 'Imran Khan' },
+        { time: '10:55 am', type: 'Approved', text: 'Approved payment JC-77010293 · Independent Captain Pass', user: 'Imran Khan' },
         { time: '9:02 am', type: 'Signed in', text: 'Signed in to support desk', user: '—' },
       ],
       yesterday: [

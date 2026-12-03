@@ -674,7 +674,7 @@ export default function CityRideDetailPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 truncate mt-0.5">
-                  Direct intercity transport host · {isPakistan ? 'Dedicated driver with vehicle' : 'Dedicated chauffeur with vehicle'}
+                  Direct intercity transport host · {isPakistan ? 'Dedicated driver with vehicle' : 'Dedicated captain with vehicle'}
                 </p>
               </div>
               <span className="hidden sm:inline-block px-3 py-1 rounded-full bg-white text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs">

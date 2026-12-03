@@ -130,12 +130,12 @@ const TEST_ACCOUNTS: TestAccount[] = [
   // 6. Captain Driver
   {
     id: 'driver-akram',
-    roleName: 'Private Chauffeur / Captain Driver',
+    roleName: 'Private Captain / Captain Driver',
     roleBadge: 'DRIVER',
     badgeColor: 'bg-sky-500/20 text-sky-400 border border-sky-500/30',
     category: 'DRIVER',
     name: 'Captain Muhammad Akram',
-    businessName: 'VIP Highway & City Chauffeur',
+    businessName: 'VIP Highway & City Captain',
     city: 'Lahore',
     phone: '+923015551234',
     email: 'driver.akram@safarpk.com',

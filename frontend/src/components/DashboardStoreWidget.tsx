@@ -46,7 +46,7 @@ export function DashboardStoreWidget({
     const message =
       type === 'STORE'
         ? `Assalam-o-Alaikum! View all our available active vehicles and transport services on SafarPK here: ${fullUrl}`
-        : `Assalam-o-Alaikum! View my verified chauffeur credentials, licence categories, and hire rates on SafarPK here: ${fullUrl}`;
+        : `Assalam-o-Alaikum! View my verified captain credentials, licence categories, and hire rates on SafarPK here: ${fullUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -188,7 +188,7 @@ export function DashboardStoreWidget({
             {subtitle ||
               (type === 'STORE'
                 ? 'Share your dedicated store link or encrypted token with private clients and on WhatsApp status so customers can browse all your active vehicle listings in one single verified place.'
-                : 'Share your public chauffeur profile with clients so they can review your licence categories, driving rates, and hire you directly.')}
+                : 'Share your public captain profile with clients so they can review your licence categories, driving rates, and hire you directly.')}
           </p>
         )}
       </div>

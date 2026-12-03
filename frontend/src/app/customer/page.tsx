@@ -65,7 +65,7 @@ const DEMO_CUSTOMER_BOOKINGS = [
       name: 'Tariq Mahmood',
       phone: '+92 301 9821045',
       cnic: '35201-4412098-5',
-      license: 'VIP Chauffeur (LTV/HTV)',
+      license: 'VIP Captain (LTV/HTV)',
       avatar: '👨‍✈️',
     },
     status: 'CONFIRMED',
@@ -787,7 +787,7 @@ export default function CustomerDashboardPage() {
                         </div>
                       </div>
 
-                      {/* Assigned Chauffeur Details (So Customer Knows Who is Arriving & In Which Vehicle) */}
+                      {/* Assigned Captain Details (So Customer Knows Who is Arriving & In Which Vehicle) */}
                       {b.withDriver && b.assignedDriver ? (
                         <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
@@ -797,7 +797,7 @@ export default function CustomerDashboardPage() {
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
-                                  Assigned Company Chauffeur
+                                  Assigned Company Captain
                                 </span>
                                 <span className="text-[10px] font-bold text-emerald-900 bg-white px-2 py-0.2 rounded-full border border-emerald-300">
                                   Dispatched with Vehicle
@@ -893,7 +893,7 @@ export default function CustomerDashboardPage() {
                   </div>
                   <h4 className="font-heading font-black text-sm text-slate-900">No Rental Bookings Found</h4>
                   <p className="text-xs text-slate-500 max-w-sm leading-relaxed">
-                    You haven&apos;t placed any vehicle rental bookings yet. Browse hundreds of verified cars available for self-drive or with a chauffeur.
+                    You haven&apos;t placed any vehicle rental bookings yet. Browse hundreds of verified cars available for self-drive or with a captain.
                   </p>
                   <Link
                     href="/"
@@ -987,7 +987,7 @@ export default function CustomerDashboardPage() {
               {driverBookings.length === 0 ? (
                 <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                   <User className="w-10 h-10 text-slate-400 mx-auto mb-1" />
-                  <h4 className="font-bold text-sm text-slate-800">No Active Chauffeur Bookings</h4>
+                  <h4 className="font-bold text-sm text-slate-800">No Active Captain Bookings</h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     Need a professional driver for within-city meetings or outstation family trips? Hire verified drivers with 1-tap.
                   </p>

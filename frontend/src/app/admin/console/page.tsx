@@ -192,7 +192,7 @@ export default function AdminConsolePage() {
         {
           id: 'drivers',
           label: 'Driver profiles',
-          desc: 'Commercial chauffeur profiles, background checks, police certificate status and duty rates',
+          desc: 'Commercial captain profiles, background checks, police certificate status and duty rates',
           href: '/admin?tab=listings&cat=driver',
           icon: Users,
         },
@@ -264,7 +264,7 @@ export default function AdminConsolePage() {
         {
           id: 'plans',
           label: 'Plans & pricing',
-          desc: 'Starter, Professional, Enterprise, Chauffeur, Shuttle, and Cargo monthly packages',
+          desc: 'Starter, Professional, Enterprise, Captain, Shuttle, and Cargo monthly packages',
           href: '/admin?tab=plans',
           icon: DollarSign,
         },

@@ -29,17 +29,17 @@ export function getTerminology(countryCode?: string): TerminologyInfo {
   const isPakistan = !countryCode || countryCode === 'PK';
   return {
     isPakistan,
-    driverLabel: isPakistan ? 'Driver & Captain' : 'Chauffeur',
+    driverLabel: isPakistan ? 'Driver & Captain' : 'Captain',
     driverPlural: isPakistan ? 'Drivers & Captains' : 'Chauffeurs',
-    driverSingle: isPakistan ? 'Driver' : 'Chauffeur',
-    captainLabel: isPakistan ? 'Captain' : 'Chauffeur',
+    driverSingle: isPakistan ? 'Driver' : 'Captain',
+    captainLabel: isPakistan ? 'Captain' : 'Captain',
     verifiedLabel: isPakistan ? 'Verified' : 'Vetted',
     verifiedBadge: isPakistan ? 'Verified Licences & ID' : 'Verified Licences & Background',
     movingBadge: isPakistan ? 'Trucks with Mazdoors' : 'Moving Trucks with Helpers',
     movingTitle: isPakistan ? 'Home & Office Cargo Shifting' : 'Home & Office Moving Logistics',
     helpersLabel: isPakistan ? 'Mazdoors & Helpers' : 'Professional Helpers',
-    driverServiceTab: isPakistan ? 'Hire a driver' : 'Hire a chauffeur',
-    carRentalBadge: isPakistan ? 'Self-Drive & With Driver' : 'Self-Drive & Chauffeur',
+    driverServiceTab: isPakistan ? 'Hire a driver' : 'Hire a captain',
+    carRentalBadge: isPakistan ? 'Self-Drive & With Driver' : 'Self-Drive & Captain',
   };
 }
 

@@ -362,7 +362,7 @@ export default function HomePage() {
     const outRate = driver.out;
     const monthRate = driver.monthly;
 
-    const msg = `Hi, I would like to hire ${driver.name} listed on SafarPK: Service: ${isPakistan ? 'Verified Driver & Captain' : 'Professional Chauffeur'} Location: ${driver.city} Rates: ${dayRate} (City 12h) | ${outRate} (Outstation/day) | ${monthRate} (Monthly) Profile: ${listingUrl}`;
+    const msg = `Hi, I would like to hire ${driver.name} listed on SafarPK: Service: ${isPakistan ? 'Verified Driver & Captain' : 'Professional Captain'} Location: ${driver.city} Rates: ${dayRate} (City 12h) | ${outRate} (Outstation/day) | ${monthRate} (Monthly) Profile: ${listingUrl}`;
     const cleanNum = (driver.whatsapp || driver.phone || '').replace(/\D/g, '');
     const targetUrl = getWhatsAppTargetUrl(cleanNum, msg);
     window.open(targetUrl, '_blank');
@@ -563,7 +563,7 @@ export default function HomePage() {
       ];
     }
     return [
-      { text: `Rent a Car in ${country?.name || 'your region'}`, icon: '🚗', badge: 'Self-Drive & Chauffeur' },
+      { text: `Rent a Car in ${country?.name || 'your region'}`, icon: '🚗', badge: 'Self-Drive & Captain' },
       { text: 'Hire Vetted Chauffeurs by the Day', icon: '👨‍✈️', badge: 'Verified Licences & Background' },
       { text: 'Book Private Intercity Transfers', icon: '🛣️', badge: 'Direct Transfers · Fixed Fares' },
       { text: 'Corporate & Commuter Shuttles', icon: '🚌', badge: 'Office & Group Vanpools' },
@@ -687,10 +687,10 @@ export default function HomePage() {
       go: 'Search cars',
       hint: isPakistan
         ? 'Self-drive or with driver · pay the owner at pick-up, nothing online'
-        : 'Self-drive or with chauffeur · pay at pick-up, zero booking fees',
+        : 'Self-drive or with captain · pay at pick-up, zero booking fees',
     },
     {
-      label: isPakistan ? 'Hire a driver' : 'Hire a chauffeur',
+      label: isPakistan ? 'Hire a driver' : 'Hire a captain',
       shortLabel: isPakistan ? 'Drivers' : 'Chauffeurs',
       icon: UserCheck,
       href: '/drivers',
@@ -707,7 +707,7 @@ export default function HomePage() {
       go: 'Find rides',
       hint: isPakistan
         ? 'Car with driver between cities · one way or return'
-        : 'Car with chauffeur between cities · one way or return',
+        : 'Car with captain between cities · one way or return',
     },
     {
       label: 'Pick & drop',
@@ -2247,7 +2247,7 @@ export default function HomePage() {
                         <div className="flex items-center justify-between pb-2 mb-2 border-b border-amber-200">
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 text-white uppercase tracking-wider shadow-2xs">
                             <Sparkles className="w-3 h-3 fill-current text-yellow-200 animate-pulse" />
-                            <span>{isPakistan ? 'Featured Driver' : 'Featured Chauffeur'}</span>
+                            <span>{isPakistan ? 'Featured Driver' : 'Featured Captain'}</span>
                           </span>
                           <span className="text-[10px] font-extrabold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">
                             ★ Slot #{slotIdx + 1}
@@ -2291,7 +2291,7 @@ export default function HomePage() {
                         <span className="font-medium truncate">{driver.langs}</span>
                         <span className="flex items-center gap-1 text-[11px] font-bold text-[#0B6B4F] shrink-0">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                          {isPakistan ? 'Verified Driver' : 'Direct Chauffeur'}
+                          {isPakistan ? 'Verified Driver' : 'Direct Captain'}
                         </span>
                       </div>
 
@@ -2987,7 +2987,7 @@ export default function HomePage() {
                 bg: 'bg-emerald-50 text-[#0B6B4F] border-emerald-100',
               },
               {
-                title: isPakistan ? 'Driver' : 'Chauffeur',
+                title: isPakistan ? 'Driver' : 'Captain',
                 icon: UserCheck,
                 idx: 1,
                 bg: 'bg-sky-50 text-sky-700 border-sky-100',
@@ -3044,7 +3044,7 @@ export default function HomePage() {
                 href: '/cars',
               },
               {
-                title: isPakistan ? 'Hire a driver' : 'Hire a chauffeur',
+                title: isPakistan ? 'Hire a driver' : 'Hire a captain',
                 text: isPakistan ? 'Verified drivers and captains for a day, an event or outstation trip.' : 'Licensed chauffeurs for a day, an event or outstation trip.',
                 icon: UserCheck,
                 href: '/drivers',
@@ -3136,7 +3136,7 @@ export default function HomePage() {
               </span>
               <h3 className="font-heading font-extrabold text-lg text-[#101828]">Search & compare</h3>
               <p className="text-xs sm:text-sm text-[#475467] leading-relaxed">
-                Filter by city, dates, car type and self-drive or chauffeur. Prices are shown per
+                Filter by city, dates, car type and self-drive or captain. Prices are shown per
                 day, 100% upfront.
               </p>
             </div>

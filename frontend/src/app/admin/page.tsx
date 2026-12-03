@@ -788,7 +788,7 @@ export default function SuperAdminDashboardPage() {
       setFreeDurationPreset(planPrefill.billingCycle === 'ANNUAL' ? '365' : '30');
     } else if (target) {
       if (target.role === 'DRIVER') {
-        setFreePlanName('Independent Chauffeur Annual Pass (100% Free Promo)');
+        setFreePlanName('Independent Captain Annual Pass (100% Free Promo)');
         setFreeOriginalPrice(7000);
         setFreeQuota(1);
         setFreeBillingCycle('ANNUAL');
@@ -887,7 +887,7 @@ export default function SuperAdminDashboardPage() {
       setMvAmountPaid(12000);
     } else if (role === 'DRIVER') {
       setMvPlanId('p-drv2');
-      setMvPlanName('VIP Executive Chauffeur Pass');
+      setMvPlanName('VIP Executive Captain Pass');
       setMvQuota(1);
       setMvAmountPaid(3000);
     } else {
@@ -1027,7 +1027,7 @@ export default function SuperAdminDashboardPage() {
     { id: 'l-2', ref: 'LST-065123', title: 'Toyota Corolla Altis Grande 2024', city: 'Lahore', rate: 8500, status: 'LIVE', lister: 'Salman Rentals', category: 'CAR_RENTAL', transmission: 'CVT Automatic' },
     { id: 'l-3', ref: 'SHF-2026-001', title: 'Hyundai Shehzore D-100 Shifting Pickup', city: 'Lahore', rate: 4500, status: 'LIVE', lister: 'Al-Makkah Transport', category: 'GOODS_TRANSPORT', transmission: 'Manual 5-Speed' },
     { id: 'l-4', ref: 'PND-9901', title: 'Toyota HiAce Grand Cabin Office Commute', city: 'Lahore', rate: 8500, status: 'LIVE', lister: 'Metro Commute Services', category: 'PICK_AND_DROP', transmission: 'Automatic' },
-    { id: 'l-5', ref: 'DRV-1029', title: 'Tariq Mahmood - VIP Chauffeur & Highway Pilot', city: 'Lahore', rate: 2500, status: 'LIVE', lister: 'Tariq Mahmood', category: 'DRIVER', transmission: 'Manual / Automatic' },
+    { id: 'l-5', ref: 'DRV-1029', title: 'Tariq Mahmood - VIP Captain & Highway Pilot', city: 'Lahore', rate: 2500, status: 'LIVE', lister: 'Tariq Mahmood', category: 'DRIVER', transmission: 'Manual / Automatic' },
     { id: 'l-6', ref: 'C2C-8821', title: 'Karachi ➔ Hyderabad Daily Intercity Carpool & Private Ride', city: 'Karachi', rate: 3000, status: 'LIVE', lister: 'Farhan Executive Fleet', category: 'CITY_TO_CITY', transmission: 'Automatic' },
   ]);
 
@@ -1420,7 +1420,7 @@ export default function SuperAdminDashboardPage() {
       kycStatus: 'VERIFIED',
       activeListingsCount: 1,
       activeBookingsCount: 4,
-      plan: 'Independent Chauffeur Pass',
+      plan: 'Independent Captain Pass',
       status: 'ACTIVE',
       subscriptionStatus: 'ACTIVE',
       licenseScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
@@ -2777,7 +2777,7 @@ export default function SuperAdminDashboardPage() {
                                     {u.role === 'LISTER' || u.role === 'OWNER'
                                       ? 'Fleet owner'
                                       : u.role === 'DRIVER'
-                                        ? 'Chauffeur'
+                                        ? 'Captain'
                                         : u.role === 'PROVIDER'
                                           ? u.providerSubtype === 'COMMERCIAL_CARGO'
                                             ? 'Movers'
@@ -3358,7 +3358,7 @@ export default function SuperAdminDashboardPage() {
 
               <div className="space-y-3">
                 {[
-                  { key: 'carRental', name: '🚗 Within-City Car Rental', desc: 'Self-drive and chauffeur-driven car rentals in Lahore, Islamabad, Karachi' },
+                  { key: 'carRental', name: '🚗 Within-City Car Rental', desc: 'Self-drive and captain-driven car rentals in Lahore, Islamabad, Karachi' },
                   { key: 'hireDriver', name: '👨‍✈️ Hire an Independent Driver', desc: 'Hire professional licensed drivers for personal cars' },
                   { key: 'cityToCity', name: '🛣️ City to City Intercity Rides', desc: 'Motorway shared and private sedan bookings' },
                   { key: 'pickAndDrop', name: '🚌 Pick & Drop Commuter Shuttle', desc: 'Daily/monthly office and university passenger shuttle routes' },
@@ -4579,7 +4579,7 @@ export default function SuperAdminDashboardPage() {
                 <div>
                   <h3 className="font-extrabold text-base text-white">User, Lister & Driver Directory ({filteredDirectory.length})</h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Deep search any customer, private fleet owner, commuter operator, or chauffeur by Name, Phone, CNIC, or City to troubleshoot inquiries and resolve complaints.
+                    Deep search any customer, private fleet owner, commuter operator, or captain by Name, Phone, CNIC, or City to troubleshoot inquiries and resolve complaints.
                   </p>
                 </div>
                 <button
@@ -4912,7 +4912,7 @@ export default function SuperAdminDashboardPage() {
                   <div className="text-2xl font-black text-emerald-400">
                     PKR {formatPKR(leadsList.reduce((acc, l) => acc + (l.amount || 0), 0))}
                   </div>
-                  <span className="text-[10px] text-emerald-300 font-semibold">Rental & Chauffeur Total</span>
+                  <span className="text-[10px] text-emerald-300 font-semibold">Rental & Captain Total</span>
                 </div>
               </div>
 
@@ -7461,7 +7461,7 @@ export default function SuperAdminDashboardPage() {
                       : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
                       }`}
                   >
-                    👨‍✈️ Chauffeur Driver
+                    👨‍✈️ Captain Driver
                   </button>
                   <button
                     type="button"
@@ -7603,11 +7603,11 @@ export default function SuperAdminDashboardPage() {
                           setMvQuota(50);
                           setMvAmountPaid(30000);
                         } else if (pid === 'p-drv1') {
-                          setMvPlanName('Independent Chauffeur Pass');
+                          setMvPlanName('Independent Captain Pass');
                           setMvQuota(1);
                           setMvAmountPaid(2000);
                         } else if (pid === 'p-drv2') {
-                          setMvPlanName('VIP Executive Chauffeur Pass');
+                          setMvPlanName('VIP Executive Captain Pass');
                           setMvQuota(1);
                           setMvAmountPaid(3000);
                         } else if (pid === 'p-prov1') {
@@ -7631,9 +7631,9 @@ export default function SuperAdminDashboardPage() {
                         <option value="p-2">Professional Fleet Hub (Rs. 12,000 · 15 Cars)</option>
                         <option value="p-3">Enterprise Corporate Fleet (Rs. 30,000 · 50 Cars)</option>
                       </optgroup>
-                      <optgroup label="Driver & Chauffeur Plans">
-                        <option value="p-drv1">Independent Chauffeur Pass (Rs. 2,000 · 1 Profile)</option>
-                        <option value="p-drv2">VIP Executive Chauffeur Pass (Rs. 3,000 · Top Ranking)</option>
+                      <optgroup label="Driver & Captain Plans">
+                        <option value="p-drv1">Independent Captain Pass (Rs. 2,000 · 1 Profile)</option>
+                        <option value="p-drv2">VIP Executive Captain Pass (Rs. 3,000 · Top Ranking)</option>
                       </optgroup>
                       <optgroup label="Transport & Provider Passes">
                         <option value="p-prov1">Cargo & Shifting Mover Pass (Rs. 5,500 · 5 Trucks)</option>
@@ -7938,7 +7938,7 @@ export default function SuperAdminDashboardPage() {
                   value={freeQuota}
                   onChange={(e) => setFreeQuota(Math.max(1, Number(e.target.value) || 1))}
                   className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-bold"
-                  placeholder="1 for Chauffeur, 15 for Fleet"
+                  placeholder="1 for Captain, 15 for Fleet"
                 />
               </div>
               <div className="space-y-1">
@@ -8023,7 +8023,7 @@ export default function SuperAdminDashboardPage() {
                 value={freeReason}
                 onChange={(e) => setFreeReason(e.target.value)}
                 className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white"
-                placeholder="e.g. Launch Promotional Offer, Chauffeur Early Adopter Waiver"
+                placeholder="e.g. Launch Promotional Offer, Captain Early Adopter Waiver"
               />
             </div>
 

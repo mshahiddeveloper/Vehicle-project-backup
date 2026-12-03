@@ -1240,7 +1240,7 @@ export function MobileHomeNativeView() {
 
                         <div className="flex items-center gap-1.5 text-xs text-[#0B6B4F] mt-1 font-bold">
                           <ShieldCheck className="w-3.5 h-3.5 stroke-[2.4]" />
-                          <span>SafarPK Certified Chauffeur · Identity on File</span>
+                          <span>SafarPK Certified Captain · Identity on File</span>
                         </div>
                       </div>
 
@@ -1288,7 +1288,7 @@ export function MobileHomeNativeView() {
                     No chauffeurs found matching &ldquo;{searchQuery || searchWhere || city}&rdquo;
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-[280px]">
-                    Try searching by chauffeur name, language or experience tag.
+                    Try searching by captain name, language or experience tag.
                   </p>
                 </div>
                 <button
@@ -1854,7 +1854,7 @@ export function MobileHomeNativeView() {
                   type="button"
                   onClick={() => {
                     setIsSelfDrive(false);
-                    showToast('Chauffeur / With driver selected');
+                    showToast('Captain / With driver selected');
                   }}
                   className={`h-11 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer select-none ${
                     !isSelfDrive

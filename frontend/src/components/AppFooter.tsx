@@ -35,7 +35,7 @@ export function AppFooter() {
               </h4>
               <ul className="space-y-1.5 text-slate-600">
                 <li><Link href="/" className="hover:text-[#0B6B4F]">Rent a car</Link></li>
-                <li><Link href="/drivers" className="hover:text-[#0B6B4F]">{isPakistan ? 'Hire a driver' : 'Hire chauffeur'}</Link></li>
+                <li><Link href="/drivers" className="hover:text-[#0B6B4F]">{isPakistan ? 'Hire a driver' : 'Hire captain'}</Link></li>
                 <li><Link href="/city-to-city" className="hover:text-[#0B6B4F]">City to city</Link></li>
                 <li><Link href="/shuttles" className="hover:text-[#0B6B4F]">Pick & drop</Link></li>
                 <li><Link href="/movers" className="hover:text-[#0B6B4F]">{isPakistan ? 'Home shifting' : 'Cargo movers'}</Link></li>
@@ -86,12 +86,12 @@ export function AppFooter() {
             <ul className="space-y-2.5 text-sm">
               <li>
                 <Link href="/" className="hover:text-[#0B6B4F] transition">
-                  Rent a car {isPakistan ? '(Self-drive & Driver)' : '(Self-drive & Chauffeur)'}
+                  Rent a car {isPakistan ? '(Self-drive & Driver)' : '(Self-drive & Captain)'}
                 </Link>
               </li>
               <li>
                 <Link href="/drivers" className="hover:text-[#0B6B4F] transition">
-                  {isPakistan ? 'Hire a verified driver' : 'Hire a chauffeur'}
+                  {isPakistan ? 'Hire a verified driver' : 'Hire a captain'}
                 </Link>
               </li>
               <li>
@@ -130,7 +130,7 @@ export function AppFooter() {
               </li>
               <li>
                 <Link href="/driver" className="hover:text-[#0B6B4F] transition">
-                  {isPakistan ? 'Driver & Captain Dashboard' : 'Driver / Chauffeur Dashboard'}
+                  {isPakistan ? 'Driver & Captain Dashboard' : 'Driver / Captain Dashboard'}
                 </Link>
               </li>
               <li>

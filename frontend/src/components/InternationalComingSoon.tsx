@@ -141,7 +141,7 @@ export function InternationalComingSoon({
             </h2>
 
             <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-              We are expanding our direct vehicle rental and chauffeur network to {country.name}. Soon you will be able to book verified cars, hire licensed private drivers, and arrange corporate transport across{' '}
+              We are expanding our direct vehicle rental and captain network to {country.name}. Soon you will be able to book verified cars, hire licensed private drivers, and arrange corporate transport across{' '}
               <strong className="text-slate-900 font-semibold">
                 {country.cities.filter((c) => !c.toLowerCase().startsWith('all ')).slice(0, 4).join(', ')}
               </strong>.
@@ -309,8 +309,8 @@ export function InternationalComingSoon({
                     className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
                   >
                     <option value="Car Rental (Self-Drive)">Rent a Car (Self-Drive)</option>
-                    <option value="Car Rental with Chauffeur">Rent a Car with Chauffeur</option>
-                    <option value="Independent Chauffeur / Driver">Independent Chauffeur</option>
+                    <option value="Car Rental with Captain">Rent a Car with Captain</option>
+                    <option value="Independent Captain / Driver">Independent Captain</option>
                     <option value="Corporate Van / Commuter Shuttle">Commuter Van / Shuttle</option>
                     <option value="Home Shifting & Commercial Cargo">Cargo Logistics & Moving</option>
                   </select>

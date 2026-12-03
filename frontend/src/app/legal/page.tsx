@@ -80,7 +80,7 @@ export default function LegalPage() {
         },
         {
           h: '3. Transparent & All-Inclusive Pricing',
-          p: 'Listings must clearly declare the true daily rate, chauffeur addon charges, fuel responsibility, and security deposit terms. Hidden mandatory surcharges are strictly banned.',
+          p: 'Listings must clearly declare the true daily rate, captain addon charges, fuel responsibility, and security deposit terms. Hidden mandatory surcharges are strictly banned.',
         },
       ],
     },

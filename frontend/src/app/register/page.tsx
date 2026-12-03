@@ -672,7 +672,7 @@ function RegisterForm() {
                         Captain Driver
                       </div>
                       <div className="text-[10px] sm:text-[11px] text-slate-500 leading-tight mt-0.5">
-                        Private Chauffeur
+                        Private Captain
                       </div>
                     </div>
                     {partnerRole === 'DRIVER' && (

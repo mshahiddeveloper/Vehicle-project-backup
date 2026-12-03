@@ -374,7 +374,7 @@ function LoginContent() {
               <span className="w-7 h-7 rounded-lg bg-[#E9F3EE] text-[#0B6B4F] flex items-center justify-center shrink-0">
                 <Users className="w-3.5 h-3.5" />
               </span>
-              <span className="truncate">Tariq (Chauffeur)</span>
+              <span className="truncate">Tariq (Captain)</span>
             </button>
 
             <button

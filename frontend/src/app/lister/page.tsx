@@ -610,7 +610,7 @@ export default function ListerDashboardPage() {
       fleetList.map((f) => (f.id === editingVehicle.id ? { ...editingVehicle } : f))
     );
     setEditingVehicle(null);
-    setWizardSuccessMsg('✅ Vehicle specifications, rental rates & chauffeur allotment updated live!');
+    setWizardSuccessMsg('✅ Vehicle specifications, rental rates & captain allotment updated live!');
     setTimeout(() => setWizardSuccessMsg(null), 3500);
   };
 
@@ -660,14 +660,14 @@ export default function ListerDashboardPage() {
     },
   ]);
 
-  // Lister Employed Driver / Chauffeur Team
+  // Lister Employed Driver / Captain Team
   const [listerDriverTeam, setListerDriverTeam] = useState<any[]>([
     {
       id: 'ldrv-1',
       name: 'Muhammad Akram',
       phone: '+92 301 8472910',
       cnic: '35201-9921045-3',
-      licenseCategory: 'HTV Commercial Chauffeur',
+      licenseCategory: 'HTV Commercial Captain',
       assignedVehicleTitle: 'Honda Civic Oriel Turbo 2024 (ISB-24-4412)',
       status: 'AVAILABLE',
       rating: 4.9,
@@ -678,7 +678,7 @@ export default function ListerDashboardPage() {
       name: 'Tariq Mahmood',
       phone: '+92 301 9821045',
       cnic: '35202-4412098-1',
-      licenseCategory: 'VIP Chauffeur Special',
+      licenseCategory: 'VIP Captain Special',
       assignedVehicleTitle: 'Toyota Corolla Altis Grande 2024 (LEA-24-9988)',
       status: 'ON_DUTY',
       rating: 5.0,
@@ -701,7 +701,7 @@ export default function ListerDashboardPage() {
   const [newListerDriverName, setNewListerDriverName] = useState('');
   const [newListerDriverPhone, setNewListerDriverPhone] = useState('');
   const [newListerDriverCnic, setNewListerDriverCnic] = useState('');
-  const [newListerDriverLicense, setNewListerDriverLicense] = useState('HTV Commercial Chauffeur');
+  const [newListerDriverLicense, setNewListerDriverLicense] = useState('HTV Commercial Captain');
   const [newListerDriverAssignVehicle, setNewListerDriverAssignVehicle] = useState('Toyota Corolla Altis Grande 2024 (LEA-24-9988)');
 
   // Add Driver to Lister Fleet Handler
@@ -1688,7 +1688,7 @@ export default function ListerDashboardPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
                       <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1 min-w-0">
                         <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="shrink-0">{isPakistan ? 'Driver / Captain:' : 'Chauffeur:'}</span>
+                        <span className="shrink-0">{isPakistan ? 'Driver / Captain:' : 'Captain:'}</span>
                         <span className="font-bold text-[11px] text-emerald-950 bg-white px-2 py-0.5 rounded-md border border-emerald-300 truncate max-w-[130px] sm:max-w-none">
                           {f.assignedDriver || 'Self-Drive'}
                         </span>
@@ -3535,7 +3535,7 @@ export default function ListerDashboardPage() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200 text-xs">
                       <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 w-full min-w-0">
                         <span className="font-bold text-slate-700 shrink-0">
-                          {isPakistan ? 'Driver / Captain Allotted:' : 'Chauffeur Allotted:'}
+                          {isPakistan ? 'Driver / Captain Allotted:' : 'Captain Allotted:'}
                         </span>
                         <select
                           value={r.assignedDriver || 'Muhammad Akram'}
@@ -3669,7 +3669,7 @@ export default function ListerDashboardPage() {
                   <p className="text-slate-500">
                     {isPakistan
                       ? 'Register company drivers/captains and assign them to your fleet vehicles. When a customer books a car with driver, they receive the driver name and phone.'
-                      : 'Register company drivers and assign them to your fleet vehicles. When a customer books a car with chauffeur, they receive the driver name and phone.'}
+                      : 'Register company drivers and assign them to your fleet vehicles. When a customer books a car with captain, they receive the driver name and phone.'}
                   </p>
                 </div>
                 <button
@@ -3678,7 +3678,7 @@ export default function ListerDashboardPage() {
                   className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold flex items-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
                 >
                   <PlusCircle className="w-4 h-4" />
-                  <span>+ Add {isPakistan ? 'Driver / Captain' : 'Driver / Chauffeur'}</span>
+                  <span>+ Add {isPakistan ? 'Driver / Captain' : 'Driver / Captain'}</span>
                 </button>
               </div>
 
@@ -3823,7 +3823,7 @@ export default function ListerDashboardPage() {
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
-                <h3 className="font-extrabold text-base text-slate-900">+ Add {isPakistan ? 'Company Driver / Captain' : 'Company Chauffeur'}</h3>
+                <h3 className="font-extrabold text-base text-slate-900">+ Add {isPakistan ? 'Company Driver / Captain' : 'Company Captain'}</h3>
                 <p className="text-[11px] text-slate-500">Register a driver and assign them to your fleet car.</p>
               </div>
               <button
@@ -3879,9 +3879,9 @@ export default function ListerDashboardPage() {
                   onChange={(e) => setNewListerDriverLicense(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                 >
-                  <option value="HTV Commercial Chauffeur">HTV Commercial Chauffeur</option>
-                  <option value="LTV Certified Chauffeur">LTV Certified Chauffeur</option>
-                  <option value="VIP Executive Chauffeur">VIP Executive Chauffeur</option>
+                  <option value="HTV Commercial Captain">HTV Commercial Captain</option>
+                  <option value="LTV Certified Captain">LTV Certified Captain</option>
+                  <option value="VIP Executive Captain">VIP Executive Captain</option>
                   <option value="Luxury 4x4 Specialist">Luxury 4x4 Specialist</option>
                 </select>
               </div>
@@ -4323,7 +4323,7 @@ export default function ListerDashboardPage() {
               {/* Assigned Driver / Captain */}
               <div>
                 <label className="font-bold text-slate-700 block mb-1">
-                  {isPakistan ? 'Assigned Driver / Captain Name' : 'Assigned Chauffeur / Driver Name'}
+                  {isPakistan ? 'Assigned Driver / Captain Name' : 'Assigned Captain / Driver Name'}
                 </label>
                 <input
                   type="text"

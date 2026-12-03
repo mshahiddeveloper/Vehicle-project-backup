@@ -146,7 +146,7 @@ function DriverDashboardContent() {
   const [driverPhone, setDriverPhone] = useState('+92 301 9821045');
   const [driverCity, setDriverCity] = useState('Lahore');
   const [driverBio, setDriverBio] = useState(
-    'Ex-Executive Chauffeur for corporate MNCs. Non-smoker, fluent in Urdu and Punjabi, experienced on M-2 & M-3 Motorways.'
+    'Ex-Executive Captain for corporate MNCs. Non-smoker, fluent in Urdu and Punjabi, experienced on M-2 & M-3 Motorways.'
   );
 
   const [isCustomerBlocked, setIsCustomerBlocked] = useState(false);
@@ -504,7 +504,7 @@ function DriverDashboardContent() {
       author: 'Shahid Butt',
       rating: 5,
       date: '1 week ago',
-      comment: 'Very professional chauffeur. Drove my family to Islamabad safely and was available on time.',
+      comment: 'Very professional captain. Drove my family to Islamabad safely and was available on time.',
     },
   ]);
 
@@ -649,7 +649,7 @@ function DriverDashboardContent() {
     providerName: driverName,
     providerManager: driverName,
     providerPhone: driverPhone,
-    itemName: activeDriverConv?.about || 'Chauffeur Hiring Duty',
+    itemName: activeDriverConv?.about || 'Captain Hiring Duty',
     pickupDate: activeDriverConv?.dates || 'Scheduled Date',
     bookingRef: activeDriverConv?.bookingRef || 'SF-DriverInquiry',
   };
@@ -794,7 +794,7 @@ function DriverDashboardContent() {
               </div>
               <div>
                 <h3 className="font-bold text-sm text-slate-900">{driverName}</h3>
-                <span className="text-[11px] text-slate-500 block">{licenseCategory} {isPakistan ? 'Verified Driver / Captain' : 'Verified Chauffeur'}</span>
+                <span className="text-[11px] text-slate-500 block">{licenseCategory} {isPakistan ? 'Verified Driver / Captain' : 'Verified Captain'}</span>
                 <div className="flex flex-wrap items-center gap-1 mt-1">
                   <span className="text-[10px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200 inline-block">
                     ★ 4.95 (142 Trips)
@@ -810,7 +810,7 @@ function DriverDashboardContent() {
                   >
                     {currentUser?.subscription?.planName ||
                       (currentUser?.subscription?.status === 'ACTIVE'
-                        ? (isPakistan ? 'Driver & Captain Pass' : 'Chauffeur Pass')
+                        ? (isPakistan ? 'Driver & Captain Pass' : 'Captain Pass')
                         : currentUser?.subscription?.status === 'PENDING_APPROVAL'
                         ? 'Pending Approval'
                         : 'Unsubscribed')}
@@ -884,22 +884,22 @@ function DriverDashboardContent() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="font-extrabold text-sm text-slate-900">
-                      Welcome, {driverName}! {isPakistan ? 'Activate Your Driver / Captain Pass' : 'Activate Your Chauffeur Listing Pass'}
+                      Welcome, {driverName}! {isPakistan ? 'Activate Your Driver / Captain Pass' : 'Activate Your Captain Listing Pass'}
                     </h4>
                     <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300">
-                      {isPakistan ? 'Driver Pass Required' : 'Chauffeur Pass Required'}
+                      {isPakistan ? 'Driver Pass Required' : 'Captain Pass Required'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {isPakistan
                       ? 'Activate your Independent Driver & Captain Pass to receive direct customer ride bookings, outstation assignments, and corporate requests across your chosen cities.'
-                      : 'Activate your Independent Chauffeur Pass to receive direct customer ride bookings, outstation assignments, and corporate requests across your chosen cities.'}
+                      : 'Activate your Independent Captain Pass to receive direct customer ride bookings, outstation assignments, and corporate requests across your chosen cities.'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-black shadow-md transition cursor-pointer shrink-0"
               >
                 ⚡ Choose Driver Pass & Apply Promo Code
@@ -921,13 +921,13 @@ function DriverDashboardContent() {
                     </span>
                   </div>
                   <p className="text-[11px] text-amber-800 mt-0.5">
-                    Your payment receipt for &ldquo;{currentUser.subscription.planName}&rdquo; is under review by admin. Once approved, your chauffeur profile will go LIVE on the public driver directory.
+                    Your payment receipt for &ldquo;{currentUser.subscription.planName}&rdquo; is under review by admin. Once approved, your captain profile will go LIVE on the public driver directory.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-3.5 py-1.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded-xl text-xs font-bold shrink-0"
               >
                 View Status
@@ -952,14 +952,14 @@ function DriverDashboardContent() {
                     </span>
                   </div>
                   <p className="text-[11px] text-emerald-800 mt-0.5">
-                    {currentUser.subscription.freePromoReason || 'SafarPK Driver Promotion: Free subscription granted to list your chauffeur profile and receive direct customer inquiries.'}
+                    {currentUser.subscription.freePromoReason || 'SafarPK Driver Promotion: Free subscription granted to list your captain profile and receive direct customer inquiries.'}
                     {currentUser.subscription.validUntil && ` Valid until ${new Date(currentUser.subscription.validUntil).toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' })}.`}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer"
               >
                 View Pass & Receipt
@@ -990,7 +990,7 @@ function DriverDashboardContent() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer"
               >
                 Renew Driver Pass
@@ -1093,7 +1093,7 @@ function DriverDashboardContent() {
               <DashboardStoreWidget
                 type="DRIVER"
                 identifier={driverName}
-                subtitle="Share your dedicated public chauffeur profile link on WhatsApp status or with private clients to let anyone inspect your licence categories, rates, and contact you directly without needing to log in."
+                subtitle="Share your dedicated public captain profile link on WhatsApp status or with private clients to let anyone inspect your licence categories, rates, and contact you directly without needing to log in."
               />
 
               {/* Client Hire & Direct Contact Policy Switch */}
@@ -1748,7 +1748,7 @@ function DriverDashboardContent() {
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    Real-time messaging with passengers who booked your chauffeur service. Agree on pickup address, motorway route, and reporting timing.
+                    Real-time messaging with passengers who booked your captain service. Agree on pickup address, motorway route, and reporting timing.
                   </p>
                 </div>
 
@@ -2207,7 +2207,7 @@ function DriverDashboardContent() {
                   <span className="text-xs text-slate-600 ml-2">out of 5 stars (58 Reviews)</span>
                 </div>
                 <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">
-                  Top Rated Chauffeur
+                  Top Rated Captain
                 </span>
               </div>
 
@@ -2230,9 +2230,9 @@ function DriverDashboardContent() {
           {activeTab === 'subscription' && (
             <BillingHistoryManager
               role="DRIVER"
-              roleTitle="Independent Chauffeur"
+              roleTitle="Independent Captain"
               businessName={driverName}
-              initialPlanName="Independent Chauffeur Pass"
+              initialPlanName="Independent Captain Pass"
             />
           )}
         </main>

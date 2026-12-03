@@ -43,7 +43,7 @@ export default function ReportProblemPage() {
     },
     {
       id: 'driver',
-      label: 'A driver / chauffeur',
+      label: 'A driver / captain',
       sub: 'Behavior, route deviation, pricing dispute',
       icon: User,
     },

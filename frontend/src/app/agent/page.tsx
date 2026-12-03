@@ -399,7 +399,7 @@ export default function AgentDashboardPage() {
         title: d.name,
         service: 'DRIVER' as const,
         serviceLabel: 'Hire a driver',
-        category: 'Chauffeur',
+        category: 'Captain',
         city: d.city,
         owner: d.name,
         price: d.city12,
@@ -1495,7 +1495,7 @@ export default function AgentDashboardPage() {
                                 </div>
 
                                 <div>
-                                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Target Vehicle / Chauffeur</span>
+                                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Target Vehicle / Captain</span>
                                   <strong className="text-slate-900">{lead.targetTitle || 'Marketplace General'}</strong>
                                   <div className="text-[11px] text-slate-600 mt-0.5">
                                     <span>Lister: {lead.targetOwnerPhone || lead.listerPhone || 'Direct Platform'}</span>
@@ -2357,7 +2357,7 @@ export default function AgentDashboardPage() {
                               : caller.role === 'LISTER'
                               ? '🚗 Rent Vehicle Host'
                               : caller.role === 'DRIVER'
-                              ? '👨‍✈️ Private Chauffeur'
+                              ? '👨‍✈️ Private Captain'
                               : caller.role === 'SHUTTLE'
                               ? '🚌 Pick & Drop Shuttle'
                               : caller.role === 'CARGO'
@@ -3248,7 +3248,7 @@ export default function AgentDashboardPage() {
                     : selectedCallerModal.role === 'LISTER'
                     ? '🚗 Rent Vehicle Host'
                     : selectedCallerModal.role === 'DRIVER'
-                    ? '👨‍✈️ Private Chauffeur'
+                    ? '👨‍✈️ Private Captain'
                     : selectedCallerModal.role === 'SHUTTLE'
                     ? '🚌 Pick & Drop Shuttle'
                     : selectedCallerModal.role === 'CARGO'

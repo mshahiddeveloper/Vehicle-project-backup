@@ -583,7 +583,7 @@ function InboxContent() {
                 </div>
                 <h3 className="font-heading font-extrabold text-sm text-slate-800">No Messages Yet</h3>
                 <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
-                  When you inquire or book a vehicle, chauffeur, or shuttle, your direct chat messages with the host will appear here.
+                  When you inquire or book a vehicle, captain, or shuttle, your direct chat messages with the host will appear here.
                 </p>
                 <Link
                   href="/"
@@ -942,7 +942,7 @@ function InboxContent() {
                       'Do you have valid Driving Licence?',
                       'Yes, available for your dates!',
                       'Please share pickup location & time.',
-                      'Self-drive or with chauffeur?',
+                      'Self-drive or with captain?',
                     ]
                 ).map((chip) => (
                   <button

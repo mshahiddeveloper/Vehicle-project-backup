@@ -406,7 +406,7 @@ const VEHICLE_CATALOG: Record<string, VehicleDetail> = {
       'JBL Sound System',
     ],
     description:
-      'Brand new 2024 Fortuner Legender 2.8 4x4. The ultimate vehicle for VIP northern areas travel (Naran, Hunza, Skardu) or executive delegations in Islamabad. Chauffeur option includes certified mountain drivers.',
+      'Brand new 2024 Fortuner Legender 2.8 4x4. The ultimate vehicle for VIP northern areas travel (Naran, Hunza, Skardu) or executive delegations in Islamabad. Captain option includes certified mountain drivers.',
     images: [
       'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1200&q=80',
     ],
@@ -1041,7 +1041,7 @@ export default function ListingDetailPage() {
         returnDate: returnDate,
         duration: `${daysCount} days`,
         totalEstimate: dayRate + ' /day',
-        serviceMode: withDriver ? 'With Chauffeur' : 'Self-Drive',
+        serviceMode: withDriver ? 'With Captain' : 'Self-Drive',
         bookingRef: `CAR-${Math.floor(10000 + Math.random() * 90000)}`,
       },
       initialGreeting: `Assalam-o-Alaikum ${car.hostName}! I am interested in renting your ${car.title} in ${car.city}. Is it available?`,
@@ -1083,7 +1083,7 @@ export default function ListingDetailPage() {
     const dayRate = formatPrice(car.dailyRate);
     const weekRate = formatPrice(Math.round(car.dailyRate * 6.5));
     const monthRate = formatPrice(Math.round(car.dailyRate * 24));
-    const serviceMode = withDriver ? (isPakistan ? 'with driver' : 'with chauffeur') : 'self-drive';
+    const serviceMode = withDriver ? (isPakistan ? 'with driver' : 'with captain') : 'self-drive';
     const msg = `Hi, I would like to rent this car listed by ${car.hostName} on SafarPK: Car: ${car.title} (${serviceMode}) Price: ${dayRate}/day or ${weekRate}/week or ${monthRate}/month Listing: ${listingUrl}`;
     const cleanNum = car.hostPhone.replace(/\D/g, '');
     const url = getWhatsAppTargetUrl(cleanNum, msg);
@@ -1156,7 +1156,7 @@ export default function ListingDetailPage() {
     const totalAmt = calculateTotal();
     const totalCostStr = formatPrice(totalAmt);
     const durationStr = `${daysCount} ${daysCount === 1 ? 'day' : 'days'}`;
-    const serviceModeStr = withDriver ? 'With Professional Chauffeur' : 'Self-Drive';
+    const serviceModeStr = withDriver ? 'With Professional Captain' : 'Self-Drive';
     const pickFormatted = formatDisplayDate(pickupDate);
     const returnFormatted = formatDisplayDate(returnDate);
 
@@ -1178,11 +1178,11 @@ export default function ListingDetailPage() {
       customerName: customerName.trim() || 'Valued Customer',
       customerPhone: customerPhone.trim() || '+92 300 0000000',
       customerCnic: cnicNumber || 'Pending At Pickup',
-      customerLicense: ocrLicenceNumber || (withDriver ? 'Chauffeur Included' : 'Pending At Pickup'),
+      customerLicense: ocrLicenceNumber || (withDriver ? 'Captain Included' : 'Pending At Pickup'),
       status: 'PENDING',
       paymentStatus: 'PAY_ON_PICKUP',
       serviceType: 'CAR_RENTAL',
-      assignedDriver: withDriver ? 'Designated VIP Chauffeur' : 'Self-Drive (Customer Driving)',
+      assignedDriver: withDriver ? 'Designated VIP Captain' : 'Self-Drive (Customer Driving)',
       createdAt: new Date().toISOString(),
     };
 
@@ -1291,7 +1291,7 @@ export default function ListingDetailPage() {
       const weekRate = formatPrice(Math.round(car.dailyRate * 6.5));
       const monthRate = formatPrice(Math.round(car.dailyRate * 24));
       const rawMessageText = `Hi, I booked this car with ${car.hostName} on SafarPK (Booking Ref: *${bookingRef}*):\n• Car: ${car.title} (${
-        withDriver ? 'With Chauffeur' : 'Self-Drive'
+        withDriver ? 'With Captain' : 'Self-Drive'
       })\n• Price: ${dayRate}/day or ${weekRate}/week or ${monthRate}/month\n• Dates: ${pickFormatted} to ${returnFormatted} (${daysCount} days)\n• Estimated Total: ${totalCostStr}\n• Customer: ${customerName} (${customerPhone})\n• Listing: ${listingUrl}`;
       const targetWhatsAppUrl = getWhatsAppTargetUrl(car.hostWhatsapp || car.hostPhone, rawMessageText);
       window.open(targetWhatsAppUrl, '_blank');
@@ -1621,10 +1621,10 @@ export default function ListingDetailPage() {
                   <Check className="w-3.5 h-3.5 text-[#0B6B4F] shrink-0" />
                   <span>
                     {car.serviceScope === 'WITH_DRIVER'
-                      ? isPakistan ? 'With driver / captain only' : 'With chauffeur only'
+                      ? isPakistan ? 'With driver / captain only' : 'With captain only'
                       : car.serviceScope === 'WITHOUT_DRIVER'
                       ? 'Self-drive (without driver) only'
-                      : `Self-drive & ${isPakistan ? 'with driver' : 'with chauffeur'} both available`}
+                      : `Self-drive & ${isPakistan ? 'with driver' : 'with captain'} both available`}
                   </span>
                 </div>
                 {car.fuelIncluded && (
@@ -2260,7 +2260,7 @@ export default function ListingDetailPage() {
             {car.serviceScope === 'WITH_DRIVER' ? (
               <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900 font-bold flex items-center justify-center gap-2">
                 <Users className="w-4 h-4 text-blue-700 shrink-0" />
-                <span>{isPakistan ? 'Professional Driver / Captain Included' : 'Professional Chauffeur Included'}</span>
+                <span>{isPakistan ? 'Professional Driver / Captain Included' : 'Professional Captain Included'}</span>
               </div>
             ) : car.serviceScope === 'WITHOUT_DRIVER' ? (
               <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200 text-xs text-purple-900 font-bold flex items-center justify-center gap-2">
@@ -2293,7 +2293,7 @@ export default function ListingDetailPage() {
                     withDriver ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
-                  <span>{isPakistan ? 'With driver' : 'With chauffeur'}</span>
+                  <span>{isPakistan ? 'With driver' : 'With captain'}</span>
                   {car.dailyRateWithDriver > car.dailyRate && (
                     <span className="text-[10px] text-emerald-700 font-normal">
                       (+{formatPrice(car.dailyRateWithDriver - car.dailyRate)})
@@ -2363,7 +2363,7 @@ export default function ListingDetailPage() {
                   <div>
                     <h3 className="font-heading font-extrabold text-base text-slate-900">Instant Booking & Direct Chat</h3>
                     <p className="text-xs text-slate-500">
-                      {car.title} · {withDriver ? 'With Chauffeur' : 'Self-Drive'} · {formatDisplayDate(pickupDate)} to {formatDisplayDate(returnDate)} ({daysCount}d)
+                      {car.title} · {withDriver ? 'With Captain' : 'Self-Drive'} · {formatDisplayDate(pickupDate)} to {formatDisplayDate(returnDate)} ({daysCount}d)
                     </p>
                   </div>
                   <button

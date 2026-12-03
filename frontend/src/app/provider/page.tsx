@@ -1505,7 +1505,7 @@ export default function ServiceProviderDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-5 py-2.5 bg-[#C2410C] hover:bg-[#9A3412] text-white rounded-xl text-xs font-black shadow-md transition cursor-pointer shrink-0"
               >
                 ⚡ Choose Provider Package & Apply Promo Code
@@ -1533,7 +1533,7 @@ export default function ServiceProviderDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-3.5 py-1.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded-xl text-xs font-bold shrink-0"
               >
                 View Status
@@ -1565,7 +1565,7 @@ export default function ServiceProviderDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer"
               >
                 View Pass & Receipt
@@ -1596,7 +1596,7 @@ export default function ServiceProviderDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => { if (typeof window !== 'undefined') window.location.href = '/subscription'; }}
                 className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer"
               >
                 Renew Provider Pass
@@ -2703,7 +2703,7 @@ export default function ServiceProviderDashboardPage() {
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 font-semibold block">Designated Chauffeur</span>
+                          <span className="text-[10px] text-slate-400 font-semibold block">Designated Captain</span>
                           <span className="font-bold text-slate-800 flex items-center gap-1 mt-0.5">
                             <span>👨‍✈️</span>
                             <span>{r.assignedDriver} ({r.driverPhone})</span>
@@ -3314,7 +3314,7 @@ export default function ServiceProviderDashboardPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Assign Chauffeur</label>
+                  <label className="font-bold text-slate-700 block mb-1">Assign Captain</label>
                   <select
                     value={newRouteDriver}
                     onChange={(e) => setNewRouteDriver(e.target.value)}
@@ -3452,7 +3452,7 @@ export default function ServiceProviderDashboardPage() {
                 </div>
               </div>
 
-              {/* Vehicle & Chauffeur */}
+              {/* Vehicle & Captain */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Designated Shuttle Vehicle</label>
@@ -3464,7 +3464,7 @@ export default function ServiceProviderDashboardPage() {
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Designated Chauffeur & Phone</label>
+                  <label className="font-bold text-slate-700 block mb-1">Designated Captain & Phone</label>
                   <div className="grid grid-cols-2 gap-1">
                     <input
                       type="text"
@@ -3786,7 +3786,7 @@ export default function ServiceProviderDashboardPage() {
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Allotted Chauffeur / Driver</label>
+                <label className="font-bold text-slate-700 block mb-1">Allotted Captain / Driver</label>
                 <select
                   value={editingTruck.driverName}
                   onChange={(e) => setEditingTruck({ ...editingTruck, driverName: e.target.value })}
@@ -4132,7 +4132,7 @@ export default function ServiceProviderDashboardPage() {
               {/* Allotted Driver */}
               <div>
                 <label className="font-bold text-slate-700 block mb-1">
-                  Allotted Driver / Chauffeur
+                  Allotted Driver / Captain
                 </label>
                 <select
                   value={newTruckDriver}

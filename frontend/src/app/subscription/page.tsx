@@ -95,10 +95,10 @@ const FLEET_PLANS: PlanDefinition[] = [
 const DRIVER_PLANS: PlanDefinition[] = [
   {
     id: 'p-drv1',
-    name: 'Independent Chauffeur Pass',
+    name: 'Independent Captain Pass',
     audience: 'driver',
     quota: 1,
-    cars: 'Listed as verified chauffeur',
+    cars: 'Listed as verified captain',
     features: [
       '1 Verified Driver Profile',
       'Direct Passenger WhatsApp & Phone Inquiries',
@@ -110,13 +110,13 @@ const DRIVER_PLANS: PlanDefinition[] = [
   },
   {
     id: 'p-drv2',
-    name: 'VIP Executive Chauffeur Pass',
+    name: 'VIP Executive Captain Pass',
     audience: 'driver',
     quota: 1,
     cars: 'Top city placement + VIP badge',
     features: [
-      'Top-tier Chauffeur Directory Placement',
-      'Golden VIP Chauffeur Verified Badge',
+      'Top-tier Captain Directory Placement',
+      'Golden VIP Captain Verified Badge',
       'Airport & Corporate Ride Lead Priority',
       'Direct WhatsApp Call Link with Instant Notification',
       'Background Check & License OCR Display',
@@ -498,7 +498,7 @@ export default function SubscriptionPage() {
   };
 
   const getRoleDisplayName = () => {
-    if (activeUser?.role === 'DRIVER') return 'Chauffeur / Driver';
+    if (activeUser?.role === 'DRIVER') return 'Captain / Driver';
     if (activeUser?.role === 'PROVIDER') return 'Logistics & Shuttles Provider';
     if (activeUser?.role === 'LISTER') return 'Car Rental Fleet Lister';
     return 'Partner Member';
@@ -607,7 +607,7 @@ export default function SubscriptionPage() {
 
               <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#101828]">
                 {audience === 'driver'
-                  ? 'Chauffeur Membership & Verification Plans'
+                  ? 'Captain Membership & Verification Plans'
                   : audience === 'provider'
                   ? 'Cargo Movers & Commuter Shuttle Passes'
                   : 'Car Rental Fleet Lister Subscription Plans'}
@@ -639,7 +639,7 @@ export default function SubscriptionPage() {
                     audience === 'driver' ? 'bg-[#0B6B4F] text-white' : 'text-[#475467]'
                   }`}
                 >
-                  Driver / Chauffeur
+                  Driver / Captain
                 </button>
                 <button
                   type="button"

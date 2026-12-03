@@ -188,7 +188,7 @@ export function AppHeader({
 
   const navLinks = [
     { label: 'Rent a car', href: '/cars', icon: Car },
-    { label: isPakistan ? 'Hire a driver' : 'Hire a chauffeur', href: '/drivers', icon: UserCheck },
+    { label: isPakistan ? 'Hire a driver' : 'Hire a captain', href: '/drivers', icon: UserCheck },
     { label: 'City to city', href: '/city-to-city', icon: Car },
     { label: 'Pick & drop', href: '/shuttles', icon: Bus },
     { label: isPakistan ? 'Home shifting' : 'Moving & cargo', href: '/movers', icon: Truck },
@@ -834,7 +834,7 @@ export function MobileNavigationDrawer({
   const getRoleBadge = (role?: string) => {
     if (role === 'CUSTOMER') return 'Customer Account';
     if (role === 'LISTER' || role === 'PROVIDER') return 'Professional Fleet Host / Business Partner';
-    if (role === 'DRIVER') return 'Verified Chauffeur / Driver';
+    if (role === 'DRIVER') return 'Verified Captain / Driver';
     return 'Customer Account';
   };
 
@@ -1098,7 +1098,7 @@ export function MobileNavigationDrawer({
                 >
                   <div className="flex items-center gap-2">
                     <UserCheck className="w-3.5 h-3.5 text-sky-700" />
-                    <span>Chauffeur & Driver Portal</span>
+                    <span>Captain & Driver Portal</span>
                   </div>
                   <span className="text-[10px] bg-sky-700 text-white px-2 py-0.5 rounded-full font-bold">
                     Driver
