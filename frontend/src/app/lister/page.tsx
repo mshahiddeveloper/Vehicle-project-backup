@@ -1809,7 +1809,17 @@ export default function ListerDashboardPage() {
                         type="button"
                         onClick={() => {
                           if (confirm(`Delete listing "${f.title}" (${f.reg}) from your fleet roster?`)) {
-                            setFleetList(fleetList.filter((item) => item.id !== f.id));
+                            const remaining = fleetList.filter((item) => item.id !== f.id);
+                            setFleetList(remaining);
+                            if (currentUser && currentUser.id !== 'usr-demo-lister') {
+                              try {
+                                localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(remaining));
+                              } catch {}
+                              fetch(`/api/listings/${encodeURIComponent(f.id)}`, {
+                                method: 'DELETE',
+                                credentials: 'include',
+                              }).catch(() => {});
+                            }
                           }
                         }}
                         className="py-1.5 px-2 bg-white text-rose-600 border border-slate-200 rounded-xl hover:bg-rose-50 transition cursor-pointer flex items-center justify-center gap-1"

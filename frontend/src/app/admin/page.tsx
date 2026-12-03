@@ -385,7 +385,9 @@ export default function SuperAdminDashboardPage() {
     setSavingTrialPolicy(false);
   };
   const [notifPermission, setNotifPermission] = useState<string>('default');
+  const [isRefreshingQueue, setIsRefreshingQueue] = useState(false);
   const seenPendingSubIdsRef = useRef<Set<string> | null>(null);
+  const seenPendingListingIdsRef = useRef<Set<string> | null>(null);
 
   const playAdminAlertChime = () => {
     try {
@@ -417,7 +419,7 @@ export default function SuperAdminDashboardPage() {
   };
 
   const loadDbPendingSubs = () => {
-    fetch('/api/subscriptions', { cache: 'no-store', credentials: 'include' })
+    return fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.freeTrialPolicy) {
@@ -446,15 +448,37 @@ export default function SuperAdminDashboardPage() {
   };
 
   const loadDbPendingListings = () => {
-    fetch('/api/listings?includePaused=true&status=PENDING_APPROVAL', { cache: 'no-store', credentials: 'include' })
+    return fetch(`/api/listings?includePaused=true&status=PENDING_APPROVAL&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
-        setDbPendingListings(
-          list.filter((l: any) => (l.moderation_status || l.approval_status || l.status) === 'PENDING_APPROVAL')
-        );
+        const pendingOnly = list.filter((l: any) => (l.moderation_status || l.approval_status || l.status) === 'PENDING_APPROVAL');
+        const nextIds = new Set<string>(pendingOnly.map((l: any) => String(l.id)));
+        if (seenPendingListingIdsRef.current !== null) {
+          const newlyArrived = pendingOnly.filter((l: any) => !seenPendingListingIdsRef.current!.has(String(l.id)));
+          if (newlyArrived.length > 0) {
+            playAdminAlertChime();
+            if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+              const first = newlyArrived[0];
+              new Notification('New Partner Listing Request 🔔', {
+                body: `${first.owner_name || first.partner_name || 'Partner'} submitted ${first.title || 'a vehicle listing'}`,
+              });
+            }
+          }
+        }
+        seenPendingListingIdsRef.current = nextIds;
+        setDbPendingListings(pendingOnly);
       })
       .catch(() => { });
+  };
+
+  const handleManualRefreshQueue = async () => {
+    setIsRefreshingQueue(true);
+    try {
+      await Promise.all([loadDbPendingSubs(), loadDbPendingListings()]);
+    } finally {
+      setIsRefreshingQueue(false);
+    }
   };
 
   useEffect(() => {
@@ -3565,13 +3589,11 @@ export default function SuperAdminDashboardPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    loadDbPendingSubs();
-                    loadDbPendingListings();
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 cursor-pointer self-start sm:self-auto"
+                  disabled={isRefreshingQueue}
+                  onClick={handleManualRefreshQueue}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-bold border border-slate-700 cursor-pointer self-start sm:self-auto transition"
                 >
-                  ↻ Refresh Queue
+                  {isRefreshingQueue ? '↻ Refreshing...' : '↻ Refresh Queue'}
                 </button>
               </div>
 
@@ -3589,12 +3611,17 @@ export default function SuperAdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setApprovalsSubTab('listings')}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'listings'
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 ${approvalsSubTab === 'listings'
                       ? 'bg-[#0B6B4F] text-white'
-                      : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                      : dbPendingListings.length > 0
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 animate-pulse hover:bg-amber-500/30'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
                     }`}
                 >
                   Pending Listings ({dbPendingListings.length})
+                  {dbPendingListings.length > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                  )}
                 </button>
               </div>
 

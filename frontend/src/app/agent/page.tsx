@@ -728,18 +728,87 @@ export default function AgentDashboardPage() {
   // Pending Payments Queue
   const pendingPayments = subscriptionLedger.filter((p) => p.status === 'PENDING');
   const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
+  const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
+  const seenAgentSubIdsRef = React.useRef<Set<string> | null>(null);
+  const seenAgentListingIdsRef = React.useRef<Set<string> | null>(null);
+
+  const playAgentAlertChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      [880, 1174.66].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.18, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.35);
+      });
+    } catch {}
+  };
 
   useEffect(() => {
-    fetch('/api/subscriptions', { cache: 'no-store', credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.success && Array.isArray(data.subscriptions)) {
-          setDbPendingSubs(
-            data.subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL')
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    const pollAgentQueues = () => {
+      fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.success && Array.isArray(data.subscriptions)) {
+            const pendingOnly = data.subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL');
+            const nextIds = new Set<string>(pendingOnly.map((s: any) => String(s.id)));
+            if (seenAgentSubIdsRef.current !== null) {
+              const newlyArrived = pendingOnly.filter((s: any) => !seenAgentSubIdsRef.current!.has(String(s.id)));
+              if (newlyArrived.length > 0) {
+                playAgentAlertChime();
+                if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                  new Notification('New Subscription Request 🔔', {
+                    body: `${newlyArrived[0].full_name || 'Partner'} submitted a subscription for verification.`,
+                  });
+                }
+              }
+            }
+            seenAgentSubIdsRef.current = nextIds;
+            setDbPendingSubs(pendingOnly);
+          }
+        })
+        .catch(() => {});
+
+      fetch(`/api/listings?includePaused=true&status=PENDING_APPROVAL&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+          const pendingOnly = list.filter(
+            (l: any) => (l.moderation_status || l.approval_status || l.status) === 'PENDING_APPROVAL'
           );
-        }
-      })
-      .catch(() => {});
+          const nextIds = new Set<string>(pendingOnly.map((l: any) => String(l.id)));
+          if (seenAgentListingIdsRef.current !== null) {
+            const newlyArrived = pendingOnly.filter((l: any) => !seenAgentListingIdsRef.current!.has(String(l.id)));
+            if (newlyArrived.length > 0) {
+              playAgentAlertChime();
+              if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                new Notification('New Listing Request 🔔', {
+                  body: `${newlyArrived[0].owner_name || 'Partner'} posted "${newlyArrived[0].title || 'Vehicle'}" for approval.`,
+                });
+              }
+            }
+          }
+          seenAgentListingIdsRef.current = nextIds;
+          setDbPendingListings(pendingOnly);
+        })
+        .catch(() => {});
+    };
+
+    pollAgentQueues();
+    const timer = setInterval(pollAgentQueues, 10000);
+    return () => clearInterval(timer);
   }, []);
 
   // Rejection Notice Modal State
