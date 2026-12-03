@@ -271,6 +271,7 @@ export async function PATCH(req: NextRequest) {
 
     const {
       id,
+      userId,
       isBlocked,
       isDeactivated,
       kycStatus,
@@ -280,7 +281,8 @@ export async function PATCH(req: NextRequest) {
       listingApprovalMode,
     } = body as Record<string, unknown>;
 
-    if (!isValidUuid(id)) {
+    const targetId = isValidUuid(id) ? id : isValidUuid(userId) ? userId : null;
+    if (!targetId) {
       return jsonError('Valid user UUID is required.', 400);
     }
 
@@ -311,6 +313,8 @@ export async function PATCH(req: NextRequest) {
         ? listingApprovalMode.toUpperCase()
         : null;
 
+    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+
     const updated = await sql`
       UPDATE users
       SET
@@ -321,9 +325,10 @@ export async function PATCH(req: NextRequest) {
         assigned_agent_name = COALESCE(${assignedAgentName ? sanitizePlainText(assignedAgentName, 100) : null}, assigned_agent_name),
         approved_services = COALESCE(${cleanServices}, approved_services),
         listing_approval_mode = COALESCE(${cleanApprovalMode}, listing_approval_mode),
+        safety_warning_note = CASE WHEN ${cleanApprovalMode === 'AUTO'} THEN NULL ELSE safety_warning_note END,
         updated_at = NOW()
-      WHERE id = ${id}::uuid
-      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, listing_approval_mode, updated_at;
+      WHERE id = ${targetId}::uuid
+      RETURNING id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, assigned_agent_id, assigned_agent_name, approved_services, listing_approval_mode, safety_warning_note, updated_at;
     `;
 
     if (updated.length === 0) {

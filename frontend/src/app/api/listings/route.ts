@@ -51,6 +51,8 @@ export async function GET(req: NextRequest) {
 
     const sql = getNeonSqlClient();
 
+    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+
     // Auto-promote clean paid-subscriber listings whose scheduled auto_approve_at has elapsed
     await sql`
       UPDATE vehicle_listings
@@ -78,6 +80,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
@@ -104,6 +107,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
@@ -132,6 +136,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
+          COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
@@ -298,6 +303,22 @@ export async function POST(req: NextRequest) {
       description ? sanitizePlainText(description, 2000) : '',
       cleanFeatures,
     ]);
+
+    if (safety.flagged) {
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+      const warningMsg = `Attempted prohibited word(s): ${safety.matchedWords.join(', ')} (${safety.reason}) on ${new Date().toISOString().slice(0, 10)}`;
+      await sql`
+        UPDATE users
+        SET listing_approval_mode = 'MANUAL',
+            safety_warning_note = ${warningMsg},
+            updated_at = NOW()
+        WHERE id = ${session.id}::uuid;
+      `.catch(() => {});
+      return jsonError(
+        `⚠️ Harmful or prohibited word(s) detected: "${safety.matchedWords.join(', ')}" (${safety.reason}). Please remove these words before posting. Your account has been placed on Manual Review.`,
+        400
+      );
+    }
 
     let ownerSubActive = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
     let ownerApprovalMode = 'GLOBAL';

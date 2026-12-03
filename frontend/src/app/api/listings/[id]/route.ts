@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
 import { isValidYouTubeUrl } from '@/lib/youtubeHelper';
+import { checkListingContentSafety } from '@/lib/listingModeration';
 import {
   NO_STORE_HEADERS,
   jsonError,
@@ -146,6 +147,29 @@ export async function PATCH(
         description !== undefined ||
         city !== undefined ||
         category !== undefined);
+
+    if (isPartnerContentEdit) {
+      const editSafety = checkListingContentSafety([
+        title ? String(title) : '',
+        category ? String(category) : '',
+        description ? String(description) : '',
+      ]);
+      if (editSafety.flagged) {
+        await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+        const warningMsg = `Attempted prohibited word(s) on edit: ${editSafety.matchedWords.join(', ')} (${editSafety.reason}) on ${new Date().toISOString().slice(0, 10)}`;
+        await sql`
+          UPDATE users
+          SET listing_approval_mode = 'MANUAL',
+              safety_warning_note = ${warningMsg},
+              updated_at = NOW()
+          WHERE id = ${session.id}::uuid;
+        `.catch(() => {});
+        return jsonError(
+          `⚠️ Harmful or prohibited word(s) detected: "${editSafety.matchedWords.join(', ')}". Please remove these words before saving.`,
+          400
+        );
+      }
+    }
 
     const safeStaffId = isValidUuid(session.id) ? session.id : null;
     await sql`

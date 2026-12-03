@@ -431,6 +431,37 @@ export default function SuperAdminDashboardPage() {
   const [inspectingSubModal, setInspectingSubModal] = useState<any | null>(null);
   const [rejectingListingModal, setRejectingListingModal] = useState<any | null>(null);
   const [rejectListingReason, setRejectListingReason] = useState<string>('');
+  const [expandedQueueListingId, setExpandedQueueListingId] = useState<string | null>(null);
+
+  const handleToggleOwnerApprovalMode = async (ownerId: string, nextMode: 'AUTO' | 'MANUAL') => {
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: ownerId, listingApprovalMode: nextMode }),
+      });
+      if (res.ok) {
+        setDbPendingListings((prev) =>
+          prev.map((item) =>
+            String(item.owner_id) === String(ownerId)
+              ? {
+                  ...item,
+                  owner_approval_mode: nextMode,
+                  owner_safety_warning: nextMode === 'AUTO' ? null : item.owner_safety_warning,
+                }
+              : item
+          )
+        );
+        setAdminNotice(
+          nextMode === 'AUTO'
+            ? '✅ Partner switched back to Auto-Approve & safety warning cleared.'
+            : '⚠️ Partner locked to Manual Review (all future posts require approval).'
+        );
+        setTimeout(() => setAdminNotice(null), 4000);
+      }
+    } catch {}
+  };
   const [freeTrialPolicy, setFreeTrialPolicy] = useState<{
     enabled: boolean;
     mode: 'ALL_PARTNERS' | 'AFTER_DAYS_UNSUBSCRIBED' | 'SPECIFIC_PARTNERS';
@@ -3942,74 +3973,179 @@ export default function SuperAdminDashboardPage() {
                       const hasValidSub =
                         l.subscription_status === 'ACTIVE' &&
                         (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      const isExpanded = expandedQueueListingId === String(l.id);
+                      const hasSafetyWarn = Boolean(l.owner_safety_warning || l.is_suspicious);
+                      const thumbUrl = Array.isArray(l.image_gallery) && l.image_gallery[0] ? l.image_gallery[0] : null;
                       return (
                       <div
                         key={l.id}
-                        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                        className={`bg-slate-900 rounded-2xl p-4 space-y-3 border ${
+                          hasSafetyWarn ? 'border-rose-500/80 bg-rose-950/20' : 'border-slate-800'
+                        }`}
                       >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-extrabold text-sm text-white">{l.title || l.name || 'Listing'}</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                              {l.category || 'VEHICLE'}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                              {l.city || 'Pakistan'}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                hasValidSub
-                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                  : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                              }`}
-                            >
-                              {hasValidSub ? 'Sub: ACTIVE' : `Sub: ${l.subscription_status || 'UNSUBSCRIBED'}`}
-                            </span>
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                          <div className="flex items-start gap-3 min-w-0">
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={l.title || 'Vehicle'}
+                                className="w-20 h-14 object-cover rounded-xl border border-slate-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-20 h-14 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-500 text-xs shrink-0">
+                                🚗
+                              </div>
+                            )}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-extrabold text-sm text-white">{l.title || l.name || 'Listing'}</span>
+                                {l.registration_number && (
+                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[10px] font-bold">
+                                    {l.registration_number}
+                                  </span>
+                                )}
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                                  {l.category || 'VEHICLE'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                  {l.city || 'Pakistan'}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    hasValidSub
+                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                      : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                  }`}
+                                >
+                                  {hasValidSub ? 'Sub: ACTIVE' : `Sub: ${l.subscription_status || 'UNSUBSCRIBED'}`}
+                                </span>
+                                {hasSafetyWarn && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white animate-pulse">
+                                    ⚠️ SAFETY WARNING
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-300">
+                                Partner: <span className="font-semibold text-white">{l.owner_name || l.business_name || 'Partner'}</span> ·{' '}
+                                {l.owner_phone || ''} · Price:{' '}
+                                <span className="font-semibold text-emerald-400">
+                                  PKR {Number(l.daily_rate_pkr || l.price_per_day || l.price || 0).toLocaleString()}/day
+                                </span>
+                                {l.owner_approval_mode === 'MANUAL' && (
+                                  <span className="ml-2 text-amber-300 font-bold">(Manual Review Locked)</span>
+                                )}
+                              </p>
+                              {hasSafetyWarn && (
+                                <p className="text-[11px] text-rose-300 font-semibold">
+                                  ⚠️ {l.owner_safety_warning || l.moderation_note || 'Flagged for prohibited word attempt — verify carefully before approving.'}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          <p className="text-xs text-slate-300">
-                            Partner: <span className="font-semibold text-white">{l.owner_name || l.business_name || 'Partner'}</span> ·{' '}
-                            {l.owner_phone || ''} · Price:{' '}
-                            <span className="font-semibold text-emerald-400">
-                              PKR {Number(l.daily_rate_pkr || l.price_per_day || l.price || 0).toLocaleString()}/day
-                            </span>
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {hasValidSub ? (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedQueueListingId(isExpanded ? null : String(l.id))}
+                              className="px-3 py-2 rounded-xl bg-sky-900/70 hover:bg-sky-800 text-sky-200 border border-sky-700 text-xs font-bold cursor-pointer"
+                            >
+                              {isExpanded ? '▲ Hide Details' : '👁️ View Details'}
+                            </button>
+                            {hasValidSub ? (
+                              <button
+                                type="button"
+                                disabled={subActionBusyId === l.id}
+                                onClick={() => handleDbListingAction(l.id, 'APPROVE')}
+                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                ✓ Approve &amp; Publish
+                              </button>
+                            ) : (
+                              <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
+                                🔒 Approve/Renew Subscription First
+                              </span>
+                            )}
                             <button
                               type="button"
                               disabled={subActionBusyId === l.id}
-                              onClick={() => handleDbListingAction(l.id, 'APPROVE')}
-                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                              onClick={() => {
+                                setRejectListingReason('');
+                                setRejectingListingModal(l);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
                             >
-                              ✓ Approve &amp; Publish
+                              ✕ Reject
                             </button>
-                          ) : (
-                            <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
-                              🔒 Approve/Renew Subscription First
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === l.id}
-                            onClick={() => {
-                              setRejectListingReason('');
-                              setRejectingListingModal(l);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            ✕ Reject
-                          </button>
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === l.id}
-                            onClick={() => handleDeleteDbListing(l.id)}
-                            title="Delete Permanently"
-                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-200 border border-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            🗑
-                          </button>
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === l.id}
+                              onClick={() => handleDeleteDbListing(l.id)}
+                              title="Delete Permanently"
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-200 border border-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              🗑
+                            </button>
+                          </div>
                         </div>
+
+                        {isExpanded && (
+                          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3 text-xs text-slate-300">
+                            {Array.isArray(l.image_gallery) && l.image_gallery.length > 0 && (
+                              <div className="flex flex-wrap gap-2">
+                                {l.image_gallery.map((imgUrl: string, idx: number) => (
+                                  <img
+                                    key={idx}
+                                    src={imgUrl}
+                                    alt={`${l.title || 'Vehicle'} ${idx + 1}`}
+                                    className="w-28 h-20 object-cover rounded-lg border border-slate-700"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                              <div><span className="text-slate-400 block">Brand / Model / Year</span><strong className="text-white">{l.brand || 'N/A'} {l.model || ''} ({l.model_year || 'N/A'})</strong></div>
+                              <div><span className="text-slate-400 block">Registration #</span><strong className="font-mono text-amber-300">{l.registration_number || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400 block">Transmission / Fuel</span><strong className="text-white">{l.transmission || 'N/A'} · {l.fuel_type || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400 block">Seats / Driver</span><strong className="text-white">{l.seats || 5} Seats · {l.with_driver ? 'With Driver' : 'Self Drive'}</strong></div>
+                              <div><span className="text-slate-400 block">Weekly / Monthly Rate</span><strong className="text-emerald-300">PKR {Number(l.weekly_rate_pkr || 0).toLocaleString()} / {Number(l.monthly_rate_pkr || 0).toLocaleString()}</strong></div>
+                              <div><span className="text-slate-400 block">Pickup Address</span><strong className="text-white">{l.pickup_address || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400 block">Partner Approval Mode</span><strong className="text-amber-300">{l.owner_approval_mode || 'GLOBAL'}</strong></div>
+                              <div><span className="text-slate-400 block">Submitted At</span><strong className="text-white">{l.created_at ? new Date(l.created_at).toLocaleString() : 'N/A'}</strong></div>
+                            </div>
+                            {l.description && (
+                              <div className="text-[11px]"><span className="text-slate-400 font-bold">Description:</span> <span className="text-slate-200">{l.description}</span></div>
+                            )}
+                            {l.youtube_url && (
+                              <div className="text-[11px]">
+                                <span className="text-slate-400 font-bold">YouTube Video:</span>{' '}
+                                <a href={l.youtube_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-bold">
+                                  {l.youtube_url}
+                                </a>
+                              </div>
+                            )}
+                            {l.owner_id && (
+                              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+                                <span className="text-[11px] text-slate-400 font-bold">Super Admin Partner Policy:</span>
+                                {l.owner_approval_mode === 'MANUAL' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleOwnerApprovalMode(String(l.owner_id), 'AUTO')}
+                                    className="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    ✓ Restore Partner to Auto-Approve
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleOwnerApprovalMode(String(l.owner_id), 'MANUAL')}
+                                    className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    🔒 Force Manual Review for All Future Posts
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                       );
                     })

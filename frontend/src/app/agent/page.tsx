@@ -729,6 +729,7 @@ export default function AgentDashboardPage() {
   const pendingPayments = subscriptionLedger.filter((p) => p.status === 'PENDING');
   const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
   const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
+  const [expandedAgentListingId, setExpandedAgentListingId] = useState<string | null>(null);
   const [dbRejectedListings, setDbRejectedListings] = useState<any[]>([]);
   const [dbApprovedListings, setDbApprovedListings] = useState<any[]>([]);
   const seenAgentSubIdsRef = React.useRef<Set<string> | null>(null);
@@ -1902,10 +1903,22 @@ export default function AgentDashboardPage() {
                                 <span className="text-xs font-black text-slate-900 mt-1 block">
                                   Daily Rent: PKR {formatPKR(Number(l.daily_rate_pkr || 0))}
                                 </span>
+                                {(l.owner_safety_warning || l.is_suspicious) && (
+                                  <p className="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 mt-1.5">
+                                    ⚠️ SAFETY WARNING: {l.owner_safety_warning || l.moderation_note || 'Partner flagged for prohibited word attempt — check post carefully before approving!'}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedAgentListingId(expandedAgentListingId === String(l.id) ? null : String(l.id))}
+                                className="px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold cursor-pointer"
+                              >
+                                {expandedAgentListingId === String(l.id) ? '▲ Hide Details' : '👁️ View Details'}
+                              </button>
                               {hasValidSub ? (
                                 <button
                                   type="button"
@@ -1940,6 +1953,42 @@ export default function AgentDashboardPage() {
                               </button>
                             </div>
                           </div>
+
+                          {expandedAgentListingId === String(l.id) && (
+                            <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 text-xs text-slate-700">
+                              {Array.isArray(l.image_gallery) && l.image_gallery.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                  {l.image_gallery.map((imgUrl: string, idx: number) => (
+                                    <img
+                                      key={idx}
+                                      src={imgUrl}
+                                      alt={`${l.title || 'Vehicle'} ${idx + 1}`}
+                                      className="w-24 h-16 object-cover rounded-lg border border-slate-200"
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                                <div><span className="text-slate-400 block">Brand / Model / Year</span><strong>{l.brand || 'N/A'} {l.model || ''} ({l.model_year || 'N/A'})</strong></div>
+                                <div><span className="text-slate-400 block">Reg #</span><strong className="font-mono">{l.registration_number || 'N/A'}</strong></div>
+                                <div><span className="text-slate-400 block">Transmission / Fuel</span><strong>{l.transmission || 'N/A'} · {l.fuel_type || 'N/A'}</strong></div>
+                                <div><span className="text-slate-400 block">Seats / Driver</span><strong>{l.seats || 5} Seats · {l.with_driver ? 'With Driver' : 'Self Drive'}</strong></div>
+                                <div><span className="text-slate-400 block">Weekly / Monthly</span><strong>PKR {formatPKR(Number(l.weekly_rate_pkr || 0))} / {formatPKR(Number(l.monthly_rate_pkr || 0))}</strong></div>
+                                <div><span className="text-slate-400 block">Pickup Address</span><strong>{l.pickup_address || 'N/A'}</strong></div>
+                              </div>
+                              {l.description && (
+                                <p className="text-[11px]"><strong>Description:</strong> {l.description}</p>
+                              )}
+                              {l.youtube_url && (
+                                <p className="text-[11px]">
+                                  <strong>YouTube Video:</strong>{' '}
+                                  <a href={l.youtube_url} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline font-bold">
+                                    {l.youtube_url}
+                                  </a>
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
