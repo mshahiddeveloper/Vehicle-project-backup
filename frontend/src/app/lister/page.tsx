@@ -603,14 +603,37 @@ export default function ListerDashboardPage() {
     setEditingVehicle({ ...vehicle });
   };
 
-  const handleSaveVehicleEdit = (e: React.FormEvent) => {
+  const handleSaveVehicleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingVehicle) return;
-    setFleetList(
-      fleetList.map((f) => (f.id === editingVehicle.id ? { ...editingVehicle } : f))
-    );
+    const nextList = fleetList.map((f) => (f.id === editingVehicle.id ? { ...editingVehicle } : f));
+    setFleetList(nextList);
+    if (currentUser && currentUser.id !== 'usr-demo-lister') {
+      try {
+        localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(nextList));
+      } catch {}
+      fetch(`/api/listings/${encodeURIComponent(editingVehicle.id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editingVehicle.title,
+          registrationNumber: editingVehicle.reg,
+          city: editingVehicle.city,
+          pickupAddress: editingVehicle.location,
+          dailyRatePkr: Number(editingVehicle.dailyRate || 0),
+          weeklyRatePkr: editingVehicle.weeklyRate ? Number(editingVehicle.weeklyRate) : null,
+          monthlyRatePkr: editingVehicle.monthlyRate ? Number(editingVehicle.monthlyRate) : null,
+          withDriverRatePkr: Number(editingVehicle.withDriverRate || 0),
+          transmission: editingVehicle.transmission,
+          description: editingVehicle.description || undefined,
+          youtubeUrl: editingVehicle.youtubeUrl || null,
+          imageGallery: editingVehicle.img ? [editingVehicle.img] : undefined,
+        }),
+      }).catch(() => {});
+    }
     setEditingVehicle(null);
-    setWizardSuccessMsg('✅ Vehicle specifications, rental rates & captain allotment updated live!');
+    setWizardSuccessMsg('✅ Vehicle details, media, rental rates & captain allotment updated!');
     setTimeout(() => setWizardSuccessMsg(null), 3500);
   };
 
@@ -4222,6 +4245,92 @@ export default function ListerDashboardPage() {
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
                   />
                 </div>
+              </div>
+
+              {/* Weekly & Monthly Rates (Optional) */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Weekly Rent (PKR, Optional)</label>
+                  <input
+                    type="number"
+                    value={editingVehicle.weeklyRate || ''}
+                    onChange={(e) => setEditingVehicle({ ...editingVehicle, weeklyRate: e.target.value ? Number(e.target.value) : undefined })}
+                    placeholder="e.g. 28000"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Monthly Rent (PKR, Optional)</label>
+                  <input
+                    type="number"
+                    value={editingVehicle.monthlyRate || ''}
+                    onChange={(e) => setEditingVehicle({ ...editingVehicle, monthlyRate: e.target.value ? Number(e.target.value) : undefined })}
+                    placeholder="e.g. 95000"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              {/* Vehicle Photo & YouTube Video URL */}
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700 text-xs">Vehicle Photo</label>
+                  <label className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">
+                    Upload New Image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setEditingVehicle({ ...editingVehicle, img: reader.result });
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                {editingVehicle.img && (
+                  <img
+                    src={editingVehicle.img}
+                    alt={editingVehicle.title}
+                    className="w-full h-32 object-cover rounded-xl border border-slate-200"
+                  />
+                )}
+                <input
+                  type="url"
+                  value={editingVehicle.img || ''}
+                  onChange={(e) => setEditingVehicle({ ...editingVehicle, img: e.target.value })}
+                  placeholder="Or paste image URL (https://...)"
+                  className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                />
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">YouTube Video URL (Optional)</label>
+                  <input
+                    type="url"
+                    value={editingVehicle.youtubeUrl || ''}
+                    onChange={(e) => setEditingVehicle({ ...editingVehicle, youtubeUrl: e.target.value })}
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={editingVehicle.description || ''}
+                  onChange={(e) => setEditingVehicle({ ...editingVehicle, description: e.target.value })}
+                  placeholder="Share vehicle condition, AC, fuel average, or terms..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium"
+                />
               </div>
 
               {/* Transmission & Status */}
