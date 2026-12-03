@@ -3690,7 +3690,11 @@ export default function SuperAdminDashboardPage() {
                       No pending listings waiting for approval right now.
                     </div>
                   ) : (
-                    dbPendingListings.map((l: any) => (
+                    dbPendingListings.map((l: any) => {
+                      const hasValidSub =
+                        l.subscription_status === 'ACTIVE' &&
+                        (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      return (
                       <div
                         key={l.id}
                         className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
@@ -3704,22 +3708,39 @@ export default function SuperAdminDashboardPage() {
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                               {l.city || 'Pakistan'}
                             </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                hasValidSub
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                  : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                              }`}
+                            >
+                              {hasValidSub ? 'Sub: ACTIVE' : `Sub: ${l.subscription_status || 'UNSUBSCRIBED'}`}
+                            </span>
                           </div>
                           <p className="text-xs text-slate-300">
-                            Partner: <span className="font-semibold text-white">{l.owner_name || l.host_name || 'Partner'}</span> ·{' '}
-                            {l.owner_phone || l.phone || ''} · Price:{' '}
-                            <span className="font-semibold text-emerald-400">PKR {Number(l.price_per_day || l.price || 0).toLocaleString()}</span>
+                            Partner: <span className="font-semibold text-white">{l.owner_name || l.business_name || 'Partner'}</span> ·{' '}
+                            {l.owner_phone || ''} · Price:{' '}
+                            <span className="font-semibold text-emerald-400">
+                              PKR {Number(l.daily_rate_pkr || l.price_per_day || l.price || 0).toLocaleString()}/day
+                            </span>
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === l.id}
-                            onClick={() => handleDbListingAction(l.id, 'APPROVE')}
-                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            ✓ Approve & Publish
-                          </button>
+                          {hasValidSub ? (
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === l.id}
+                              onClick={() => handleDbListingAction(l.id, 'APPROVE')}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              ✓ Approve &amp; Publish
+                            </button>
+                          ) : (
+                            <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
+                              🔒 Approve/Renew Subscription First
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={subActionBusyId === l.id}
@@ -3730,7 +3751,8 @@ export default function SuperAdminDashboardPage() {
                           </button>
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               )}

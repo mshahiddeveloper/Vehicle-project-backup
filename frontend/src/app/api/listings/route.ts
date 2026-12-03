@@ -77,9 +77,16 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
-          u.subscription_status, u.subscription_expires_at
+          sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
+        LEFT JOIN LATERAL (
+          SELECT status AS subscription_status, expires_at AS subscription_expires_at
+          FROM user_subscriptions
+          WHERE user_id = v.owner_id
+          ORDER BY created_at DESC
+          LIMIT 1
+        ) sub ON true
         WHERE v.owner_id = ${ownerId}::uuid
           AND (${canSeePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
         ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.created_at DESC;
@@ -96,9 +103,16 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
-          u.subscription_status, u.subscription_expires_at
+          sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
+        LEFT JOIN LATERAL (
+          SELECT status AS subscription_status, expires_at AS subscription_expires_at
+          FROM user_subscriptions
+          WHERE user_id = v.owner_id
+          ORDER BY created_at DESC
+          LIMIT 1
+        ) sub ON true
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
           AND LOWER(v.city) = LOWER(${city})
         ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
@@ -116,9 +130,16 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
-          u.subscription_status, u.subscription_expires_at
+          sub.subscription_status, sub.subscription_expires_at
         FROM vehicle_listings v
         LEFT JOIN users u ON u.id = v.owner_id
+        LEFT JOIN LATERAL (
+          SELECT status AS subscription_status, expires_at AS subscription_expires_at
+          FROM user_subscriptions
+          WHERE user_id = v.owner_id
+          ORDER BY created_at DESC
+          LIMIT 1
+        ) sub ON true
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
         ORDER BY (CASE WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
         LIMIT 100;
