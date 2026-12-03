@@ -207,16 +207,17 @@ export default function DriversPage() {
   const isPakistan = !country || country.code === 'PK';
   const [tripType, setTripType] = useState<number>(0); // 0: City, 1: Outstation, 2: Monthly
   const [availOnly, setAvailOnly] = useState<boolean>(false);
-  const [selectedCity, setSelectedCity] = useState<string>('Karachi');
+  const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [searchQuery, setSearchQuery] = useState('');
   const [revealedPhones, setRevealedPhones] = useState<Record<string, boolean>>({});
-  const [drivers, setDrivers] = useState<DriverItem[]>(INITIAL_DRIVERS);
+  const [drivers, setDrivers] = useState<DriverItem[]>([]);
+  const [loadingDrivers, setLoadingDrivers] = useState<boolean>(true);
 
   useEffect(() => {
     fetch('/api/drivers', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.success && Array.isArray(data.drivers) && data.drivers.length > 0) {
+        if (data?.success && Array.isArray(data.drivers)) {
           const mapped: DriverItem[] = data.drivers.map((d: any) => {
             const daily = Number(d.daily_12h_rate_pkr || 3000);
             const out = Number(d.outstation_daily_rate_pkr || 4000);
@@ -241,11 +242,11 @@ export default function DriversPage() {
               whatsapp: (d.driver_phone || d.phone || '923001234567').replace(/\D/g, ''),
             };
           });
-          const seenNames = new Set(mapped.map((m) => m.name.toLowerCase()));
-          setDrivers([...mapped, ...INITIAL_DRIVERS.filter((i) => !seenNames.has(i.name.toLowerCase()))]);
+          setDrivers(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingDrivers(false));
   }, []);
   const [requestModalDriver, setRequestModalDriver] = useState<DriverItem | null>(null);
   const [requestNote, setRequestNote] = useState('');
@@ -257,7 +258,7 @@ export default function DriversPage() {
     if (isListingPaused(d.id, d.phone)) return false;
     if (!d.trips.includes(tripType)) return false;
     if (availOnly && d.avail !== 'Available') return false;
-    if (selectedCity && d.city.toLowerCase() !== selectedCity.toLowerCase()) return false;
+    if (selectedCity && selectedCity !== 'All Cities' && d.city.toLowerCase() !== selectedCity.toLowerCase()) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const matchName = d.name.toLowerCase().includes(q);
@@ -516,6 +517,17 @@ export default function DriversPage() {
         </div>
 
         {/* Drivers Cards Grid */}
+        {loadingDrivers ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 6 }).map((_, sIdx) => (
+              <div key={sIdx} className="border border-[#EEF0F2] rounded-[22px] p-5 bg-white animate-pulse space-y-3">
+                <div className="flex items-center gap-3.5"><div className="w-12 h-12 rounded-2xl bg-slate-200" /><div className="flex-1 space-y-2"><div className="h-4 w-2/3 bg-slate-200 rounded" /><div className="h-3 w-1/2 bg-slate-100 rounded" /></div></div>
+                <div className="h-12 bg-slate-100 rounded-xl" />
+                <div className="h-9 bg-slate-100 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredDrivers.map((d) => {
             const availColors: Record<string, string> = {
@@ -708,6 +720,7 @@ export default function DriversPage() {
             );
           })}
         </div>
+        )}
 
         {/* Footer connector model note */}
         <p className="text-[13px] text-[#667085]">

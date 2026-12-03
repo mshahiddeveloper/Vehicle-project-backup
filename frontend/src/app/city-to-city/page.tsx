@@ -67,6 +67,7 @@ export default function CityToCityPage() {
   const [revealedPhones, setRevealedPhones] = useState<Record<string, boolean>>({});
   const [customRides, setCustomRides] = useState<CityRideItem[]>([]);
   const [remoteRides, setRemoteRides] = useState<CityRideItem[]>([]);
+  const [loadingRides, setLoadingRides] = useState<boolean>(true);
   const [savedRideIds, setSavedRideIds] = useState<string[]>([]);
   const [isCustomerRole, setIsCustomerRole] = useState(false);
 
@@ -137,7 +138,8 @@ export default function CityToCityPage() {
           setRemoteRides(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingRides(false));
 
     const syncSaved = () => {
       const items = getSavedWishlistItems();
@@ -192,7 +194,7 @@ export default function CityToCityPage() {
   };
 
   const allRides: CityRideItem[] = React.useMemo(() => {
-    const merged = [...customRides, ...remoteRides, ...CITY_RIDES_DATA];
+    const merged = [...remoteRides, ...customRides];
     const seen = new Set<string>();
     return merged.filter((item) => {
       if (seen.has(item.id)) return false;
@@ -533,7 +535,17 @@ export default function CityToCityPage() {
         </div>
 
         {/* Rides Grid */}
-        {filteredRides.length === 0 ? (
+        {loadingRides ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 6 }).map((_, sIdx) => (
+              <div key={sIdx} className="p-5 rounded-2xl border border-slate-200 bg-white animate-pulse space-y-3">
+                <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                <div className="h-10 bg-slate-100 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : filteredRides.length === 0 ? (
           <div className="p-10 rounded-2xl border border-dashed border-slate-300 bg-white text-center flex flex-col items-center gap-3">
             <MapPin className="w-10 h-10 text-slate-300" />
             <h3 className="font-heading font-bold text-lg text-slate-800">

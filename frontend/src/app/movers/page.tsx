@@ -25,10 +25,11 @@ export default function MoversPage() {
   const [sizeFilter, setSizeFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [revealedPhones, setRevealedPhones] = useState<Record<string, boolean>>({});
-  const [selectedMoverId, setSelectedMoverId] = useState<string>(MOVERS_DATA[0].id);
+  const [selectedMoverId, setSelectedMoverId] = useState<string>('');
   const [estimatedKm, setEstimatedKm] = useState<number>(15);
   const [helpersCount, setHelpersCount] = useState<number>(2);
-  const [movers, setMovers] = useState<MoverItem[]>(MOVERS_DATA);
+  const [movers, setMovers] = useState<MoverItem[]>([]);
+  const [loadingMovers, setLoadingMovers] = useState<boolean>(true);
   const [savedMoverIds, setSavedMoverIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function MoversPage() {
     fetch('/api/movers', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.success && Array.isArray(data.movers) && data.movers.length > 0) {
+        if (data?.success && Array.isArray(data.movers)) {
           const mapped: MoverItem[] = data.movers.map((m: any) => {
             const base = Number(m.base_rate_pkr || 4500);
             const km = Number(m.per_km_rate_pkr || 120);
@@ -70,11 +71,12 @@ export default function MoversPage() {
               tint: '#F3E6D3',
             };
           });
-          const seenNames = new Set(mapped.map((x) => x.name.toLowerCase()));
-          setMovers([...mapped, ...MOVERS_DATA.filter((d) => !seenNames.has(d.name.toLowerCase()))]);
+          setMovers(mapped);
+          if (mapped[0]?.id) setSelectedMoverId(mapped[0].id);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingMovers(false));
 
     return () => {
       window.removeEventListener('safarpk_saved_updated', syncSaved);
@@ -114,12 +116,27 @@ export default function MoversPage() {
     }
   };
 
-  const selectedMover = movers.find((m) => m.id === selectedMoverId) || movers[0];
+  const selectedMover: MoverItem = movers.find((m) => m.id === selectedMoverId) || movers[0] || {
+    id: 'loading',
+    name: loadingMovers ? 'Loading Movers...' : 'No Mover Selected',
+    category: 'Home Shifting',
+    city: 'Pakistan',
+    trucks: 'Shehzore / Mazda',
+    base: 'Rs. 4,500',
+    baseNum: 4500,
+    km: 'Rs. 120/km',
+    helper: 'Rs. 1,000/helper',
+    tags: [],
+    phone: '',
+    whatsapp: '',
+    rating: 4.8,
+    tint: '#F3E6D3',
+  };
 
   // Dynamic cost calculations matching mover rates
-  const kmRateNum = parseInt(selectedMover.km.replace(/\D/g, ''), 10) || 120;
-  const helperRateNum = parseInt(selectedMover.helper.replace(/\D/g, ''), 10) || 1000;
-  const estimatedCost = selectedMover.baseNum + estimatedKm * kmRateNum + helpersCount * helperRateNum;
+  const kmRateNum = parseInt((selectedMover.km || '120').replace(/\D/g, ''), 10) || 120;
+  const helperRateNum = parseInt((selectedMover.helper || '1000').replace(/\D/g, ''), 10) || 1000;
+  const estimatedCost = (selectedMover.baseNum || 0) + estimatedKm * kmRateNum + helpersCount * helperRateNum;
 
   const filteredMovers = movers.filter((m) => {
     if (isListingPaused(m.id, m.phone)) return false;
@@ -422,7 +439,20 @@ export default function MoversPage() {
 
           {/* Mover Cards */}
           <div className="flex flex-col gap-4">
-            {filteredMovers.map((m) => {
+            {loadingMovers ? (
+              Array.from({ length: 4 }).map((_, sIdx) => (
+                <div key={sIdx} className="p-5 rounded-3xl border border-slate-200 bg-white animate-pulse space-y-3">
+                  <div className="h-4 w-2/3 bg-slate-200 rounded" />
+                  <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                  <div className="h-10 bg-slate-100 rounded-xl" />
+                </div>
+              ))
+            ) : filteredMovers.length === 0 ? (
+              <div className="p-8 text-center bg-white rounded-3xl border border-slate-200 text-xs text-slate-500">
+                No verified moving &amp; cargo partners match your filters yet.
+              </div>
+            ) : (
+            filteredMovers.map((m) => {
               const isSelected = selectedMoverId === m.id;
               return (
                 <div
@@ -567,7 +597,8 @@ export default function MoversPage() {
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
 
           <p className="text-[13px] text-[#667085]">

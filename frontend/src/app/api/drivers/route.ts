@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import { syncFeaturedColumnsAndExpiry, checkPartnerFeaturedQuota } from '@/lib/featuredHelper';
 import {
   jsonError,
   safeApiError,
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
     const includePaused = requestedIncludePaused && canSeePaused;
 
     const sql = getNeonSqlClient();
+    await syncFeaturedColumnsAndExpiry(sql, 'chauffeur_profiles');
 
     let rows;
     if (userId) {
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
           c.id, c.user_id, c.city, c.experience_years, c.languages,
           c.hourly_rate_pkr, c.daily_12h_rate_pkr, c.outstation_daily_rate_pkr,
           c.monthly_rate_pkr, c.duty_status, c.verified_chauffeur,
+          COALESCE(c.is_featured, false) as is_featured, c.featured_activated_at, c.featured_expires_at,
           COALESCE(c.full_name, u.full_name, 'Verified Captain') as name,
           c.full_name, COALESCE(c.phone, u.phone) as driver_phone,
           c.rating, c.vehicle_expertise, c.is_paused, c.bio,
@@ -66,7 +69,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = c.user_id
         WHERE (c.user_id = ${userId}::uuid OR c.id = ${userId}::uuid)
           AND (${canSeePaused} OR (COALESCE(c.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY c.created_at DESC;
+        ORDER BY COALESCE(c.is_featured, false) DESC, c.featured_activated_at DESC NULLS LAST, c.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
       rows = await sql`
@@ -74,6 +77,7 @@ export async function GET(req: NextRequest) {
           c.id, c.user_id, c.city, c.experience_years, c.languages,
           c.hourly_rate_pkr, c.daily_12h_rate_pkr, c.outstation_daily_rate_pkr,
           c.monthly_rate_pkr, c.duty_status, c.verified_chauffeur,
+          COALESCE(c.is_featured, false) as is_featured, c.featured_activated_at, c.featured_expires_at,
           COALESCE(c.full_name, u.full_name, 'Verified Captain') as name,
           c.full_name, COALESCE(c.phone, u.phone) as driver_phone,
           c.rating, c.vehicle_expertise, c.is_paused, c.bio,
@@ -86,7 +90,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = c.user_id
         WHERE (${includePaused} OR (COALESCE(c.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
           AND LOWER(c.city) = LOWER(${city})
-        ORDER BY c.rating DESC NULLS LAST, c.created_at DESC
+        ORDER BY COALESCE(c.is_featured, false) DESC, c.featured_activated_at DESC NULLS LAST, c.created_at DESC
         LIMIT 100;
       `;
     } else {
@@ -95,6 +99,7 @@ export async function GET(req: NextRequest) {
           c.id, c.user_id, c.city, c.experience_years, c.languages,
           c.hourly_rate_pkr, c.daily_12h_rate_pkr, c.outstation_daily_rate_pkr,
           c.monthly_rate_pkr, c.duty_status, c.verified_chauffeur,
+          COALESCE(c.is_featured, false) as is_featured, c.featured_activated_at, c.featured_expires_at,
           COALESCE(c.full_name, u.full_name, 'Verified Captain') as name,
           c.full_name, COALESCE(c.phone, u.phone) as driver_phone,
           c.rating, c.vehicle_expertise, c.is_paused, c.bio,
@@ -106,7 +111,7 @@ export async function GET(req: NextRequest) {
         FROM chauffeur_profiles c
         LEFT JOIN users u ON u.id = c.user_id
         WHERE (${includePaused} OR (COALESCE(c.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY c.rating DESC NULLS LAST, c.created_at DESC
+        ORDER BY COALESCE(c.is_featured, false) DESC, c.featured_activated_at DESC NULLS LAST, c.created_at DESC
         LIMIT 100;
       `;
     }
@@ -310,7 +315,7 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { id, dutyStatus, isPaused, verifiedChauffeur, hourlyRatePkr, daily12hRatePkr, outstationDailyRatePkr, monthlyRatePkr, unavailableDates, bio } =
+    const { id, dutyStatus, isPaused, isFeatured, verifiedChauffeur, hourlyRatePkr, daily12hRatePkr, outstationDailyRatePkr, monthlyRatePkr, unavailableDates, bio } =
       body as Record<string, unknown>;
 
     if (id !== undefined && !isValidUuid(id)) {
@@ -327,6 +332,38 @@ export async function PATCH(req: NextRequest) {
 
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
     const sql = getNeonSqlClient();
+    await syncFeaturedColumnsAndExpiry(sql, 'chauffeur_profiles');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, id ? String(id) : undefined);
+        if (!qCheck.ok) {
+          return jsonError(qCheck.error, qCheck.status);
+        }
+        const featRows = await sql`
+          UPDATE chauffeur_profiles
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE ((${Boolean(id)} AND id = ${id ? String(id) : null}::uuid) OR (${!id} AND user_id = ${session.id}::uuid))
+            AND user_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Driver profile not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, driver: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE chauffeur_profiles
+          SET is_featured = false, updated_at = NOW()
+          WHERE ((${Boolean(id)} AND id = ${id ? String(id) : null}::uuid) OR (${!id} AND user_id = ${session.id}::uuid))
+            AND user_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Driver profile not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, driver: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
 
     const cleanUnavailable = Array.isArray(unavailableDates)
       ? unavailableDates.map((d) => sanitizePlainText(d, 30)).filter(Boolean).slice(0, 365)

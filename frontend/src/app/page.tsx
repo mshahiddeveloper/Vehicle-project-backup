@@ -294,9 +294,14 @@ export default function HomePage() {
     setVisibleCount(12);
   };
 
-  // Live Neon DB Car Listings + Featured Ads State
+  // Live Neon DB Car Listings + All Service Categories + Featured Ads State
   const [dbCars, setDbCars] = useState<any[]>([]);
+  const [dbDrivers, setDbDrivers] = useState<any[]>([]);
+  const [dbRides, setDbRides] = useState<any[]>([]);
+  const [dbShuttles, setDbShuttles] = useState<any[]>([]);
+  const [dbMovers, setDbMovers] = useState<any[]>([]);
   const [loadingDbCars, setLoadingDbCars] = useState<boolean>(true);
+  const [loadingDbServices, setLoadingDbServices] = useState<boolean>(true);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -337,6 +342,113 @@ export default function HomePage() {
         })
         .catch(() => {})
         .finally(() => setLoadingDbCars(false));
+
+      Promise.all([
+        fetch(`/api/drivers?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`/api/intercity?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`/api/shuttles?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`/api/movers?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ])
+        .then(([dRes, iRes, sRes, mRes]) => {
+          if (dRes?.success && Array.isArray(dRes.drivers)) {
+            setDbDrivers(
+              dRes.drivers.map((d: any) => ({
+                id: String(d.id),
+                name: String(d.name || d.full_name || 'Verified Captain'),
+                city: String(d.city || 'Karachi'),
+                exp: `${d.experience_years || 5}+ yrs`,
+                langs: Array.isArray(d.languages) ? d.languages.join(', ') : (d.languages || 'Urdu, English'),
+                day: Number(d.daily_12h_rate_pkr || 3000),
+                mon: Number(d.monthly_rate_pkr || 60000),
+                out: Number(d.outstation_daily_rate_pkr || 4000),
+                ver: Boolean(d.verified_chauffeur || d.kyc_status === 'VERIFIED'),
+                rating: Number(d.rating || 4.8),
+                tags: Array.isArray(d.vehicle_expertise) ? d.vehicle_expertise : ['Sedan', 'Automatic'],
+                category: d.outstation_available ? 'Long-trip & motorway' : 'Daily city',
+                phone: String(d.driver_phone || '+92 300 1234567'),
+                whatsapp: String(d.driver_phone || '923001234567').replace(/\D/g, ''),
+                isFeaturedDb: Boolean(d.is_featured),
+                featuredActivatedAt: d.featured_activated_at || null,
+                createdAt: d.created_at || null,
+              }))
+            );
+          }
+          if (iRes?.success && Array.isArray(iRes.trips)) {
+            setDbRides(
+              iRes.trips.map((t: any) => ({
+                id: String(t.id),
+                fromCity: String(t.origin_city || ''),
+                toCity: String(t.destination_city || ''),
+                via: String(t.route_via || 'Motorway'),
+                car: String(t.vehicle_type || 'Sedan'),
+                bag: '2 Bags',
+                time: t.departure_time ? new Date(t.departure_time).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Flexible',
+                duration: 'Direct Route',
+                one: Number(t.full_car_fare_pkr || t.per_seat_fare_pkr || 5000),
+                ret: Number((t.full_car_fare_pkr || 5000) * 1.8),
+                ver: true,
+                tags: [t.booking_mode === 'SEAT_SHARING' ? `${t.available_seats} Seats Left` : 'Full Car', 'AC'],
+                category: t.booking_mode === 'SEAT_SHARING' ? 'Seat Sharing (Carpool)' : 'Private Car (Full Vehicle)',
+                op: String(t.operator_name || t.provider_name || 'Verified Operator'),
+                phone: String(t.phone || t.provider_phone || '+92 300 1234567'),
+                whatsapp: String(t.phone || t.provider_phone || '923001234567').replace(/\D/g, ''),
+                rideType: t.booking_mode || 'BOTH',
+                availableSeats: Number(t.available_seats ?? 3),
+                totalSeats: Number(t.total_seats ?? 4),
+                pricePerSeat: Number(t.per_seat_fare_pkr || 1500),
+                rating: Number(t.rating || 4.8),
+                isFeaturedDb: Boolean(t.is_featured),
+                featuredActivatedAt: t.featured_activated_at || null,
+                createdAt: t.created_at || null,
+              }))
+            );
+          }
+          if (sRes?.success && Array.isArray(sRes.shuttles)) {
+            setDbShuttles(
+              sRes.shuttles.map((s: any) => ({
+                id: String(s.id),
+                city: String(s.city || 'Karachi'),
+                from: Array.isArray(s.pickup_stops) && s.pickup_stops[0] ? s.pickup_stops[0] : (s.route_name || s.city || ''),
+                to: Array.isArray(s.dropoff_stops) && s.dropoff_stops[0] ? s.dropoff_stops[0] : 'Main Corridor',
+                stops: [...(Array.isArray(s.pickup_stops) ? s.pickup_stops : []), ...(Array.isArray(s.dropoff_stops) ? s.dropoff_stops : [])],
+                veh: String(s.vehicle_model || 'AC Hiace Van'),
+                time: `${s.morning_departure_time || '07:30 AM'} - ${s.evening_return_time || '05:30 PM'}`,
+                seats: `${s.available_seats ?? 5} seats left`,
+                mon: Number(s.monthly_fare_pkr || 12000),
+                op: String(s.operator || s.operator_name || 'Verified Shuttle'),
+                tags: [s.ac_status || 'AC', s.category || 'Commuter'],
+                category: String(s.category || 'Office'),
+                phone: String(s.operator_phone || s.phone || '+92 300 1234567'),
+                whatsapp: String(s.operator_phone || s.phone || '923001234567').replace(/\D/g, ''),
+                isFeaturedDb: Boolean(s.is_featured),
+                featuredActivatedAt: s.featured_activated_at || null,
+                createdAt: s.created_at || null,
+              }))
+            );
+          }
+          if (mRes?.success && Array.isArray(mRes.movers)) {
+            setDbMovers(
+              mRes.movers.map((m: any) => ({
+                id: String(m.id),
+                name: String(m.company_name || 'Verified Mover'),
+                city: String(m.city || 'Karachi'),
+                trucks: String(m.trucks || m.truck_type || 'Shehzore / Mazda'),
+                base: Number(m.base_rate_pkr || 8000),
+                perKm: Number(m.per_km_rate_pkr || 120),
+                ver: Boolean(m.verified_mover),
+                rating: Number(m.rating || 4.8),
+                tags: Array.isArray(m.features) ? m.features : ['Trained Helpers', 'Safe Packing'],
+                category: String(m.category || 'Home shifting'),
+                phone: String(m.phone || m.owner_phone || '+92 300 1234567'),
+                whatsapp: String(m.phone || m.owner_phone || '923001234567').replace(/\D/g, ''),
+                isFeaturedDb: Boolean(m.is_featured),
+                featuredActivatedAt: m.featured_activated_at || null,
+                createdAt: m.created_at || null,
+              }))
+            );
+          }
+        })
+        .finally(() => setLoadingDbServices(false));
     };
 
     loadLiveListings();
@@ -842,9 +954,9 @@ export default function HomePage() {
       });
   }, [dbCars, selectedCategory, searchWhere, featuredIds]);
 
-  // 2. Real-time drivers filter
+  // 2. Real-time drivers filter (100% live Neon DB — NO dummy fallback)
   const filteredDrivers = useMemo(() => {
-    return DRIVERS_DATA.filter((driver) => {
+    return dbDrivers.filter((driver) => {
       if (selectedCategory !== 'All drivers') {
         if (driver.category !== selectedCategory) return false;
       }
@@ -854,42 +966,48 @@ export default function HomePage() {
         if (!tokens.every((tok) => searchable.includes(tok))) return false;
       }
       return true;
-    }).sort((a, b) => sortByFeatured(a.id, b.id));
-  }, [selectedCategory, searchWhere, featuredIds]);
+    }).sort((a, b) => {
+      const aFeat = Boolean(a.isFeaturedDb || featuredIds.includes(a.id));
+      const bFeat = Boolean(b.isFeaturedDb || featuredIds.includes(b.id));
+      if (aFeat !== bFeat) return aFeat ? -1 : 1;
+      if (aFeat && bFeat) {
+        const aTs = a.featuredActivatedAt ? new Date(a.featuredActivatedAt).getTime() : 0;
+        const bTs = b.featuredActivatedAt ? new Date(b.featuredActivatedAt).getTime() : 0;
+        if (aTs !== bTs) return bTs - aTs;
+      }
+      return sortByFeatured(a.id, b.id);
+    });
+  }, [dbDrivers, selectedCategory, searchWhere, featuredIds]);
 
-  // Combined dynamic intercity rides (seeded + lister-published custom rides)
+  // Combined dynamic intercity rides (100% live Neon DB — NO dummy fallback)
   const allCityRides = useMemo(() => {
-    const list = [...customCityRides, ...CITY_RIDES_DATA];
+    const list = [...dbRides, ...customCityRides];
     const seen = new Set<string>();
     return list.filter((item) => {
       if (seen.has(item.id)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [customCityRides]);
+  }, [dbRides, customCityRides]);
 
   // 3. Real-time city rides filter (supports From City, To City, Seat Sharing vs Full Car, and Date)
   const filteredRides = useMemo(() => {
     return allCityRides.filter((ride) => {
       if (isListingPaused(ride.id, ride.op) || isListingPaused(ride.id, ride.phone)) return false;
-      // 1. From City filter
       if (c2cFromCity.trim()) {
         const qFrom = c2cFromCity.toLowerCase().trim();
         if (!ride.fromCity.toLowerCase().includes(qFrom)) return false;
       }
-      // 2. To City filter
       if (c2cToCity.trim()) {
         const qTo = c2cToCity.toLowerCase().trim();
         if (!ride.toCity.toLowerCase().includes(qTo)) return false;
       }
-      // 3. Ride Type filter (Seat Sharing vs Full Car)
       if (c2cRideType === 'SEAT_SHARING') {
         if (ride.rideType === 'FULL_CAR') return false;
         if (ride.availableSeats !== undefined && ride.availableSeats <= 0) return false;
       } else if (c2cRideType === 'FULL_CAR') {
         if (ride.rideType === 'SEAT_SHARING') return false;
       }
-      // 4. Category filter
       if (selectedCategory !== 'All routes') {
         if (selectedCategory === 'Seat Sharing (Carpool)') {
           if (ride.rideType !== 'SEAT_SHARING' && ride.rideType !== 'BOTH') return false;
@@ -900,16 +1018,20 @@ export default function HomePage() {
         }
       }
       return true;
-    }).sort((a, b) => sortByFeatured(a.id, b.id));
+    }).sort((a, b) => {
+      const aFeat = Boolean((a as any).isFeaturedDb || featuredIds.includes(a.id));
+      const bFeat = Boolean((b as any).isFeaturedDb || featuredIds.includes(b.id));
+      if (aFeat !== bFeat) return aFeat ? -1 : 1;
+      return sortByFeatured(a.id, b.id);
+    });
   }, [allCityRides, c2cFromCity, c2cToCity, c2cRideType, selectedCategory, featuredIds]);
 
-  // 4. Real-time shuttles filter (Supports route corridor and intermediate stops matching)
+  // 4. Real-time shuttles filter (100% live Neon DB — NO dummy fallback)
   const filteredShuttles = useMemo(() => {
-    return SHUTTLES_DATA.filter((shuttle) => {
+    return dbShuttles.filter((shuttle) => {
       if (selectedCategory !== 'All shuttles') {
         if (shuttle.category !== selectedCategory) return false;
       }
-      // Route matching by city, pickup stop, and drop-off stop along corridor
       if (shuttleCity || shuttlePickupArea || shuttleDropArea) {
         const matches = matchesShuttleRoute(
           shuttle,
@@ -919,24 +1041,28 @@ export default function HomePage() {
         );
         if (!matches) return false;
       }
-      // General keyword search fallback
       if (searchWhere.trim() && !shuttlePickupArea && !shuttleDropArea) {
         const q = searchWhere.toLowerCase().trim();
         const matchCity = shuttle.city.toLowerCase().includes(q);
         const matchFrom = shuttle.from.toLowerCase().includes(q);
         const matchTo = shuttle.to.toLowerCase().includes(q);
         const matchOp = shuttle.op.toLowerCase().includes(q);
-        const matchTags = shuttle.tags.some((t) => t.toLowerCase().includes(q));
-        const matchStops = (shuttle.stops || []).some((st) => st.toLowerCase().includes(q));
+        const matchTags = shuttle.tags.some((t: string) => t.toLowerCase().includes(q));
+        const matchStops = (shuttle.stops || []).some((st: string) => st.toLowerCase().includes(q));
         if (!matchCity && !matchFrom && !matchTo && !matchOp && !matchTags && !matchStops) return false;
       }
       return true;
-    }).sort((a, b) => sortByFeatured(a.id, b.id));
-  }, [selectedCategory, shuttleCity, shuttlePickupArea, shuttleDropArea, searchWhere, featuredIds]);
+    }).sort((a, b) => {
+      const aFeat = Boolean(a.isFeaturedDb || featuredIds.includes(a.id));
+      const bFeat = Boolean(b.isFeaturedDb || featuredIds.includes(b.id));
+      if (aFeat !== bFeat) return aFeat ? -1 : 1;
+      return sortByFeatured(a.id, b.id);
+    });
+  }, [dbShuttles, selectedCategory, shuttleCity, shuttlePickupArea, shuttleDropArea, searchWhere, featuredIds]);
 
-  // 5. Real-time movers filter
+  // 5. Real-time movers filter (100% live Neon DB — NO dummy fallback)
   const filteredMovers = useMemo(() => {
-    return MOVERS_DATA.filter((mover) => {
+    return dbMovers.filter((mover) => {
       if (selectedCategory !== 'All movers') {
         if (mover.category !== selectedCategory) return false;
       }
@@ -945,12 +1071,17 @@ export default function HomePage() {
         const matchCity = mover.city.toLowerCase().includes(q);
         const matchName = mover.name.toLowerCase().includes(q);
         const matchTrucks = mover.trucks.toLowerCase().includes(q);
-        const matchTags = mover.tags.some((t) => t.toLowerCase().includes(q));
+        const matchTags = mover.tags.some((t: string) => t.toLowerCase().includes(q));
         if (!matchCity && !matchName && !matchTrucks && !matchTags) return false;
       }
       return true;
-    }).sort((a, b) => sortByFeatured(a.id, b.id));
-  }, [selectedCategory, searchWhere, featuredIds]);
+    }).sort((a, b) => {
+      const aFeat = Boolean(a.isFeaturedDb || featuredIds.includes(a.id));
+      const bFeat = Boolean(b.isFeaturedDb || featuredIds.includes(b.id));
+      if (aFeat !== bFeat) return aFeat ? -1 : 1;
+      return sortByFeatured(a.id, b.id);
+    });
+  }, [dbMovers, selectedCategory, searchWhere, featuredIds]);
 
   const currentTotal = useMemo(() => {
     switch (activeService) {
@@ -2329,10 +2460,19 @@ export default function HomePage() {
 
           {/* SERVICE 1: HIRE A DRIVER */}
           {activeService === 1 && (
-            filteredDrivers.length > 0 ? (
+            loadingDbServices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div key={sIdx} className="bg-white rounded-3xl p-5 border border-slate-100 shadow-2xs animate-pulse space-y-3">
+                    <div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-slate-200" /><div className="flex-1 space-y-2"><div className="h-4 w-2/3 bg-slate-200 rounded" /><div className="h-3 w-1/2 bg-slate-100 rounded" /></div></div>
+                    <div className="h-10 bg-slate-100 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredDrivers.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredDrivers.slice(0, visibleCount).map((driver) => {
-                  const isFeatured = featuredIds.includes(driver.id);
+                  const isFeatured = Boolean((driver as any).isFeaturedDb || featuredIds.includes(driver.id));
                   const slotIdx = featuredIds.indexOf(driver.id);
                   return (
                     <div
@@ -2502,10 +2642,20 @@ export default function HomePage() {
 
           {/* SERVICE 2: CITY TO CITY */}
           {activeService === 2 && (
-            filteredRides.length > 0 ? (
+            loadingDbServices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div key={sIdx} className="bg-white rounded-3xl p-5 border border-slate-100 shadow-2xs animate-pulse space-y-3">
+                    <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                    <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                    <div className="h-10 bg-slate-100 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredRides.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredRides.slice(0, visibleCount).map((ride) => {
-                  const isFeatured = featuredIds.includes(ride.id);
+                  const isFeatured = Boolean((ride as any).isFeaturedDb || featuredIds.includes(ride.id));
                   const slotIdx = featuredIds.indexOf(ride.id);
                   return (
                     <div
@@ -2712,7 +2862,17 @@ export default function HomePage() {
 
           {/* SERVICE 3: PICK & DROP SHUTTLES */}
           {activeService === 3 && (
-            filteredShuttles.length > 0 ? (
+            loadingDbServices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div key={sIdx} className="bg-white rounded-3xl p-5 border border-slate-100 shadow-2xs animate-pulse space-y-3">
+                    <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                    <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                    <div className="h-10 bg-slate-100 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredShuttles.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredShuttles.slice(0, visibleCount).map((shuttle) => {
                   const isFeatured = featuredIds.includes(shuttle.id);
@@ -2894,10 +3054,20 @@ export default function HomePage() {
 
           {/* SERVICE 4: HOME SHIFTING MOVERS */}
           {activeService === 4 && (
-            filteredMovers.length > 0 ? (
+            loadingDbServices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div key={sIdx} className="bg-white rounded-3xl p-5 border border-slate-100 shadow-2xs animate-pulse space-y-3">
+                    <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                    <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                    <div className="h-10 bg-slate-100 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredMovers.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredMovers.slice(0, visibleCount).map((mover) => {
-                  const isFeatured = featuredIds.includes(mover.id);
+                  const isFeatured = Boolean((mover as any).isFeaturedDb || featuredIds.includes(mover.id));
                   const slotIdx = featuredIds.indexOf(mover.id);
                   return (
                     <div

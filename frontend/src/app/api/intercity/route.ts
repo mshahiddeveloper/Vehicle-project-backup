@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import { syncFeaturedColumnsAndExpiry, checkPartnerFeaturedQuota } from '@/lib/featuredHelper';
 import {
   NO_STORE_HEADERS,
   jsonError,
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
     const cleanDest = destination ? sanitizePlainText(destination, 50) : null;
 
     const sql = getNeonSqlClient();
+    await syncFeaturedColumnsAndExpiry(sql, 'intercity_trips');
 
     let trips;
     if (providerId) {
@@ -56,6 +58,7 @@ export async function GET(req: NextRequest) {
           t.departure_time, t.vehicle_type, t.total_seats, t.available_seats,
           t.per_seat_fare_pkr, t.full_car_fare_pkr, t.booking_mode, t.rating,
           t.is_paused, t.status, t.created_at,
+          COALESCE(t.is_featured, false) as is_featured, t.featured_activated_at, t.featured_expires_at,
           COALESCE(t.operator_name, u.business_name, u.full_name) as operator_name,
           COALESCE(t.phone, u.phone) as phone,
           u.full_name as provider_name, u.phone as provider_phone
@@ -63,7 +66,7 @@ export async function GET(req: NextRequest) {
         JOIN users u ON u.id = t.provider_id
         WHERE t.provider_id = ${providerId}::uuid
           AND (${canSeePaused} OR (COALESCE(t.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY t.departure_time ASC;
+        ORDER BY COALESCE(t.is_featured, false) DESC, t.featured_activated_at DESC NULLS LAST, t.created_at DESC;
       `;
     } else if (cleanOrigin && cleanDest) {
       trips = await sql`
@@ -72,6 +75,7 @@ export async function GET(req: NextRequest) {
           t.departure_time, t.vehicle_type, t.total_seats, t.available_seats,
           t.per_seat_fare_pkr, t.full_car_fare_pkr, t.booking_mode, t.rating,
           t.is_paused, t.status, t.created_at,
+          COALESCE(t.is_featured, false) as is_featured, t.featured_activated_at, t.featured_expires_at,
           COALESCE(t.operator_name, u.business_name, u.full_name) as operator_name,
           COALESCE(t.phone, u.phone) as phone,
           u.full_name as provider_name, u.phone as provider_phone
@@ -82,7 +86,7 @@ export async function GET(req: NextRequest) {
           AND t.status = 'SCHEDULED'
           AND t.available_seats > 0
           AND (${includePaused} OR (COALESCE(t.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY t.departure_time ASC;
+        ORDER BY COALESCE(t.is_featured, false) DESC, t.featured_activated_at DESC NULLS LAST, t.created_at DESC;
       `;
     } else if (cleanOrigin) {
       trips = await sql`
@@ -91,6 +95,7 @@ export async function GET(req: NextRequest) {
           t.departure_time, t.vehicle_type, t.total_seats, t.available_seats,
           t.per_seat_fare_pkr, t.full_car_fare_pkr, t.booking_mode, t.rating,
           t.is_paused, t.status, t.created_at,
+          COALESCE(t.is_featured, false) as is_featured, t.featured_activated_at, t.featured_expires_at,
           COALESCE(t.operator_name, u.business_name, u.full_name) as operator_name,
           COALESCE(t.phone, u.phone) as phone,
           u.full_name as provider_name, u.phone as provider_phone
@@ -100,7 +105,7 @@ export async function GET(req: NextRequest) {
           AND t.status = 'SCHEDULED'
           AND t.available_seats > 0
           AND (${includePaused} OR (COALESCE(t.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY t.departure_time ASC;
+        ORDER BY COALESCE(t.is_featured, false) DESC, t.featured_activated_at DESC NULLS LAST, t.created_at DESC;
       `;
     } else {
       trips = await sql`
@@ -109,6 +114,7 @@ export async function GET(req: NextRequest) {
           t.departure_time, t.vehicle_type, t.total_seats, t.available_seats,
           t.per_seat_fare_pkr, t.full_car_fare_pkr, t.booking_mode, t.rating,
           t.is_paused, t.status, t.created_at,
+          COALESCE(t.is_featured, false) as is_featured, t.featured_activated_at, t.featured_expires_at,
           COALESCE(t.operator_name, u.business_name, u.full_name) as operator_name,
           COALESCE(t.phone, u.phone) as phone,
           u.full_name as provider_name, u.phone as provider_phone
@@ -117,7 +123,7 @@ export async function GET(req: NextRequest) {
         WHERE t.status = 'SCHEDULED'
           AND t.available_seats > 0
           AND (${includePaused} OR (COALESCE(t.is_paused, false) = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY t.departure_time ASC
+        ORDER BY COALESCE(t.is_featured, false) DESC, t.featured_activated_at DESC NULLS LAST, t.created_at DESC
         LIMIT 100;
       `;
     }
@@ -247,6 +253,7 @@ export async function PATCH(req: NextRequest) {
     const {
       id,
       isPaused,
+      isFeatured,
       status,
       availableSeats,
       perSeatFarePkr,
@@ -275,6 +282,32 @@ export async function PATCH(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'intercity_trips');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE intercity_trips
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day'))
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, trip: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE intercity_trips SET is_featured = false
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, trip: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
 
     const updated = await sql`
       UPDATE intercity_trips
@@ -322,6 +355,32 @@ export async function DELETE(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'intercity_trips');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE intercity_trips
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day'))
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, trip: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE intercity_trips SET is_featured = false
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, trip: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
     const del = await sql`
       DELETE FROM intercity_trips
       WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)

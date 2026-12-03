@@ -78,6 +78,8 @@ function DriverDashboardContent() {
   const { country } = useCountry();
   const searchParams = useSearchParams();
   const isPakistan = !country || country.code === 'PK';
+  const [featuredQuotaLimit, setFeaturedQuotaLimit] = useState<number>(0);
+  const [isDriverFeatured, setIsDriverFeatured] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<
     'overview' | 'analytics' | 'availability' | 'rates' | 'requests' | 'chats' | 'documents' | 'reviews' | 'subscription'
   >('overview');
@@ -179,6 +181,25 @@ function DriverDashboardContent() {
     }
 
     setCurrentUser(user);
+    fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((subData) => {
+        if (subData?.success && Array.isArray(subData.subscriptions)) {
+          const activeSub = subData.subscriptions.find(
+            (s: any) => s.status === 'ACTIVE' && (!s.expires_at || new Date(s.expires_at) > new Date())
+          );
+          setFeaturedQuotaLimit(Number(activeSub?.featured_quota || 0));
+        }
+      })
+      .catch(() => {});
+    fetch(`/api/drivers?userId=${encodeURIComponent(user.id)}&includePaused=true&t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((dData) => {
+        if (dData?.success && Array.isArray(dData.drivers) && dData.drivers[0]) {
+          setIsDriverFeatured(Boolean(dData.drivers[0].is_featured));
+        }
+      })
+      .catch(() => {});
     if (user.name) {
       setDriverName(user.name);
       setEditDriverName(user.name);
@@ -1068,6 +1089,46 @@ function DriverDashboardContent() {
                 {availabilityNotice && (
                   <div className="p-3 rounded-xl bg-white/10 text-white text-xs font-bold border border-white/20">
                     {availabilityNotice}
+                  </div>
+                )}
+
+                {(isDriverFeatured || featuredQuotaLimit > 0) && (
+                  <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-xs text-amber-200 font-semibold">
+                      ★ Featured Profile Spotlight ({isDriverFeatured ? '1' : '0'}/{featuredQuotaLimit} slots used)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextFeat = !isDriverFeatured;
+                        const res = await fetch('/api/drivers', {
+                          method: 'PATCH',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ isFeatured: nextFeat }),
+                        });
+                        const data = await res.json().catch(() => null);
+                        if (!res.ok || !data?.success) {
+                          setAvailabilityNotice(`⚠️ ${data?.error || 'Could not update Featured status.'}`);
+                          setTimeout(() => setAvailabilityNotice(null), 4000);
+                          return;
+                        }
+                        setIsDriverFeatured(nextFeat);
+                        setAvailabilityNotice(
+                          nextFeat
+                            ? '★ Your Driver Profile is now Featured at the top of Hire a Driver!'
+                            : 'Removed Driver Profile from Featured spotlight.'
+                        );
+                        setTimeout(() => setAvailabilityNotice(null), 4000);
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                        isDriverFeatured
+                          ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-md'
+                          : 'bg-amber-300 hover:bg-amber-200 text-slate-950'
+                      }`}
+                    >
+                      {isDriverFeatured ? '★ Featured (Click to Unfeature)' : '★ Feature My Profile'}
+                    </button>
                   </div>
                 )}
               </div>

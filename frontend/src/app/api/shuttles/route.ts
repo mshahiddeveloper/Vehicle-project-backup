@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import { syncFeaturedColumnsAndExpiry, checkPartnerFeaturedQuota } from '@/lib/featuredHelper';
 import {
   jsonError,
   safeApiError,
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
     const includeInactive = requestedIncludeInactive && canSeeInactive;
 
     const sql = getNeonSqlClient();
+    await syncFeaturedColumnsAndExpiry(sql, 'shuttle_routes');
 
     let rows;
     if (providerId) {
@@ -54,7 +56,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = s.provider_id
         WHERE s.provider_id = ${providerId}::uuid
           AND (${canSeeInactive} OR (s.is_active = true AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY s.created_at DESC;
+        ORDER BY COALESCE(s.is_featured, false) DESC, s.featured_activated_at DESC NULLS LAST, s.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
       rows = await sql`
@@ -66,7 +68,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = s.provider_id
         WHERE (${includeInactive} OR (s.is_active = true AND COALESCE(u.is_blocked, false) = false))
           AND LOWER(s.city) = LOWER(${city})
-        ORDER BY s.created_at DESC
+        ORDER BY COALESCE(s.is_featured, false) DESC, s.featured_activated_at DESC NULLS LAST, s.created_at DESC
         LIMIT 100;
       `;
     } else {
@@ -78,7 +80,7 @@ export async function GET(req: NextRequest) {
         FROM shuttle_routes s
         LEFT JOIN users u ON u.id = s.provider_id
         WHERE (${includeInactive} OR (s.is_active = true AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY s.created_at DESC
+        ORDER BY COALESCE(s.is_featured, false) DESC, s.featured_activated_at DESC NULLS LAST, s.created_at DESC
         LIMIT 100;
       `;
     }
@@ -211,6 +213,7 @@ export async function PATCH(req: NextRequest) {
     const {
       id,
       isActive,
+      isFeatured,
       availableSeats,
       totalSeats,
       monthlyFarePkr,
@@ -233,6 +236,33 @@ export async function PATCH(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'shuttle_routes');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE shuttle_routes
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, shuttle: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE shuttle_routes SET is_featured = false, updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, shuttle: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
 
     const cleanPickup = Array.isArray(pickupStops)
       ? pickupStops.map((s) => sanitizePlainText(s, 100)).filter(Boolean).slice(0, 30)
@@ -294,6 +324,33 @@ export async function DELETE(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'shuttle_routes');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE shuttle_routes
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, shuttle: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE shuttle_routes SET is_featured = false, updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, shuttle: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
     const del = await sql`
       DELETE FROM shuttle_routes
       WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)

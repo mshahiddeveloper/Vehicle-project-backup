@@ -82,6 +82,7 @@ export default function ShuttlesPage() {
   const [requestedIds, setRequestedIds] = useState<Record<string, boolean>>({});
   const [savedShuttleIds, setSavedShuttleIds] = useState<string[]>([]);
   const [dbShuttles, setDbShuttles] = useState<ShuttleItem[]>([]);
+  const [loadingShuttles, setLoadingShuttles] = useState<boolean>(true);
 
   useEffect(() => {
     const syncSaved = () => {
@@ -128,7 +129,8 @@ export default function ShuttlesPage() {
           setDbShuttles(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingShuttles(false));
 
     return () => {
       window.removeEventListener('safarpk_saved_updated', syncSaved);
@@ -178,9 +180,9 @@ export default function ShuttlesPage() {
     return CITY_COMMUTE_AREAS[selectedCity] || CITY_COMMUTE_AREAS['Karachi'] || [];
   }, [selectedCity]);
 
-  // Intermediate Stop Corridor Matching & Filtering (Neon DB + Catalog)
+  // Live Neon DB Shuttle Routes only (NO dummy fallback)
   const filteredShuttles = useMemo(() => {
-    const combined = [...dbShuttles, ...SHUTTLES_DATA];
+    const combined = dbShuttles;
     return combined.filter((shuttle) => {
       if (isListingPaused(shuttle.id, shuttle.phone)) return false;
       // 1. Audience / Gender filter
@@ -550,7 +552,15 @@ export default function ShuttlesPage() {
 
         {/* Route Cards */}
         <div className="flex flex-col gap-4">
-          {filteredShuttles.length === 0 ? (
+          {loadingShuttles ? (
+            Array.from({ length: 4 }).map((_, sIdx) => (
+              <div key={sIdx} className="p-5 rounded-3xl border border-slate-200 bg-white animate-pulse space-y-3">
+                <div className="h-4 w-2/3 bg-slate-200 rounded" />
+                <div className="h-3 w-1/2 bg-slate-100 rounded" />
+                <div className="h-10 bg-slate-100 rounded-xl" />
+              </div>
+            ))
+          ) : filteredShuttles.length === 0 ? (
             <div className="text-center py-12 bg-slate-50 border border-slate-200 rounded-3xl p-6">
               <Bus className="w-12 h-12 text-slate-400 mx-auto mb-3" />
               <h3 className="font-heading font-extrabold text-base text-slate-900 mb-1">

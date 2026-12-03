@@ -408,6 +408,7 @@ export default function ServiceProviderDashboardPage() {
 
   // Provider Mode: Distinguish Pick & Drop Shuttles vs Commercial Cargo/Shifting
   const [providerMode, setProviderMode] = useState<'ALL' | 'PICK_AND_DROP' | 'COMMERCIAL_CARGO'>('ALL');
+  const [featuredQuotaLimit, setFeaturedQuotaLimit] = useState<number>(0);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -471,6 +472,17 @@ export default function ServiceProviderDashboardPage() {
 
     if (user && user.role === 'PROVIDER') {
       setCurrentUser(user);
+      fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((subData) => {
+          if (subData?.success && Array.isArray(subData.subscriptions)) {
+            const activeSub = subData.subscriptions.find(
+              (s: any) => s.status === 'ACTIVE' && (!s.expires_at || new Date(s.expires_at) > new Date())
+            );
+            setFeaturedQuotaLimit(Number(activeSub?.featured_quota || 0));
+          }
+        })
+        .catch(() => {});
       if (user.businessName) setCompanyName(user.businessName);
       if (user.name) setManagerName(user.name);
       if (user.phone) setContactPhone(user.phone);
@@ -2797,6 +2809,38 @@ export default function ServiceProviderDashboardPage() {
                           >
                             {r.status === 'ACTIVE' ? 'Pause Route' : 'Make Active'}
                           </button>
+                          {(() => {
+                            const isFeat = Boolean((r as any).isFeatured || (r as any).is_featured);
+                            const usedFeat = routes.filter((item: any) => Boolean(item.isFeatured || item.is_featured)).length;
+                            if (r.status !== 'ACTIVE' || (!isFeat && usedFeat >= featuredQuotaLimit)) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextFeat = !isFeat;
+                                  const res = await fetch('/api/shuttles', {
+                                    method: 'PATCH',
+                                    credentials: 'include',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ id: r.id, isFeatured: nextFeat }),
+                                  });
+                                  const data = await res.json().catch(() => null);
+                                  if (!res.ok || !data?.success) {
+                                    alert(data?.error || 'Could not update Featured status.');
+                                    return;
+                                  }
+                                  setRoutes(routes.map((item: any) => (item.id === r.id ? { ...item, isFeatured: nextFeat } : item)));
+                                }}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                                  isFeat
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+                                }`}
+                              >
+                                {isFeat ? '★ Featured' : '★ Make Featured'}
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => {

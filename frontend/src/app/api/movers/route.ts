@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
+import { syncFeaturedColumnsAndExpiry, checkPartnerFeaturedQuota } from '@/lib/featuredHelper';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
   jsonError,
@@ -66,6 +67,8 @@ export async function GET(req: NextRequest) {
     const canSeePaused = isStaff || isOwnerQuery;
     const includePaused = requestedIncludePaused && canSeePaused;
 
+    await syncFeaturedColumnsAndExpiry(sql, 'mover_listings');
+
     let rows;
     if (providerId) {
       rows = await sql`
@@ -74,7 +77,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = m.provider_id
         WHERE m.provider_id = ${providerId}::uuid
           AND (${canSeePaused} OR (m.is_paused = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY m.created_at DESC;
+        ORDER BY COALESCE(m.is_featured, false) DESC, m.featured_activated_at DESC NULLS LAST, m.created_at DESC;
       `;
     } else if (city && city !== 'All Cities' && city !== 'All') {
       rows = await sql`
@@ -83,7 +86,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN users u ON u.id = m.provider_id
         WHERE (${includePaused} OR (m.is_paused = false AND COALESCE(u.is_blocked, false) = false))
           AND LOWER(m.city) = LOWER(${city})
-        ORDER BY m.rating DESC NULLS LAST, m.created_at DESC
+        ORDER BY COALESCE(m.is_featured, false) DESC, m.featured_activated_at DESC NULLS LAST, m.created_at DESC
         LIMIT 100;
       `;
     } else {
@@ -92,7 +95,7 @@ export async function GET(req: NextRequest) {
         FROM mover_listings m
         LEFT JOIN users u ON u.id = m.provider_id
         WHERE (${includePaused} OR (m.is_paused = false AND COALESCE(u.is_blocked, false) = false))
-        ORDER BY m.rating DESC NULLS LAST, m.created_at DESC
+        ORDER BY COALESCE(m.is_featured, false) DESC, m.featured_activated_at DESC NULLS LAST, m.created_at DESC
         LIMIT 100;
       `;
     }
@@ -282,6 +285,7 @@ export async function PATCH(req: NextRequest) {
     const {
       id,
       isPaused,
+      isFeatured,
       companyName,
       category,
       city,
@@ -302,6 +306,33 @@ export async function PATCH(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'mover_listings');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE mover_listings
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Mover listing not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, mover: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE mover_listings SET is_featured = false, updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Mover listing not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, mover: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
 
     const cleanFeatures = Array.isArray(features)
       ? features.map((f) => sanitizePlainText(f, 80)).filter(Boolean).slice(0, 20)
@@ -361,6 +392,33 @@ export async function DELETE(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+    await syncFeaturedColumnsAndExpiry(sql, 'mover_listings');
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
+        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
+        const featRows = await sql`
+          UPDATE mover_listings
+          SET is_featured = true,
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) return jsonError('Mover listing not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, mover: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        const unfeatRows = await sql`
+          UPDATE mover_listings SET is_featured = false, updated_at = NOW()
+          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) return jsonError('Mover listing not found or unauthorized.', 404);
+        return NextResponse.json({ success: true, mover: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
     const del = await sql`
       DELETE FROM mover_listings
       WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)
