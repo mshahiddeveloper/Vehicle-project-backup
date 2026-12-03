@@ -32,6 +32,7 @@ import {
 import { MobileNavBar } from '@/components/MobileNavBar';
 import { MobilePullToRefresh } from '@/components/MobilePullToRefresh';
 import { OfflineStatusBanner } from '@/components/OfflineStatusBanner';
+import { NotificationBellButton } from '@/components/NotificationBellButton';
 import { API_BASE, formatPKR, maskCnic, maskLicense, maskPhone } from '@/lib/api';
 import { getActiveUser, setActiveUser, RegisteredUser, getUserDashboardPath, getAllRegisteredUsers } from '@/data/userAuth';
 import { WhatsAppIcon } from '@/components/WhatsAppIcon';
@@ -405,19 +406,69 @@ export default function CustomerDashboardPage() {
     return () => window.removeEventListener('safarpk_driver_booking_status_updated', handleDriverBookings);
   }, []);
 
-  // Complaints
+  // Complaints & Live Notifications from Neon DB
   const [complaintSubject, setComplaintSubject] = useState('');
   const [complaintCategory, setComplaintCategory] = useState('VEHICLE_CONDITION');
+  const [complaintBookingRef, setComplaintBookingRef] = useState('');
   const [complaintDetails, setComplaintDetails] = useState('');
   const [complaintSuccess, setComplaintSuccess] = useState<string | null>(null);
+  const [dbCustomerTickets, setDbCustomerTickets] = useState<any[]>([]);
+  const [dbCustomerNotifs, setDbCustomerNotifs] = useState<any[]>([]);
 
-  const handleSubmitComplaint = (e: React.FormEvent) => {
+  const loadCustomerSupportAndNotifs = () => {
+    fetch(`/api/tickets?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.tickets)) setDbCustomerTickets(d.tickets);
+      })
+      .catch(() => {});
+    fetch(`/api/notifications?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.notifications)) setDbCustomerNotifs(d.notifications);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadCustomerSupportAndNotifs();
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'complaints') {
+        setActiveTab('complaints');
+      }
+    }
+  }, []);
+
+  const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!complaintSubject || !complaintDetails) return;
-    const ticketId = `DISP-${Math.floor(10000 + Math.random() * 90000)}`;
-    setComplaintSuccess(`Your complaint has been submitted. Reference Ticket ID: ${ticketId}. Our compliance agent will review within 24 hours.`);
-    setComplaintSubject('');
-    setComplaintDetails('');
+    try {
+      const res = await fetch('/api/tickets', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: complaintSubject.trim(),
+          category: complaintCategory,
+          bookingRef: complaintBookingRef.trim() || undefined,
+          description: complaintDetails.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        const ref = data.ticket?.ticket_ref || 'SUBMITTED';
+        setComplaintSuccess(`Your complaint has been submitted to Neon DB. Reference Ticket ID: ${ref}. Our support agent will review and update you.`);
+        setComplaintSubject('');
+        setComplaintBookingRef('');
+        setComplaintDetails('');
+        loadCustomerSupportAndNotifs();
+      } else {
+        setComplaintSuccess(data?.error || 'Could not submit complaint. Please try again.');
+      }
+    } catch {
+      setComplaintSuccess('Network error while submitting complaint.');
+    }
     setTimeout(() => setComplaintSuccess(null), 6000);
   };
 
@@ -450,6 +501,7 @@ export default function CustomerDashboardPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <NotificationBellButton />
             <Link
               href="/"
               className="text-xs font-bold px-3 py-1.5 rounded-xl text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 transition"
@@ -1298,6 +1350,8 @@ export default function CustomerDashboardPage() {
                     <label className="font-bold text-slate-700 block mb-1">Booking Reference # (Optional)</label>
                     <input
                       type="text"
+                      value={complaintBookingRef}
+                      onChange={(e) => setComplaintBookingRef(e.target.value)}
                       placeholder="e.g. BKG-8492"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono"
                     />
@@ -1323,12 +1377,74 @@ export default function CustomerDashboardPage() {
                   Submit Dispute Ticket
                 </button>
               </form>
+
+              {/* Live Support Tickets & Resolution Remarks */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <h4 className="font-extrabold text-sm text-slate-900">Your Support Issues &amp; Resolution Remarks ({dbCustomerTickets.length})</h4>
+                {dbCustomerTickets.length === 0 ? (
+                  <p className="text-xs text-slate-500">No support issues or complaints logged on your account.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {dbCustomerTickets.map((t: any) => (
+                      <div key={t.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <strong className="text-slate-900">{t.ticket_ref} — {t.subject}</strong>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            t.status === 'RESOLVED' || t.customer_status === 'RESOLVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {(t.customer_status || t.status || 'OPEN').replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-slate-600">{t.description}</p>
+                        {t.assigned_agent_name && (
+                          <p className="text-[11px] text-sky-700 font-semibold">Assigned Support Agent: {t.assigned_agent_name}</p>
+                        )}
+                        {t.resolution_notes && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
+                            <strong>Support Remarks:</strong> {t.resolution_notes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {/* TAB 9: PROFILE & VERIFICATION */}
           {activeTab === 'profile' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
+              {/* Live Account Notifications Feed */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-extrabold text-sm text-slate-900">Account Notifications &amp; Issue Updates ({dbCustomerNotifs.length})</h4>
+                  <button
+                    type="button"
+                    onClick={loadCustomerSupportAndNotifs}
+                    className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
+                {dbCustomerNotifs.length === 0 ? (
+                  <p className="text-xs text-slate-500">No notifications yet.</p>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {dbCustomerNotifs.slice(0, 10).map((n: any) => (
+                      <div key={n.id} className={`p-3 rounded-xl border text-xs ${n.is_read ? 'bg-white border-slate-200' : 'bg-emerald-50/70 border-emerald-200'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-slate-900">{n.title}</strong>
+                          <span className="text-[10px] text-slate-400">{n.created_at ? new Date(n.created_at).toLocaleString() : ''}</span>
+                        </div>
+                        <p className="text-slate-700 mt-0.5">{n.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">Customer Identity & Legal Credentials</h3>
                 <p className="text-xs text-slate-500">

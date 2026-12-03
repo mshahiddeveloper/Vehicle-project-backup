@@ -250,9 +250,27 @@ export default function SuperAdminDashboardPage() {
   // User Search & Role Filter for Overview
   const [adminUserSearch, setAdminUserSearch] = useState('');
   const [adminRoleFilter, setAdminRoleFilter] = useState<string>('ALL');
+  const [quickExtendSearch, setQuickExtendSearch] = useState('');
+  const [overviewPartnerSearch, setOverviewPartnerSearch] = useState('');
+  const [extendBusy, setExtendBusy] = useState(false);
+
+  // Live Neon DB Agents & Promos
+  const [dbAgents, setDbAgents] = useState<any[]>([]);
+  const [dbPromos, setDbPromos] = useState<any[]>([]);
+
+  // Customer History & Issue Assignment Modal State
+  const [customerHistoryModalUser, setCustomerHistoryModalUser] = useState<any | null>(null);
+  const [customerHistoryData, setCustomerHistoryData] = useState<any | null>(null);
+  const [loadingCustomerHistory, setLoadingCustomerHistory] = useState(false);
+  const [issueAssignTarget, setIssueAssignTarget] = useState<any | null>(null);
+  const [issueSubject, setIssueSubject] = useState('');
+  const [issueDescription, setIssueDescription] = useState('');
+  const [issueAgentId, setIssueAgentId] = useState('');
+  const [issuePriority, setIssuePriority] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'>('MEDIUM');
+  const [submittingIssue, setSubmittingIssue] = useState(false);
 
   // Extend Plan Modal State (Desktop & Mobile)
-  const [extendModalUser, setExtendModalUser] = useState<RegisteredUser | null>(null);
+  const [extendModalUser, setExtendModalUser] = useState<any | null>(null);
   const [extendDays, setExtendDays] = useState<number>(30);
   const [extendReason, setExtendReason] = useState<string>('Administrative Plan Extension');
   const [extendNotifyWhatsApp, setExtendNotifyWhatsApp] = useState<boolean>(true);
@@ -300,46 +318,189 @@ export default function SuperAdminDashboardPage() {
     setIntlInquiries(getInternationalInquiries());
   };
 
-  const handleExtendPlan = (user: RegisteredUser, days: number, reason: string) => {
-    extendUserSubscription(user.id, days, reason, 'SUPER_ADMIN');
-    setRegisteredUsersList(getAllRegisteredUsers());
-    setAdminNotice(`Plan extended by ${days} days for ${user.businessName || user.name}!`);
-    if (extendNotifyWhatsApp && user.phone) {
-      const text = encodeURIComponent(
-        `Assalam-o-Alaikum ${user.name},\nYour SafarPK subscription plan has been extended by ${days} days (${reason}). Thank you for partnering with SafarPK!`
-      );
-      if (typeof window !== 'undefined') {
-        window.open(`https://wa.me/${normalizeWhatsAppPhone(user.phone)}?text=${text}`, '_blank');
+  const handleExtendPlan = async (user: any, days: number, reason: string) => {
+    setExtendBusy(true);
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          extendDays: days,
+          extendReason: reason || 'Super Admin Extension',
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setAdminNotice(`⚠️ ${data?.error || 'Failed to extend subscription in Neon DB.'}`);
+        setTimeout(() => setAdminNotice(null), 4000);
+        setExtendBusy(false);
+        return;
       }
+      await loadDbDirectoryUsers();
+      await loadDbPendingSubs();
+      const displayName = user.business_name || user.businessName || user.full_name || user.name || 'Partner';
+      setAdminNotice(`✅ Plan extended by ${days} days for ${displayName} in Neon DB!`);
+      if (extendNotifyWhatsApp && user.phone) {
+        const text = encodeURIComponent(
+          `Assalam-o-Alaikum ${user.full_name || user.name},\nYour SafarPK subscription plan has been extended by ${days} days (${reason}). Thank you for partnering with SafarPK!`
+        );
+        if (typeof window !== 'undefined') {
+          window.open(`https://wa.me/${normalizeWhatsAppPhone(user.phone)}?text=${text}`, '_blank');
+        }
+      }
+      setExtendModalUser(null);
+      setTimeout(() => setAdminNotice(null), 5000);
+    } catch {
+      setAdminNotice('⚠️ Network error while extending subscription.');
+      setTimeout(() => setAdminNotice(null), 4000);
     }
-    setExtendModalUser(null);
-    setTimeout(() => setAdminNotice(null), 5000);
+    setExtendBusy(false);
   };
 
-  const handleAddPromoCode = () => {
-    if (!ncCode.trim()) {
-      alert('Please enter a promo code');
+  const handleAssignDbUserAgent = async (userId: string, agentId: string, userName?: string) => {
+    const targetAgent = dbAgents.find((a: any) => String(a.id) === String(agentId));
+    const agentName = targetAgent ? (targetAgent.full_name || targetAgent.username) : '';
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          assignedAgentId: agentId || null,
+          assignedAgentName: agentName || null,
+        }),
+      });
+      if (res.ok) {
+        setDbDirectoryUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId ? { ...u, assigned_agent_id: agentId || null, assigned_agent_name: agentName || null } : u
+          )
+        );
+        setAdminNotice(`✓ Assigned ${userName || 'account'} to ${agentName || 'Unassigned'}.`);
+        setTimeout(() => setAdminNotice(null), 3500);
+      }
+    } catch { }
+  };
+
+  const openCustomerHistoryModal = async (cust: any) => {
+    setCustomerHistoryModalUser(cust);
+    setCustomerHistoryData(null);
+    setLoadingCustomerHistory(true);
+    try {
+      const res = await fetch(`/api/admin/users?historyUserId=${encodeURIComponent(cust.id)}&t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCustomerHistoryData(data.history);
+      }
+    } catch { }
+    setLoadingCustomerHistory(false);
+  };
+
+  const handleCreateAndAssignCustomerIssue = async () => {
+    if (!issueAssignTarget) return;
+    if (issueSubject.trim().length < 3 || issueDescription.trim().length < 5) {
+      setAdminNotice('⚠️ Please enter an issue title and detailed problem description.');
+      setTimeout(() => setAdminNotice(null), 3500);
       return;
     }
-    const newPromo: PromoCode = {
-      id: `PROMO-${Date.now()}`,
-      code: ncCode.trim().toUpperCase(),
-      discountType: ncType === 'EXTRA_TIME' ? 'PERCENTAGE' : ncType,
-      discountValue: ncValue,
-      targetRoles: ncRoles === 'ALL' ? ['ALL'] : [ncRoles],
-      targetCountries: [ncCountry || 'GLOBAL'],
-      expiryDate: ncExpires,
-      maxUses: ncMax,
-      currentUses: 0,
-      isActive: true,
-      description: `Promo discount code for ${ncRoles} in ${ncCountry}`,
-    };
-    const updated = [newPromo, ...promoCodes];
-    setPromoCodes(updated);
-    saveStoredPromoCodes(updated);
-    setAdminNotice(`Promo code ${newPromo.code} created successfully!`);
-    setNcCode('');
-    setTimeout(() => setAdminNotice(null), 4000);
+    setSubmittingIssue(true);
+    try {
+      const selectedAgent = dbAgents.find((a: any) => String(a.id) === String(issueAgentId));
+      const res = await fetch('/api/tickets', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetUserId: issueAssignTarget.id,
+          reporterName: issueAssignTarget.full_name || issueAssignTarget.name || 'Customer',
+          reporterPhone: issueAssignTarget.phone || null,
+          reporterEmail: issueAssignTarget.email || null,
+          category: 'CUSTOMER_ISSUE',
+          subject: issueSubject.trim(),
+          description: issueDescription.trim(),
+          priority: issuePriority,
+          assignedAgentId: issueAgentId || undefined,
+          assignedAgentName: selectedAgent ? (selectedAgent.full_name || selectedAgent.username) : undefined,
+          customerStatus: 'OPEN',
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        if (issueAgentId) {
+          await handleAssignDbUserAgent(issueAssignTarget.id, issueAgentId, issueAssignTarget.full_name || issueAssignTarget.name);
+        }
+        await loadDbTickets();
+        setAdminNotice(`✅ Issue logged & assigned to ${selectedAgent ? (selectedAgent.full_name || selectedAgent.username) : 'Support Queue'}. Customer notified!`);
+        setIssueAssignTarget(null);
+        setIssueSubject('');
+        setIssueDescription('');
+        setIssueAgentId('');
+        setTimeout(() => setAdminNotice(null), 4000);
+      } else {
+        setAdminNotice(`⚠️ ${data?.error || 'Could not log customer issue.'}`);
+        setTimeout(() => setAdminNotice(null), 4000);
+      }
+    } catch {
+      setAdminNotice('⚠️ Network error while creating customer issue.');
+      setTimeout(() => setAdminNotice(null), 4000);
+    }
+    setSubmittingIssue(false);
+  };
+
+  const loadDbPromos = async () => {
+    try {
+      const res = await fetch(`/api/admin/promos?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.promos)) {
+        setDbPromos(data.promos);
+      }
+    } catch { }
+  };
+
+  const handleAddPromoCode = async () => {
+    if (!ncCode.trim()) {
+      setAdminNotice('⚠️ Please enter a promo code.');
+      setTimeout(() => setAdminNotice(null), 3000);
+      return;
+    }
+    try {
+      const extraDays = ncType === 'EXTRA_TIME' ? (ncUnit === 'MONTHS' ? ncValue * 30 : ncValue) : 0;
+      const res = await fetch('/api/admin/promos', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: ncCode.trim().toUpperCase(),
+          discountType: ncType === 'FIXED_AMOUNT' ? 'FIXED' : 'PERCENT',
+          discountValue: ncType === 'EXTRA_TIME' ? 1 : Math.max(1, ncValue),
+          maxUses: Math.max(1, ncMax),
+          targetRole: ncRoles || 'ALL',
+          expiresAt: ncExpires || undefined,
+          extraDurationDays: extraDays,
+          appliesOn: ncApplies === 'ANYTIME' ? 'BOTH' : 'ON_PAY',
+          isActive: true,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setAdminNotice(`⚠️ ${data?.error || 'Failed to create promo code in Neon DB.'}`);
+        setTimeout(() => setAdminNotice(null), 4000);
+        return;
+      }
+      await loadDbPromos();
+      setAdminNotice(`✅ Promo code ${data.promo?.code || ncCode.toUpperCase()} saved to Neon DB!`);
+      setNcCode('');
+      setTimeout(() => setAdminNotice(null), 4000);
+    } catch {
+      setAdminNotice('⚠️ Network error while creating promo code.');
+      setTimeout(() => setAdminNotice(null), 4000);
+    }
   };
 
   const getPromoPreviewSentence = () => {
@@ -619,6 +780,13 @@ export default function SuperAdminDashboardPage() {
     loadDbDirectoryUsers();
     loadDbBookings();
     loadDbTickets();
+    loadDbPromos();
+    fetch(`/api/admin/agents?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.agents)) setDbAgents(d.agents);
+      })
+      .catch(() => {});
     fetch(`/api/admin/upsell-leads?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -631,6 +799,7 @@ export default function SuperAdminDashboardPage() {
         if (d?.success) {
           if (Array.isArray(d.vehicles)) setDbOverviewVehicles(d.vehicles);
           if (Array.isArray(d.leads)) setDbOverviewLeads(d.leads);
+          if (Array.isArray(d.promoCodes) && d.promoCodes.length > 0) setDbPromos(d.promoCodes);
         }
       })
       .catch(() => {});
@@ -2822,29 +2991,41 @@ export default function SuperAdminDashboardPage() {
             const kpiActiveVehicles = kpiVehicles.filter((v: any) => !v.is_paused && (v.approval_status === 'APPROVED' || v.moderation_status === 'APPROVED'));
             const kpiLeads = timeFilter === 'ALL' ? dbOverviewLeads : dbOverviewLeads.filter((l: any) => inSelectedKpiRange(l.created_at));
 
-            const pendingSubs = registeredUsersList.filter(
-              (u) => u.subscription?.status === 'PENDING_APPROVAL'
+            const pendingSubs = dbPendingSubs;
+
+            // Live Neon DB Partners only (keep CUSTOMER & staff completely separate from partner subscriptions/extensions)
+            const overviewPartnersList = dbDirectoryUsers.filter((u: any) =>
+              u.role === 'LISTER' || u.role === 'OWNER' || u.role === 'DRIVER' || u.role === 'PROVIDER'
             );
+            const overviewCustomersList = dbDirectoryUsers.filter((u: any) => u.role === 'CUSTOMER');
 
-            // Filter users for the table (exclude SUPER_ADMIN from customer/partner directory)
-            const filteredUsersForTable = registeredUsersList.filter((u) => {
-              if (u.role === 'SUPER_ADMIN') return false;
-              if (adminRoleFilter === 'CUSTOMER' && u.role !== 'CUSTOMER') return false;
-              if (adminRoleFilter === 'LISTER' && u.role !== 'LISTER' && (u as any).role !== 'OWNER') return false;
+            const quickExtendCandidates = overviewPartnersList.filter((u: any) => {
+              if (!quickExtendSearch.trim()) return true;
+              const q = quickExtendSearch.toLowerCase();
+              return (
+                String(u.full_name || '').toLowerCase().includes(q) ||
+                String(u.business_name || '').toLowerCase().includes(q) ||
+                String(u.phone || '').toLowerCase().includes(q) ||
+                String(u.city || '').toLowerCase().includes(q)
+              );
+            });
+
+            // Filter Partners for the Overview table (real Neon DB records only)
+            const filteredUsersForTable = overviewPartnersList.filter((u: any) => {
+              if (adminRoleFilter === 'LISTER' && u.role !== 'LISTER' && u.role !== 'OWNER') return false;
               if (adminRoleFilter === 'DRIVER' && u.role !== 'DRIVER') return false;
-              if (adminRoleFilter === 'PICK_DROP' && !(u.role === 'PROVIDER' && u.providerSubtype === 'PICK_AND_DROP')) return false;
-              if (adminRoleFilter === 'MOVERS' && !(u.role === 'PROVIDER' && u.providerSubtype === 'COMMERCIAL_CARGO')) return false;
-              if (adminRoleFilter === 'CITY_TO_CITY' && !(u.role === 'PROVIDER' && u.providerSubtype === 'CITY_TO_CITY')) return false;
+              if (adminRoleFilter === 'PICK_DROP' && !(u.role === 'PROVIDER' && u.provider_subtype === 'PICK_AND_DROP')) return false;
+              if (adminRoleFilter === 'MOVERS' && !(u.role === 'PROVIDER' && u.provider_subtype === 'COMMERCIAL_CARGO')) return false;
+              if (adminRoleFilter === 'CITY_TO_CITY' && !(u.role === 'PROVIDER' && u.provider_subtype === 'CITY_TO_CITY')) return false;
 
-              if (adminUserSearch.trim()) {
-                const q = adminUserSearch.toLowerCase();
-                const matchName = u.name?.toLowerCase().includes(q);
-                const matchBiz = u.businessName?.toLowerCase().includes(q);
-                const matchPhone = u.phone?.toLowerCase().includes(q);
-                const matchId = u.id?.toLowerCase().includes(q);
-                const matchCity = u.city?.toLowerCase().includes(q);
-                const matchCnic = (u as any).cnic?.toLowerCase().includes(q);
-                if (!matchName && !matchBiz && !matchPhone && !matchId && !matchCity && !matchCnic) return false;
+              const combinedQuery = (overviewPartnerSearch || adminUserSearch).trim().toLowerCase();
+              if (combinedQuery) {
+                const matchName = String(u.full_name || '').toLowerCase().includes(combinedQuery);
+                const matchBiz = String(u.business_name || '').toLowerCase().includes(combinedQuery);
+                const matchPhone = String(u.phone || '').toLowerCase().includes(combinedQuery);
+                const matchId = String(u.id || '').toLowerCase().includes(combinedQuery);
+                const matchCity = String(u.city || '').toLowerCase().includes(combinedQuery);
+                if (!matchName && !matchBiz && !matchPhone && !matchId && !matchCity) return false;
               }
               return true;
             });
@@ -3116,23 +3297,42 @@ export default function SuperAdminDashboardPage() {
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    {/* Vendor Dropdown */}
+                    {/* Search + Vendor Dropdown (Partners only — Customers excluded) */}
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-[11px] font-bold text-emerald-200">Select Lister / Vendor</label>
-                      <select
-                        value={quickExtendUserId}
-                        onChange={(e) => setQuickExtendUserId(e.target.value)}
-                        className="w-full h-11 px-3 rounded-xl bg-white text-[#101828] text-xs font-bold border-0 outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer shadow-xs"
-                      >
-                        <option value="">-- Choose a vendor / host --</option>
-                        {registeredUsersList
-                          .filter((u) => u.role === 'LISTER' || u.role === 'OWNER' || u.role === 'PROVIDER' || u.role === 'DRIVER')
-                          .map((u) => (
+                      <label className="text-[11px] font-bold text-emerald-200">Search &amp; Select Partner / Lister</label>
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="search"
+                          value={quickExtendSearch}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setQuickExtendSearch(val);
+                            const q = val.trim().toLowerCase();
+                            if (q) {
+                              const firstMatch = overviewPartnersList.find((u: any) =>
+                                String(u.full_name || '').toLowerCase().includes(q) ||
+                                String(u.business_name || '').toLowerCase().includes(q) ||
+                                String(u.phone || '').toLowerCase().includes(q)
+                              );
+                              if (firstMatch) setQuickExtendUserId(firstMatch.id);
+                            }
+                          }}
+                          placeholder="Search partner by name, business, or phone..."
+                          className="w-full h-9 px-3 rounded-xl bg-white/95 text-[#101828] placeholder-[#667085] text-xs font-semibold border-0 outline-none focus:ring-2 focus:ring-emerald-300"
+                        />
+                        <select
+                          value={quickExtendUserId}
+                          onChange={(e) => setQuickExtendUserId(e.target.value)}
+                          className="w-full h-11 px-3 rounded-xl bg-white text-[#101828] text-xs font-bold border-0 outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer shadow-xs"
+                        >
+                          <option value="">-- Choose a partner / lister ({quickExtendCandidates.length}) --</option>
+                          {quickExtendCandidates.map((u: any) => (
                             <option key={u.id} value={u.id}>
-                              {u.name} ({u.businessName || u.role}) - {u.phone}
+                              {u.full_name || u.business_name || 'Partner'} ({u.business_name || u.role}) · {u.phone}
                             </option>
                           ))}
-                      </select>
+                        </select>
+                      </div>
                     </div>
 
                     {/* Days Picker Chips */}
@@ -3164,36 +3364,28 @@ export default function SuperAdminDashboardPage() {
                   <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
                     <span className="text-[11px] text-emerald-200">
                       {quickExtendUserId
-                        ? `Will add ${quickExtendDays} days & notify owner on WhatsApp`
-                        : 'Select an owner above to activate extension'}
+                        ? `Will add ${quickExtendDays} days in Neon DB & notify partner`
+                        : 'Search or select a partner above to activate extension'}
                     </span>
 
                     <button
                       type="button"
-                      disabled={!quickExtendUserId}
-                      onClick={() => {
+                      disabled={!quickExtendUserId || extendBusy}
+                      onClick={async () => {
                         if (!quickExtendUserId) return;
-                        const target = registeredUsersList.find((u) => u.id === quickExtendUserId);
+                        const target = overviewPartnersList.find((u: any) => u.id === quickExtendUserId);
                         if (!target) return;
-                        extendUserSubscription(target.id, quickExtendDays, 'Super Admin Quick Extension');
-                        setRegisteredUsersList(getAllRegisteredUsers());
-                        if (target.phone) {
-                          const clean = normalizeWhatsAppPhone(target.phone);
-                          const msg = encodeURIComponent(`Assalam-o-Alaikum ${target.name}! Your SafarPK plan has been extended by ${quickExtendDays} days by Super Admin. Shukriya!`);
-                          window.open(`https://wa.me/${clean}?text=${msg}`, '_blank');
-                        }
-                        setAdminNotice(`✅ Extended ${target.name}'s plan by ${quickExtendDays} days!`);
-                        setTimeout(() => setAdminNotice(null), 4000);
+                        await handleExtendPlan(target, quickExtendDays, 'Super Admin Quick Extension');
                       }}
                       className="h-10 px-5 rounded-xl bg-white hover:bg-emerald-50 active:scale-95 text-[#0B6B4F] font-bold text-xs shadow-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                     >
-                      Extend Plan Now
+                      {extendBusy ? 'Extending...' : 'Extend Plan Now'}
                     </button>
                   </div>
                 </div>
 
-                {/* Page 42: Needs Your Attention Approvals Queue */}
-                {subscriptionPayments.filter((p) => p.status === 'PENDING').length > 0 && (
+                {/* Page 42: Needs Your Attention Approvals Queue (Live Neon DB) */}
+                {dbPendingSubs.length > 0 && (
                   <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -3201,105 +3393,110 @@ export default function SuperAdminDashboardPage() {
                         <h2 className="font-extrabold text-base text-amber-950">Needs your attention</h2>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-200 text-amber-900">
-                        {subscriptionPayments.filter((p) => p.status === 'PENDING').length} pending approval
+                        {dbPendingSubs.length} pending approval
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                      {subscriptionPayments
-                        .filter((p) => p.status === 'PENDING')
-                        .slice(0, 4)
-                        .map((p) => (
-                          <div key={p.id} className="bg-white p-3.5 rounded-xl border border-amber-200/80 shadow-2xs flex flex-col gap-2">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <span className="font-extrabold text-xs text-[#101828] block">{p.userName}</span>
-                                <span className="text-[11px] text-slate-500">{p.planName} · PKR {p.amountPaid.toLocaleString()}</span>
-                              </div>
-                              <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-100 rounded text-slate-700">
-                                {p.paymentMode}
-                              </span>
+                      {dbPendingSubs.slice(0, 4).map((s: any) => (
+                        <div key={s.id} className="bg-white p-3.5 rounded-xl border border-amber-200/80 shadow-2xs flex flex-col gap-2">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="font-extrabold text-xs text-[#101828] block">{s.full_name || s.business_name || 'Partner'}</span>
+                              <span className="text-[11px] text-slate-500">{s.plan_name || 'Subscription'} · PKR {Number(s.amount_paid_pkr || 0).toLocaleString()}</span>
                             </div>
-                            <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
-                              {p.slipUrl && (
-                                <a
-                                  href={p.slipUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-2.5 py-1 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition inline-flex items-center gap-1"
-                                >
-                                  View Slip
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  rejectSubscriptionPayment(p.id, 'Super Admin Reject');
-                                  setSubscriptionPayments(getAllSubscriptionPayments());
-                                  setRegisteredUsersList(getAllRegisteredUsers());
-                                  setAdminNotice(`Payment rejected for ${p.userName}`);
-                                  setTimeout(() => setAdminNotice(null), 3000);
-                                }}
-                                className="px-2.5 py-1 text-xs font-bold text-[#D92D20] bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer transition"
-                              >
-                                Reject
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  approveSubscriptionPayment(p.id, 'Super Admin Instant');
-                                  setSubscriptionPayments(getAllSubscriptionPayments());
-                                  setRegisteredUsersList(getAllRegisteredUsers());
-                                  setAdminNotice(`✅ Approved payment for ${p.userName}!`);
-                                  setTimeout(() => setAdminNotice(null), 3000);
-                                }}
-                                className="px-3 py-1 text-xs font-bold text-white bg-[#0B6B4F] hover:bg-[#08513C] rounded-lg cursor-pointer transition"
-                              >
-                                Approve
-                              </button>
-                            </div>
+                            <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-100 rounded text-slate-700">
+                              {s.payment_mode || 'Manual'}
+                            </span>
                           </div>
-                        ))}
+                          <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                            {s.payment_slip_url && (
+                              <button
+                                type="button"
+                                onClick={() => setAdminSlipModal(s.payment_slip_url)}
+                                className="px-2.5 py-1 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition inline-flex items-center gap-1"
+                              >
+                                View Slip
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === s.id}
+                              onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
+                              className="px-2.5 py-1 text-xs font-bold text-[#D92D20] bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer transition disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === s.id}
+                              onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
+                              className="px-3 py-1 text-xs font-bold text-white bg-[#0B6B4F] hover:bg-[#08513C] rounded-lg cursor-pointer transition disabled:opacity-50"
+                            >
+                              Approve
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {/* Section 2: Users Table with Role Filters (matching Desktop-Admin.dc.html #users) */}
+                {/* Section 2: Partners & Vendors Table (Live Neon DB — Customers separated) */}
                 <section
                   id="users"
                   className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col gap-3.5"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <h2 className="font-extrabold text-lg text-[#101828]">Users</h2>
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="font-extrabold text-lg text-[#101828]">Partners &amp; Vendors</h2>
                       <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
                         {filteredUsersForTable.length} shown
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('directory')}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-[#344054] cursor-pointer transition"
+                      >
+                        Customers &amp; History ({overviewCustomersList.length}) ➔
+                      </button>
                     </div>
 
-                    {/* Role Filter Buttons */}
-                    <div className="flex gap-1.5 flex-wrap">
-                      {[
-                        { id: 'ALL', label: 'All' },
-                        { id: 'CUSTOMER', label: 'Customer' },
-                        { id: 'LISTER', label: 'Fleet owner' },
-                        { id: 'DRIVER', label: 'Driver' },
-                        { id: 'PICK_DROP', label: 'Pick & drop' },
-                        { id: 'MOVERS', label: 'Movers' },
-                        { id: 'CITY_TO_CITY', label: 'City to City' },
-                      ].map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setAdminRoleFilter(f.id)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${adminRoleFilter === f.id
-                            ? 'bg-[#0B6B4F] text-white shadow-xs'
-                            : 'bg-white border border-[#D0D5DD] text-[#344054] hover:bg-slate-50'
-                            }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
+                      <label className="flex items-center gap-2 h-9 px-3 rounded-lg bg-[#F7F8FA] border border-[#D0D5DD] min-w-[220px]">
+                        <Search className="w-3.5 h-3.5 text-[#667085] shrink-0" />
+                        <input
+                          type="search"
+                          value={overviewPartnerSearch}
+                          onChange={(e) => setOverviewPartnerSearch(e.target.value)}
+                          placeholder="Search partner name or phone to extend..."
+                          className="flex-1 min-w-0 border-0 outline-none text-xs font-semibold text-[#101828] placeholder-[#98A2B3] bg-transparent"
+                        />
+                      </label>
+
+                      {/* Role Filter Buttons (Partners only) */}
+                      <div className="flex gap-1.5 flex-wrap">
+                        {[
+                          { id: 'ALL', label: 'All Partners' },
+                          { id: 'LISTER', label: 'Fleet owner' },
+                          { id: 'DRIVER', label: 'Driver' },
+                          { id: 'PICK_DROP', label: 'Pick & drop' },
+                          { id: 'MOVERS', label: 'Movers' },
+                          { id: 'CITY_TO_CITY', label: 'City to City' },
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setAdminRoleFilter(f.id)}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${adminRoleFilter === f.id
+                              ? 'bg-[#0B6B4F] text-white shadow-xs'
+                              : 'bg-white border border-[#D0D5DD] text-[#344054] hover:bg-slate-50'
+                              }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -3307,12 +3504,12 @@ export default function SuperAdminDashboardPage() {
                     <table className="w-full border-collapse text-sm min-w-[960px]">
                       <thead>
                         <tr className="text-left text-[#667085] text-xs border-b border-[#F0F2F4]">
-                          <th className="py-2.5 pr-2 font-semibold">User</th>
+                          <th className="py-2.5 pr-2 font-semibold">Partner</th>
                           <th className="p-2 font-semibold">Role</th>
                           <th className="p-2 font-semibold">Phone · City</th>
                           <th className="p-2 font-semibold">Joined</th>
                           <th className="p-2 font-semibold">Plan</th>
-                          <th className="p-2 font-semibold">Views · Leads · Clicks</th>
+                          <th className="p-2 font-semibold">Listings · Leads</th>
                           <th className="py-2.5 pl-2 font-semibold">Assigned agent</th>
                         </tr>
                       </thead>
@@ -3320,22 +3517,22 @@ export default function SuperAdminDashboardPage() {
                         {filteredUsersForTable.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="py-8 text-center text-xs text-[#667085]">
-                              No users match current filters or search query.
+                              No partners in Neon DB match current filters or search query.
                             </td>
                           </tr>
                         ) : (
-                          filteredUsersForTable.map((u) => {
-                            const userLeads = leadsList.filter((l) => (l as any).vendorPhone === u.phone || (l as any).ownerId === u.id);
-                            const userClicks = clicksList.filter((c) => (c as any).phone === u.phone || (c as any).ownerId === u.id);
-                            const canExtend = u.role !== 'CUSTOMER' && u.role !== 'SUPER_ADMIN';
+                          filteredUsersForTable.map((u: any) => {
+                            const userLeads = dbOverviewLeads.filter((l: any) =>
+                              (l.provider_name && (l.provider_name === u.business_name || l.provider_name === u.full_name))
+                            );
 
                             return (
                               <tr key={u.id} className="hover:bg-slate-50/70 transition">
                                 <td className="py-3 pr-2">
                                   <div className="flex flex-col gap-0.5">
-                                    <span className="font-bold text-[#101828] text-sm">{u.name}</span>
+                                    <span className="font-bold text-[#101828] text-sm">{u.full_name || 'Partner'}</span>
                                     <span className="text-xs text-[#667085]">
-                                      {u.businessName || 'Individual'} · <span className="font-mono text-[11px] text-[#475467]">{u.id}</span>
+                                      {u.business_name || 'Individual'} · <span className="font-mono text-[11px] text-[#475467]">{String(u.id).slice(0, 8)}</span>
                                     </span>
                                   </div>
                                 </td>
@@ -3345,25 +3542,19 @@ export default function SuperAdminDashboardPage() {
                                     ? 'bg-[#E9F3EE] text-[#08513C]'
                                     : u.role === 'DRIVER'
                                       ? 'bg-amber-50 text-amber-800'
-                                      : u.role === 'PROVIDER'
-                                        ? u.providerSubtype === 'COMMERCIAL_CARGO'
-                                          ? 'bg-orange-50 text-orange-800'
-                                          : 'bg-indigo-50 text-indigo-800'
-                                        : u.role === 'SUPER_ADMIN'
-                                          ? 'bg-slate-900 text-[#F5B547]'
-                                          : 'bg-slate-100 text-slate-700'
+                                      : u.provider_subtype === 'COMMERCIAL_CARGO'
+                                        ? 'bg-orange-50 text-orange-800'
+                                        : 'bg-indigo-50 text-indigo-800'
                                     }`}>
                                     {u.role === 'LISTER' || u.role === 'OWNER'
                                       ? 'Fleet owner'
                                       : u.role === 'DRIVER'
                                         ? 'Captain'
-                                        : u.role === 'PROVIDER'
-                                          ? u.providerSubtype === 'COMMERCIAL_CARGO'
-                                            ? 'Movers'
-                                            : 'Pick & Drop'
-                                          : u.role === 'SUPER_ADMIN'
-                                            ? 'Super Admin'
-                                            : 'Customer'}
+                                        : u.provider_subtype === 'COMMERCIAL_CARGO'
+                                          ? 'Movers'
+                                          : u.provider_subtype === 'CITY_TO_CITY'
+                                            ? 'City to City'
+                                            : 'Pick & Drop'}
                                   </span>
                                 </td>
 
@@ -3372,42 +3563,40 @@ export default function SuperAdminDashboardPage() {
                                 </td>
 
                                 <td className="p-2 text-[#475467] text-xs">
-                                  {(u.registeredAt || (u as any).createdAt) ? new Date(u.registeredAt || (u as any).createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Nov 2026'}
+                                  {u.created_at ? new Date(u.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
                                 </td>
 
                                 <td className="p-2">
                                   <div className="flex flex-col items-start gap-1">
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.subscription?.status === 'ACTIVE'
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.subscription_status === 'ACTIVE'
                                       ? 'bg-emerald-50 text-emerald-700'
-                                      : u.subscription?.status === 'PENDING_APPROVAL'
+                                      : u.subscription_status === 'PENDING_APPROVAL'
                                         ? 'bg-amber-50 text-amber-700 animate-pulse'
                                         : 'bg-slate-100 text-slate-600'
                                       }`}>
-                                      {u.subscription?.planName || 'No plan'} · {u.subscription?.status || 'UNSUBSCRIBED'}
+                                      {u.subscription_plan_name || 'No plan'} · {u.subscription_status || 'UNSUBSCRIBED'}
                                     </span>
-                                    {u.subscription?.validUntil && (
+                                    {u.subscription_expires_at && (
                                       <span className="text-[11px] text-[#475467]">
-                                        Ends {new Date(u.subscription.validUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                                        Ends {new Date(u.subscription_expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                                       </span>
                                     )}
-                                    {canExtend && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setExtendModalUser(u)}
-                                        className="h-7 px-2.5 rounded-lg border border-[#0B6B4F] bg-white text-[#0B6B4F] hover:bg-[#E9F3EE] font-semibold text-xs transition cursor-pointer mt-0.5"
-                                      >
-                                        + Extend plan
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setExtendModalUser(u)}
+                                      className="h-7 px-2.5 rounded-lg border border-[#0B6B4F] bg-white text-[#0B6B4F] hover:bg-[#E9F3EE] font-semibold text-xs transition cursor-pointer mt-0.5"
+                                    >
+                                      + Extend plan
+                                    </button>
                                   </div>
                                 </td>
 
                                 <td className="p-2 text-xs font-mono text-[#344054]">
-                                  <span>{userLeads.length} leads · {userClicks.length} clicks</span>
+                                  <span>{u.listing_count || 0} ads · {userLeads.length} leads</span>
                                   <button
                                     type="button"
                                     onClick={() => setActiveTab('leads')}
-                                    className="font-sans font-semibold text-xs text-[#0B6B4F] hover:underline ml-2"
+                                    className="font-sans font-semibold text-xs text-[#0B6B4F] hover:underline ml-2 cursor-pointer"
                                   >
                                     Leads report
                                   </button>
@@ -3416,18 +3605,16 @@ export default function SuperAdminDashboardPage() {
                                 <td className="py-3 pl-2">
                                   <select
                                     aria-label="Assign agent"
-                                    value={u.assignedAgentId || ''}
-                                    onChange={(e) => {
-                                      handleAssignUserToAgent(u.id, e.target.value);
-                                      setAdminNotice(`Assigned ${u.name} to agent successfully.`);
-                                      setTimeout(() => setAdminNotice(null), 3000);
-                                    }}
+                                    value={u.assigned_agent_id || ''}
+                                    onChange={(e) => handleAssignDbUserAgent(u.id, e.target.value, u.full_name)}
                                     className="h-8 border border-[#D0D5DD] rounded-lg px-2 text-xs font-semibold bg-white text-[#344054] focus:outline-none focus:ring-1 focus:ring-[#0B6B4F]"
                                   >
                                     <option value="">Unassigned</option>
-                                    <option value="AG-101">Kashif Raza</option>
-                                    <option value="AG-102">Bilal Ahmed</option>
-                                    <option value="AG-103">Ayesha Khan</option>
+                                    {dbAgents.filter((ag: any) => ag.is_active !== false).map((ag: any) => (
+                                      <option key={ag.id} value={ag.id}>
+                                        {ag.full_name || ag.username} ({ag.employee_id || 'Agent'})
+                                      </option>
+                                    ))}
                                   </select>
                                 </td>
                               </tr>
@@ -3441,7 +3628,7 @@ export default function SuperAdminDashboardPage() {
 
                 {/* Section 3 & 4: Responsive Grid for Payments & Promos */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-                  {/* Payments to Approve (#payments) */}
+                  {/* Payments to Approve (#payments - Live Neon DB) */}
                   <section
                     id="payments"
                     className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col gap-3.5"
@@ -3464,7 +3651,7 @@ export default function SuperAdminDashboardPage() {
                       </button>
                     </div>
 
-                    {subscriptionPayments.filter((p) => p.status === 'PENDING').length === 0 ? (
+                    {dbPendingSubs.length === 0 ? (
                       <div className="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-[#D0D5DD]">
                         <p className="text-xs font-bold text-[#08513C]">
                           ✓ All pending subscription payments approved! Queue cleared.
@@ -3472,81 +3659,73 @@ export default function SuperAdminDashboardPage() {
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        {subscriptionPayments
-                          .filter((p) => p.status === 'PENDING')
-                          .map((p) => (
+                        {dbPendingSubs.map((s: any) => (
+                          <div
+                            key={s.id}
+                            className="p-3 border border-[#EEF0F2] rounded-xl flex items-center gap-3 flex-wrap"
+                          >
                             <div
-                              key={p.id}
-                              className="p-3 border border-[#EEF0F2] rounded-xl flex items-center gap-3 flex-wrap"
+                              onClick={() => s.payment_slip_url && setAdminSlipModal(s.payment_slip_url)}
+                              className={`w-12 h-14 rounded-lg border border-[#E4E7EC] flex items-center justify-center text-[10px] font-bold text-[#667085] shrink-0 cursor-pointer ${s.payment_slip_url ? 'bg-emerald-50 text-[#08513C] hover:opacity-80' : 'bg-[#F2F4F7]'
+                                }`}
+                              title={s.payment_slip_url ? 'Click to inspect receipt slip' : 'No receipt attached'}
                             >
-                              <div
-                                onClick={() => p.slipUrl && setAdminSlipModal(p.slipUrl)}
-                                className={`w-12 h-14 rounded-lg border border-[#E4E7EC] flex items-center justify-center text-[10px] font-bold text-[#667085] shrink-0 cursor-pointer ${p.slipUrl ? 'bg-emerald-50 text-[#08513C] hover:opacity-80' : 'bg-[#F2F4F7]'
-                                  }`}
-                                title={p.slipUrl ? 'Click to inspect receipt slip' : 'No receipt attached'}
-                              >
-                                {p.slipUrl ? 'SLIP 📷' : 'RECEIPT'}
-                              </div>
-
-                              <div className="flex-1 min-w-[180px] flex flex-col gap-0.5">
-                                <span className="font-bold text-[#101828] text-sm">{p.userName}</span>
-                                <span className="text-xs text-[#475467]">
-                                  {p.planName} · PKR {formatPKR(p.amountPaid)}
-                                </span>
-                                <span className="text-[11px] text-[#667085]">
-                                  {p.paymentMode} · <span className="font-mono text-[#101828]">{p.paymentRef}</span>
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const reason = prompt('Enter rejection reason for this payment:', 'Bank credit not found / invalid receipt');
-                                    if (reason) {
-                                      rejectSubscriptionPayment(p.id, 'Super Admin', reason);
-                                      setSubscriptionPayments(getAllSubscriptionPayments());
-                                      setAdminNotice(`Rejected payment for ${p.userName}`);
-                                      if (p.phone) {
-                                        const text = encodeURIComponent(`Assalam-o-Alaikum ${p.userName},\nYour SafarPK subscription payment ref ${p.paymentRef} could not be verified: ${reason}. Please reply with valid bank screenshot.`);
-                                        window.open(`https://wa.me/${normalizeWhatsAppPhone(p.phone)}?text=${text}`, '_blank');
-                                      }
-                                    }
-                                  }}
-                                  className="h-9 px-3 rounded-xl border border-[#FDA29B] bg-white text-[#B42318] hover:bg-rose-50 text-xs font-semibold transition cursor-pointer"
-                                >
-                                  Reject + WhatsApp
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    approveSubscriptionPayment(p.id, 'Super Admin');
-                                    setSubscriptionPayments(getAllSubscriptionPayments());
-                                    setRegisteredUsersList(getAllRegisteredUsers());
-                                    setAdminNotice(`Approved payment and unlocked quota for ${p.userName}!`);
-                                    setTimeout(() => setAdminNotice(null), 4000);
-                                  }}
-                                  className="h-9 px-3 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-                                >
-                                  Approve & unlock
-                                </button>
-                              </div>
+                              {s.payment_slip_url ? 'SLIP 📷' : 'RECEIPT'}
                             </div>
-                          ))}
+
+                            <div className="flex-1 min-w-[180px] flex flex-col gap-0.5">
+                              <span className="font-bold text-[#101828] text-sm">{s.full_name || s.business_name || 'Partner'}</span>
+                              <span className="text-xs text-[#475467]">
+                                {s.plan_name || 'Subscription'} · PKR {formatPKR(Number(s.amount_paid_pkr || 0))}
+                              </span>
+                              <span className="text-[11px] text-[#667085]">
+                                {s.payment_mode || 'Manual'} · <span className="font-mono text-[#101828]">{s.payment_reference || 'N/A'}</span>
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                disabled={subActionBusyId === s.id}
+                                onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
+                                className="h-9 px-3 rounded-xl border border-[#FDA29B] bg-white text-[#B42318] hover:bg-rose-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                disabled={subActionBusyId === s.id}
+                                onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
+                                className="h-9 px-3 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+                              >
+                                Approve &amp; unlock
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </section>
 
-                  {/* Promo Codes Module (#promos) */}
+                  {/* Promo Codes Module (#promos - Live Neon DB) */}
                   <section
                     id="promos"
                     className="bg-white border border-[#EEF0F2] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col gap-3.5"
                   >
-                    <div>
-                      <h2 className="font-extrabold text-lg text-[#101828]">Promo codes</h2>
-                      <p className="text-xs text-[#475467] mt-0.5">
-                        Discount codes, or extra-time codes that add days or months to a plan.
-                      </p>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="font-extrabold text-lg text-[#101828]">Promo codes</h2>
+                        <p className="text-xs text-[#475467] mt-0.5">
+                          Live Neon DB discount codes and extra-time codes.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('promos')}
+                        className="text-xs font-semibold text-[#0B6B4F] hover:underline cursor-pointer"
+                      >
+                        Manage All ({dbPromos.length}) ➔
+                      </button>
                     </div>
 
                     <div className="overflow-x-auto">
@@ -3561,25 +3740,37 @@ export default function SuperAdminDashboardPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F0F2F4]">
-                          {promoCodes.slice(0, 4).map((c) => (
-                            <tr key={c.id}>
-                              <td className="py-2.5 pr-2">
-                                <span className="font-mono font-bold text-[#101828] text-xs block">
-                                  {c.code}
-                                </span>
+                          {dbPromos.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-[#667085]">
+                                No promo codes in Neon DB yet. Create one below.
                               </td>
-                              <td className="p-2 font-bold text-[#0B6B4F]">
-                                {c.discountType === 'PERCENTAGE'
-                                  ? `${c.discountValue}% OFF`
-                                  : `PKR ${formatPKR(c.discountValue)} OFF`}
-                              </td>
-                              <td className="p-2 text-[#475467]">
-                                {Array.isArray(c.targetRoles) ? c.targetRoles.join(', ') : 'ALL'}
-                              </td>
-                              <td className="p-2 text-[#475467]">{c.currentUses || 0}</td>
-                              <td className="p-2 text-[#475467]">{c.expiryDate || '2026-12-31'}</td>
                             </tr>
-                          ))}
+                          ) : (
+                            dbPromos.slice(0, 5).map((c: any) => (
+                              <tr key={c.id}>
+                                <td className="py-2.5 pr-2">
+                                  <span className="font-mono font-bold text-[#101828] text-xs block">
+                                    {c.code}
+                                  </span>
+                                </td>
+                                <td className="p-2 font-bold text-[#0B6B4F]">
+                                  {Number(c.extra_duration_days || 0) > 0
+                                    ? `+${c.extra_duration_days} DAYS`
+                                    : c.discount_type === 'PERCENT'
+                                    ? `${c.discount_value}% OFF`
+                                    : `PKR ${formatPKR(Number(c.discount_value || 0))} OFF`}
+                                </td>
+                                <td className="p-2 text-[#475467]">
+                                  {c.target_role || 'ALL'}
+                                </td>
+                                <td className="p-2 text-[#475467]">{c.used_count || 0} / {c.max_uses || 100}</td>
+                                <td className="p-2 text-[#475467]">
+                                  {c.expires_at ? new Date(c.expires_at).toLocaleDateString('en-CA') : 'No expiry'}
+                                </td>
+                              </tr>
+                            ))
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -3752,35 +3943,45 @@ export default function SuperAdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F0F2F4]">
-                        {leadsList.slice(0, 6).map((l) => (
-                          <tr key={l.id} className="hover:bg-slate-50/70 transition">
-                            <td className="py-2.5 pr-2 text-[#475467]">
-                              {new Date(l.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {new Date(l.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </td>
-                            <td className="p-2 font-bold text-[#101828]">
-                              {l.customerName}
-                              <span className="block text-[11px] font-mono text-[#667085] font-normal">
-                                {l.customerPhone}
-                              </span>
-                            </td>
-                            <td className="p-2 text-[#344054]">
-                              {(l as any).vehicleTitle || (l as any).title || 'Vehicle Inquiry'}
-                            </td>
-                            <td className="p-2">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${l.leadType === 'CARGO_QUOTE'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : l.leadType === 'WHATSAPP'
-                                  ? 'bg-teal-50 text-teal-700'
-                                  : 'bg-blue-50 text-blue-700'
-                                }`}>
-                                {l.leadType}
-                              </span>
-                            </td>
-                            <td className="py-2.5 pl-2 text-[#344054]">
-                              {(l as any).vendorBusinessName || (l as any).vendorName || 'Safar Partner'}
+                        {dbOverviewLeads.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-[#667085]">
+                              No live leads or click inquiries recorded in Neon DB yet.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          dbOverviewLeads.slice(0, 8).map((l: any) => (
+                            <tr key={l.id} className="hover:bg-slate-50/70 transition">
+                              <td className="py-2.5 pr-2 text-[#475467]">
+                                {l.created_at
+                                  ? `${new Date(l.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : '—'}
+                              </td>
+                              <td className="p-2 font-bold text-[#101828]">
+                                {l.customer_name || 'Customer'}
+                                <span className="block text-[11px] font-mono text-[#667085] font-normal">
+                                  {l.customer_phone || 'N/A'}
+                                </span>
+                              </td>
+                              <td className="p-2 text-[#344054]">
+                                {l.listing_title || 'Vehicle Inquiry'}
+                              </td>
+                              <td className="p-2">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${l.action_type === 'CARGO_QUOTE'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : l.action_type === 'WHATSAPP'
+                                    ? 'bg-teal-50 text-teal-700'
+                                    : 'bg-blue-50 text-blue-700'
+                                  }`}>
+                                  {l.action_type || 'INQUIRY'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 pl-2 text-[#344054]">
+                                {l.provider_name || 'Safar Partner'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -3800,7 +4001,7 @@ export default function SuperAdminDashboardPage() {
                           Extend Plan
                         </h2>
                         <p className="text-sm text-[#475467] mt-0.5">
-                          {extendModalUser.businessName || extendModalUser.name} · {extendModalUser.subscription?.planName || 'Standard Plan'}
+                          {extendModalUser.business_name || extendModalUser.businessName || extendModalUser.full_name || extendModalUser.name} · {extendModalUser.subscription_plan_name || extendModalUser.subscription?.planName || 'Standard Plan'}
                         </p>
                       </div>
 
@@ -6369,6 +6570,45 @@ export default function SuperAdminDashboardPage() {
                         <Phone className="w-3.5 h-3.5" />
                         <span>Direct Call / Chat</span>
                       </a>
+                      {user.role === 'CUSTOMER' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openCustomerHistoryModal({
+                                id: user.id,
+                                full_name: user.contactPerson || user.name,
+                                phone: user.phone,
+                                email: user.email,
+                                city: user.city,
+                              })
+                            }
+                            className="px-3 py-1.5 bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-800 rounded-xl font-bold flex items-center gap-1 transition cursor-pointer"
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Customer History</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIssueAssignTarget({
+                                id: user.id,
+                                full_name: user.contactPerson || user.name,
+                                phone: user.phone,
+                                email: user.email,
+                                city: user.city,
+                              });
+                              setIssueSubject('');
+                              setIssueDescription('');
+                              setIssueAgentId('');
+                            }}
+                            className="px-3 py-1.5 bg-amber-950 hover:bg-amber-900 text-amber-300 border border-amber-800 rounded-xl font-bold flex items-center gap-1 transition cursor-pointer"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>Log Issue &amp; Assign</span>
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => setInspectingUser(user)}
@@ -6749,29 +6989,136 @@ export default function SuperAdminDashboardPage() {
                           From: <strong className="text-white">{t.user_name || t.reporter_name || 'User'}</strong> ({t.user_phone || t.reporter_phone || 'N/A'})
                         </p>
                         {t.description && <p className="text-slate-400">{t.description}</p>}
+                        {t.assigned_agent_name && (
+                          <p className="text-sky-300 text-[11px] font-semibold">
+                            Assigned Agent: <strong>{t.assigned_agent_name}</strong>
+                          </p>
+                        )}
+                        {t.resolution_notes && (
+                          <p className="text-emerald-300 text-[11px] bg-emerald-950/50 border border-emerald-800/60 px-2.5 py-1.5 rounded-lg">
+                            Remarks: {t.resolution_notes}
+                          </p>
+                        )}
                         <p className="text-[11px] text-slate-500">
                           Created: {t.created_at ? new Date(t.created_at).toLocaleString() : 'N/A'}
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {t.status !== 'IN_PROGRESS' && t.status !== 'RESOLVED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTicketStatus(t.id, 'IN_PROGRESS')}
-                            className="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold cursor-pointer"
+                      <div className="flex flex-col gap-2 shrink-0 min-w-[260px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label="Assign agent to ticket"
+                            value={t.assigned_agent_id || ''}
+                            onChange={async (e) => {
+                              const agId = e.target.value;
+                              const agObj = dbAgents.find((a: any) => String(a.id) === String(agId));
+                              const res = await fetch('/api/tickets', {
+                                method: 'PATCH',
+                                credentials: 'include',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  id: t.id,
+                                  assignedAgentId: agId || undefined,
+                                  assignedAgentName: agObj ? (agObj.full_name || agObj.username) : undefined,
+                                }),
+                              });
+                              if (res.ok) {
+                                await loadDbTickets();
+                                setAdminNotice(`✅ Assigned ticket ${t.ticket_ref || ''} to ${agObj ? (agObj.full_name || agObj.username) : 'Agent'}.`);
+                                setTimeout(() => setAdminNotice(null), 3000);
+                              }
+                            }}
+                            className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold"
                           >
-                            Mark In Progress
-                          </button>
-                        )}
-                        {t.status !== 'RESOLVED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTicketStatus(t.id, 'RESOLVED')}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                            <option value="">Assign Agent...</option>
+                            {dbAgents.filter((ag: any) => ag.is_active !== false).map((ag: any) => (
+                              <option key={ag.id} value={ag.id}>
+                                {ag.full_name || ag.username}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            aria-label="Customer issue status"
+                            value={t.customer_status || t.status || 'OPEN'}
+                            onChange={async (e) => {
+                              const nextCustStatus = e.target.value;
+                              const remarks = nextCustStatus === 'RESOLVED'
+                                ? (prompt('Enter resolution remarks for customer (sent in notification):', t.resolution_notes || 'Issue resolved by support team.') ?? '')
+                                : undefined;
+                              const res = await fetch('/api/tickets', {
+                                method: 'PATCH',
+                                credentials: 'include',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  id: t.id,
+                                  customerStatus: nextCustStatus,
+                                  ...(remarks !== undefined ? { resolutionNotes: remarks } : {}),
+                                }),
+                              });
+                              if (res.ok) {
+                                await loadDbTickets();
+                                setAdminNotice(`✅ Issue updated to ${nextCustStatus.replace(/_/g, ' ')}. Customer notified!`);
+                                setTimeout(() => setAdminNotice(null), 3500);
+                              }
+                            }}
+                            className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold"
                           >
-                            ✓ Mark Resolved
-                          </button>
-                        )}
+                            <option value="OPEN">Open</option>
+                            <option value="INVESTIGATING">Investigating</option>
+                            <option value="CONTACTED_CUSTOMER">Contacted Customer</option>
+                            <option value="AWAITING_PARTNER">Awaiting Partner</option>
+                            <option value="ESCALATED">Escalated</option>
+                            <option value="RESOLVED">Resolved / Solved</option>
+                            <option value="CLOSED">Closed</option>
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {t.user_id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCustomerHistoryModal({
+                                  id: t.user_id,
+                                  full_name: t.user_name || t.reporter_name || 'Customer',
+                                  phone: t.user_phone || t.reporter_phone,
+                                  email: t.reporter_email,
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold cursor-pointer"
+                            >
+                              Customer History
+                            </button>
+                          )}
+                          {t.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const remarks = prompt('Write resolution remarks (customer will see this in notifications):', t.resolution_notes || 'Your issue has been resolved.');
+                                if (remarks === null) return;
+                                const res = await fetch('/api/tickets', {
+                                  method: 'PATCH',
+                                  credentials: 'include',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    id: t.id,
+                                    customerStatus: 'RESOLVED',
+                                    status: 'RESOLVED',
+                                    resolutionNotes: remarks.trim() || 'Resolved by Super Admin',
+                                  }),
+                                });
+                                if (res.ok) {
+                                  await loadDbTickets();
+                                  setAdminNotice('✅ Issue marked Resolved with remarks & customer notified!');
+                                  setTimeout(() => setAdminNotice(null), 3500);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                            >
+                              ✓ Solve with Remarks
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -8625,6 +8972,276 @@ export default function SuperAdminDashboardPage() {
                 className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold cursor-pointer"
               >
                 Close Inspector
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 3A-2: CUSTOMER FULL HISTORY INSPECTOR (BOOKINGS, CLICKS, CHATS)     */}
+      {/* ========================================================================= */}
+      {customerHistoryModalUser && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setCustomerHistoryModalUser(null)}
+        >
+          <div
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-3xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h4 className="font-black text-base text-white">
+                  👤 Customer Activity &amp; Support History — {customerHistoryModalUser.full_name || customerHistoryModalUser.name || 'Customer'}
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Phone: <strong className="text-slate-200 font-mono">{customerHistoryModalUser.phone || 'N/A'}</strong> ·
+                  City: <strong className="text-slate-200">{customerHistoryModalUser.city || 'N/A'}</strong> ·
+                  Email: <strong className="text-slate-200">{customerHistoryModalUser.email || 'N/A'}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIssueAssignTarget(customerHistoryModalUser);
+                    setIssueSubject('');
+                    setIssueDescription('');
+                    setIssueAgentId('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold cursor-pointer"
+                >
+                  + Log Issue &amp; Assign Agent
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomerHistoryModalUser(null)}
+                  className="text-slate-400 hover:text-white cursor-pointer p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {loadingCustomerHistory ? (
+              <div className="p-8 text-center text-slate-400">Loading customer history from Neon DB...</div>
+            ) : !customerHistoryData ? (
+              <div className="p-8 text-center text-slate-400">No history available.</div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Bookings</span>
+                    <strong className="text-lg text-white font-black">{customerHistoryData.bookings?.length || 0}</strong>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <span className="text-[10px] text-emerald-400 block uppercase font-bold">WhatsApp / Calls</span>
+                    <strong className="text-lg text-emerald-400 font-black">{customerHistoryData.leads?.length || 0}</strong>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <span className="text-[10px] text-sky-400 block uppercase font-bold">Chats / Messages</span>
+                    <strong className="text-lg text-sky-400 font-black">{customerHistoryData.chats?.length || 0}</strong>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <span className="text-[10px] text-amber-400 block uppercase font-bold">Complaints / Issues</span>
+                    <strong className="text-lg text-amber-400 font-black">{customerHistoryData.tickets?.length || 0}</strong>
+                  </div>
+                </div>
+
+                {/* Past Bookings */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                  <h5 className="font-bold text-white text-xs">📅 Past Booking Requests</h5>
+                  {(!customerHistoryData.bookings || customerHistoryData.bookings.length === 0) ? (
+                    <p className="text-slate-500 text-[11px]">No booking requests recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {customerHistoryData.bookings.map((b: any) => (
+                        <div key={b.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <strong className="text-white">{b.booking_reference || 'Booking'}</strong> · <span className="text-slate-300">{b.service_type}</span>
+                            <span className="block text-[10px] text-slate-400">{b.pickup_location || 'N/A'} {b.dropoff_location ? `→ ${b.dropoff_location}` : ''}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-mono text-emerald-400 font-bold block">PKR {Number(b.total_amount_pkr || 0).toLocaleString()}</span>
+                            <span className="text-[10px] text-slate-400">{b.booking_status} · {b.created_at ? new Date(b.created_at).toLocaleDateString() : ''}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* WhatsApp, Call & Quote Inquiries */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                  <h5 className="font-bold text-white text-xs">📞 WhatsApp, Call &amp; Inquiry Clicks</h5>
+                  {(!customerHistoryData.leads || customerHistoryData.leads.length === 0) ? (
+                    <p className="text-slate-500 text-[11px]">No WhatsApp/call inquiries recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {customerHistoryData.leads.map((l: any) => (
+                        <div key={l.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <strong className="text-white">{l.listing_title || 'Listing'}</strong>
+                            <span className="block text-[10px] text-slate-400">Partner: {l.provider_name || 'Partner'} · {l.city || ''}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 font-bold text-[10px]">{l.action_type || 'LEAD'}</span>
+                            <span className="block text-[10px] text-slate-500 mt-0.5">{l.created_at ? new Date(l.created_at).toLocaleString() : ''}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Chats / Messages */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                  <h5 className="font-bold text-white text-xs">💬 Direct Messages / Chats</h5>
+                  {(!customerHistoryData.chats || customerHistoryData.chats.length === 0) ? (
+                    <p className="text-slate-500 text-[11px]">No chat conversations recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {customerHistoryData.chats.map((c: any) => (
+                        <div key={c.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <strong className="text-white block truncate">{c.listing_title || c.partner_name || 'Conversation'}</strong>
+                            <span className="text-[10px] text-slate-400 block truncate">{c.last_message || '—'}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 shrink-0">{c.updated_at ? new Date(c.updated_at).toLocaleDateString() : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Complaints / Tickets */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                  <h5 className="font-bold text-white text-xs">⚠️ Complaints &amp; Assigned Issues</h5>
+                  {(!customerHistoryData.tickets || customerHistoryData.tickets.length === 0) ? (
+                    <p className="text-slate-500 text-[11px]">No complaints or support issues recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {customerHistoryData.tickets.map((t: any) => (
+                        <div key={t.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-white">{t.ticket_ref} — {t.subject}</strong>
+                            <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px] font-bold">
+                              {t.customer_status || t.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-300">{t.description}</p>
+                          {t.assigned_agent_name && (
+                            <p className="text-[10px] text-sky-300">Assigned Agent: {t.assigned_agent_name}</p>
+                          )}
+                          {t.resolution_notes && (
+                            <p className="text-[10px] text-emerald-300">Remarks: {t.resolution_notes}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 3A-3: LOG CUSTOMER ISSUE & ASSIGN TO AGENT                          */}
+      {/* ========================================================================= */}
+      {issueAssignTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIssueAssignTarget(null)}
+        >
+          <div
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h4 className="font-black text-base text-white">⚠️ Log Customer Issue &amp; Assign Agent</h4>
+                <p className="text-[11px] text-slate-400">
+                  Customer: <strong className="text-white">{issueAssignTarget.full_name || issueAssignTarget.name}</strong> ({issueAssignTarget.phone || 'N/A'})
+                </p>
+              </div>
+              <button type="button" onClick={() => setIssueAssignTarget(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">Issue Title / Subject *</label>
+                <input
+                  type="text"
+                  value={issueSubject}
+                  onChange={(e) => setIssueSubject(e.target.value)}
+                  placeholder="e.g. Partner cancelled booking last minute / Refund inquiry"
+                  className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">Detailed Issue for Agent *</label>
+                <textarea
+                  rows={3}
+                  value={issueDescription}
+                  onChange={(e) => setIssueDescription(e.target.value)}
+                  placeholder="Describe the exact customer problem so the assigned agent knows what to follow up on..."
+                  className="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-white leading-relaxed"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-300 mb-1">Assign to Staff Agent</label>
+                  <select
+                    value={issueAgentId}
+                    onChange={(e) => setIssueAgentId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-semibold"
+                  >
+                    <option value="">-- Select Staff Agent --</option>
+                    {dbAgents.filter((ag: any) => ag.is_active !== false).map((ag: any) => (
+                      <option key={ag.id} value={ag.id}>
+                        {ag.full_name || ag.username} ({ag.employee_id || 'Agent'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-300 mb-1">Priority</label>
+                  <select
+                    value={issuePriority}
+                    onChange={(e) => setIssuePriority(e.target.value as any)}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-semibold"
+                  >
+                    <option value="LOW">LOW</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="URGENT">URGENT</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIssueAssignTarget(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submittingIssue}
+                onClick={handleCreateAndAssignCustomerIssue}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {submittingIssue ? 'Assigning...' : '✓ Log Issue & Notify Customer'}
               </button>
             </div>
           </div>

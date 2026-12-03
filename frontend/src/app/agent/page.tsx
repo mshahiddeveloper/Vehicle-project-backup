@@ -285,6 +285,54 @@ export default function AgentDashboardPage() {
   const [leadNoteInputs, setLeadNoteInputs] = useState<{ [leadId: string]: string }>({});
   const [userNoteInputs, setUserNoteInputs] = useState<{ [userId: string]: string }>({});
 
+  // Live Neon DB Customer Complaints & Assigned Issues
+  const [dbCustomerTickets, setDbCustomerTickets] = useState<any[]>([]);
+  const [loadingAgentTickets, setLoadingAgentTickets] = useState(false);
+  const [ticketRemarkInputs, setTicketRemarkInputs] = useState<{ [ticketId: string]: string }>({});
+  const [ticketStatusInputs, setTicketStatusInputs] = useState<{ [ticketId: string]: string }>({});
+  const [ticketBusyId, setTicketBusyId] = useState<string | null>(null);
+
+  const loadAgentTickets = async () => {
+    setLoadingAgentTickets(true);
+    try {
+      const res = await fetch(`/api/tickets?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.tickets)) {
+        setDbCustomerTickets(data.tickets);
+      }
+    } catch { }
+    setLoadingAgentTickets(false);
+  };
+
+  const handleAgentUpdateCustomerIssue = async (ticket: any, nextStatus: string, remarksText?: string) => {
+    setTicketBusyId(ticket.id);
+    try {
+      const res = await fetch('/api/tickets', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: ticket.id,
+          customerStatus: nextStatus,
+          ...(remarksText !== undefined && remarksText.trim() ? { resolutionNotes: remarksText.trim() } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        await loadAgentTickets();
+        setAgentNotice(`✅ Customer issue ${ticket.ticket_ref || ''} updated to ${nextStatus.replace(/_/g, ' ')}. Customer notified!`);
+        setTimeout(() => setAgentNotice(null), 4000);
+      } else {
+        setAgentNotice(`⚠️ ${data?.error || 'Could not update customer issue.'}`);
+        setTimeout(() => setAgentNotice(null), 4000);
+      }
+    } catch {
+      setAgentNotice('⚠️ Network error while updating customer issue.');
+      setTimeout(() => setAgentNotice(null), 4000);
+    }
+    setTicketBusyId(null);
+  };
+
   // Moderation & Listing Pause State
   const [pausedListingIds, setPausedListingIds] = useState<string[]>([]);
   const [moderationSearch, setModerationSearch] = useState('');
@@ -340,6 +388,7 @@ export default function AgentDashboardPage() {
   };
 
   useEffect(() => {
+    loadAgentTickets();
     setFeaturedIds(getFeaturedAdIds());
     setHasFeaturedPerm(getAgentFeaturedPermission(currentAgent.id));
     setHasAnalyticsPerm(getAgentAnalyticsPermission(currentAgent.id));
@@ -3100,19 +3149,126 @@ export default function AgentDashboardPage() {
             </div>
           )}
 
-          {/* TAB 5: COMPLAINTS */}
+          {/* TAB 5: COMPLAINTS & ASSIGNED CUSTOMER ISSUES (LIVE NEON DB) */}
           {activeTab === 'complaints' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
-              <h3 className="font-extrabold text-base text-slate-900">Customer Complaints & Dispute Log</h3>
-              <p className="text-xs text-slate-500">Customer reports regarding vehicle mechanical failure or provider cancellations.</p>
-
-              <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 text-xs space-y-1">
-                <div className="flex items-center justify-between font-bold text-amber-900">
-                  <span>Booking Ref: BKG-8492</span>
-                  <span className="text-[10px] bg-amber-200 px-2 py-0.5 rounded">Under Review</span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    Customer Complaints &amp; Assigned Issues ({dbCustomerTickets.length})
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Live Neon DB customer issues assigned by Super Admin or submitted by customers. Customer status updates &amp; remarks notify the customer directly.
+                  </p>
                 </div>
-                <p className="text-slate-700 text-[11px]">Customer requested air conditioning gas check upon vehicle delivery in DHA Phase 5.</p>
+                <button
+                  type="button"
+                  disabled={loadingAgentTickets}
+                  onClick={loadAgentTickets}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {loadingAgentTickets ? '↻ Refreshing...' : '↻ Refresh Issues'}
+                </button>
               </div>
+
+              {dbCustomerTickets.length === 0 ? (
+                <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs text-slate-500">
+                  No customer complaints or assigned issues in Neon DB right now.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {dbCustomerTickets.map((t: any) => {
+                    const currentCustStatus = ticketStatusInputs[t.id] || t.customer_status || t.status || 'OPEN';
+                    const currentRemarks = ticketRemarkInputs[t.id] ?? (t.resolution_notes || '');
+                    const isSolved = t.status === 'RESOLVED' || t.customer_status === 'RESOLVED' || t.status === 'CLOSED';
+                    return (
+                      <div key={t.id} className={`p-4 rounded-2xl border text-xs space-y-3 ${isSolved ? 'bg-emerald-50/40 border-emerald-200' : 'bg-amber-50/40 border-amber-200'}`}>
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200">
+                                {t.ticket_ref || 'ISSUE'}
+                              </span>
+                              <strong className="text-sm text-slate-900">{t.subject || 'Customer Support Issue'}</strong>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isSolved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {(t.customer_status || t.status || 'OPEN').replace(/_/g, ' ')}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                                {t.priority || 'MEDIUM'}
+                              </span>
+                            </div>
+                            <p className="text-slate-700">
+                              Customer: <strong>{t.reporter_name || 'Customer'}</strong> · Phone: <span className="font-mono">{t.reporter_phone || 'N/A'}</span>
+                              {t.assigned_agent_name && (
+                                <span className="ml-2 text-sky-700 font-semibold">· Assigned to: {t.assigned_agent_name}</span>
+                              )}
+                            </p>
+                            <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-0.5">Reported Issue Details:</span>
+                              {t.description}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Customer-Specific Follow-up Status & Remarks (NOT Partner Subscription Statuses) */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-slate-200/70">
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Customer Issue Status</label>
+                            <select
+                              value={currentCustStatus}
+                              onChange={(e) => setTicketStatusInputs((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                              className="w-full h-9 px-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 font-bold text-xs"
+                            >
+                              <option value="OPEN">Open (New Issue)</option>
+                              <option value="INVESTIGATING">Investigating Issue</option>
+                              <option value="CONTACTED_CUSTOMER">Contacted Customer</option>
+                              <option value="AWAITING_PARTNER">Awaiting Partner Response</option>
+                              <option value="ESCALATED">Escalated to Super Admin</option>
+                              <option value="RESOLVED">Solved / Resolved</option>
+                              <option value="CLOSED">Closed</option>
+                            </select>
+                          </div>
+
+                          <div className="md:col-span-2">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                              Agent Remarks / Resolution Note (Shown in Customer Notification)
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={currentRemarks}
+                                onChange={(e) => setTicketRemarkInputs((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                                placeholder="Write remarks or how the issue was solved..."
+                                className="flex-1 h-9 px-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={ticketBusyId === t.id}
+                                onClick={() => handleAgentUpdateCustomerIssue(t, currentCustStatus, currentRemarks)}
+                                className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                Update Status
+                              </button>
+                              {!isSolved && (
+                                <button
+                                  type="button"
+                                  disabled={ticketBusyId === t.id}
+                                  onClick={() => handleAgentUpdateCustomerIssue(t, 'RESOLVED', currentRemarks || 'Issue resolved by support agent.')}
+                                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50 shrink-0"
+                                >
+                                  ✓ Mark Solved
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

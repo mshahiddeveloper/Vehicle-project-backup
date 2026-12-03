@@ -48,6 +48,64 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
+    const historyUserId = searchParams.get('historyUserId');
+    if (historyUserId) {
+      if (!isValidUuid(historyUserId)) {
+        return jsonError('Invalid historyUserId UUID.', 400);
+      }
+      const userRows = await sql`
+        SELECT id, phone, email, full_name, business_name, role, city, created_at, assigned_agent_id, assigned_agent_name
+        FROM users WHERE id = ${historyUserId}::uuid LIMIT 1;
+      `;
+      if (userRows.length === 0) {
+        return jsonError('User not found.', 404);
+      }
+      const targetUser = userRows[0];
+      const userPhone = targetUser.phone || '';
+
+      const [bookings, leads, clicks, chats, tickets] = await Promise.all([
+        sql`
+          SELECT id, booking_reference, service_type, pickup_location, dropoff_location, total_amount_pkr, booking_status, created_at
+          FROM bookings
+          WHERE customer_id = ${historyUserId}::uuid OR (${userPhone} <> '' AND customer_phone = ${userPhone})
+          ORDER BY created_at DESC LIMIT 50;
+        `.catch(() => []),
+        sql`
+          SELECT id, listing_title, category, provider_name, action_type, city, status, created_at
+          FROM leads
+          WHERE (${userPhone} <> '' AND customer_phone = ${userPhone})
+          ORDER BY created_at DESC LIMIT 50;
+        `.catch(() => []),
+        sql`
+          SELECT id, event_type, target_type, target_id, metadata, created_at
+          FROM click_events
+          WHERE user_id = ${historyUserId}::uuid
+          ORDER BY created_at DESC LIMIT 50;
+        `.catch(() => []),
+        sql`
+          SELECT id, listing_title, partner_name, last_message, updated_at
+          FROM chat_conversations
+          WHERE customer_id = ${historyUserId}::uuid
+          ORDER BY updated_at DESC LIMIT 30;
+        `.catch(() => []),
+        sql`
+          SELECT *
+          FROM support_tickets
+          WHERE user_id = ${historyUserId}::uuid OR (${userPhone} <> '' AND reporter_phone = ${userPhone})
+          ORDER BY created_at DESC LIMIT 50;
+        `.catch(() => []),
+      ]);
+
+      return NextResponse.json(
+        {
+          success: true,
+          user: targetUser,
+          history: { bookings, leads, clicks, chats, tickets },
+        },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
     const roleFilter = searchParams.get('role');
     const cleanRole = roleFilter ? parseEnum(roleFilter, VALID_USER_ROLES) : null;
 
@@ -289,6 +347,8 @@ export async function PATCH(req: NextRequest) {
       listingApprovalMode,
       defaultPromoCode,
       defaultPromoExpiresAt,
+      extendDays,
+      extendReason,
     } = body as Record<string, unknown>;
 
     const targetId = isValidUuid(id) ? id : isValidUuid(userId) ? userId : null;
@@ -360,17 +420,79 @@ export async function PATCH(req: NextRequest) {
       return jsonError('User not found.', 404);
     }
 
+    let extendedSubscription = null;
+    if (extendDays !== undefined) {
+      const days = parseIntInRange(extendDays, 1, 1095);
+      if (days === null) {
+        return jsonError('extendDays must be between 1 and 1095.', 400);
+      }
+      if (updated[0].role === 'CUSTOMER') {
+        return jsonError('Cannot extend subscription for a CUSTOMER account.', 400);
+      }
+      const cleanReason = sanitizePlainText(extendReason || 'Super Admin Quick Extension', 200);
+      const existingSub = await sql`
+        SELECT id, plan_name FROM user_subscriptions
+        WHERE user_id = ${targetId}::uuid
+        ORDER BY created_at DESC LIMIT 1;
+      `;
+      if (existingSub.length > 0) {
+        const subRows = await sql`
+          UPDATE user_subscriptions
+          SET
+            status = 'ACTIVE',
+            expires_at = COALESCE(GREATEST(expires_at, NOW()), NOW()) + (${days} * INTERVAL '1 day'),
+            approved_at = COALESCE(approved_at, NOW()),
+            updated_at = NOW()
+          WHERE id = ${existingSub[0].id}::uuid
+          RETURNING *;
+        `;
+        extendedSubscription = subRows[0] || null;
+      } else {
+        const defaultQuota = updated[0].role === 'DRIVER' ? 2 : 10;
+        const subRows = await sql`
+          INSERT INTO user_subscriptions (
+            user_id, plan_name, max_quota, amount_paid_pkr, payment_mode,
+            payment_reference, status, started_at, expires_at, approved_at
+          ) VALUES (
+            ${targetId}::uuid,
+            'Complimentary Extended Pass',
+            ${defaultQuota},
+            0,
+            'Super Admin Extension',
+            ${`EXT-${Date.now().toString().slice(-6)}`},
+            'ACTIVE',
+            NOW(),
+            NOW() + (${days} * INTERVAL '1 day'),
+            NOW()
+          )
+          RETURNING *;
+        `;
+        extendedSubscription = subRows[0] || null;
+      }
+
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (
+          ${targetId}::uuid,
+          'SUBSCRIPTION_EXTENDED',
+          ${`Subscription Extended (+${days} Days)`},
+          ${`Your SafarPK partner plan has been extended by ${days} days (${cleanReason}).`},
+          '/subscription'
+        );
+      `.catch(() => { });
+    }
+
     await logAuditEvent({
       actorId: session.id,
       actorRole: session.role,
       actionType: 'ADMIN_USER_UPDATED',
       targetResource: 'USER',
-      resourceId: id,
+      resourceId: targetId,
       ipAddress: getClientIp(req),
-      stateDelta: { isBlocked, isDeactivated, kycStatus: cleanKyc },
+      stateDelta: { isBlocked, isDeactivated, kycStatus: cleanKyc, extendDays },
     }).catch(() => { });
 
-    return NextResponse.json({ success: true, user: updated[0] }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, user: updated[0], subscription: extendedSubscription }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to update user.');
   }

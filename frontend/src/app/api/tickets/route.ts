@@ -20,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const VALID_TICKET_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
+const VALID_CUSTOMER_STATUSES = ['OPEN', 'INVESTIGATING', 'CONTACTED_CUSTOMER', 'AWAITING_PARTNER', 'ESCALATED', 'RESOLVED', 'CLOSED'] as const;
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
 
 /**
@@ -104,6 +105,7 @@ export async function POST(req: NextRequest) {
     }
 
     const {
+      targetUserId,
       reporterName,
       reporterPhone,
       reporterEmail,
@@ -116,6 +118,9 @@ export async function POST(req: NextRequest) {
       attachmentUrl,
       contactPreference = 'WHATSAPP',
       priority = 'MEDIUM',
+      assignedAgentId,
+      assignedAgentName,
+      customerStatus = 'OPEN',
     } = body as Record<string, unknown>;
 
     const cleanSubject = sanitizePlainText(subject, 200);
@@ -142,18 +147,37 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const validSessionUuid = session?.id && isValidUuid(session.id) ? session.id : null;
+    const isStaffCreator = session?.role === 'SUPER_ADMIN' || session?.role === 'AGENT';
+    const validTargetUuid =
+      isStaffCreator && targetUserId && isValidUuid(targetUserId)
+        ? String(targetUserId)
+        : session?.id && isValidUuid(session.id)
+        ? session.id
+        : null;
+    const validAssignedAgentUuid =
+      isStaffCreator && assignedAgentId && isValidUuid(assignedAgentId) ? String(assignedAgentId) : null;
+    const cleanAssignedAgentName =
+      isStaffCreator && assignedAgentName ? sanitizePlainText(assignedAgentName, 120) : null;
+    const cleanCustStatus =
+      parseEnum(customerStatus || 'OPEN', VALID_CUSTOMER_STATUSES) || 'OPEN';
     const ticketRef = `TKT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
     const sql = getNeonSqlClient();
+    await sql`
+      ALTER TABLE support_tickets
+      ADD COLUMN IF NOT EXISTS assigned_agent_name TEXT,
+      ADD COLUMN IF NOT EXISTS customer_status TEXT;
+    `.catch(() => {});
+
     const inserted = await sql`
       INSERT INTO support_tickets (
         ticket_ref, user_id, reporter_name, reporter_phone, reporter_email,
         booking_id, booking_ref, listing_id, category, subject, description,
-        attachment_url, contact_preference, priority, status
+        attachment_url, contact_preference, priority, status,
+        assigned_agent_id, assigned_agent_name, customer_status
       ) VALUES (
         ${ticketRef},
-        ${validSessionUuid}::uuid,
+        ${validTargetUuid}::uuid,
         ${sanitizePlainText(reporterName, 150) || session?.name || 'Guest Reporter'},
         ${sanitizePlainText(reporterPhone, 30) || session?.phone || null},
         ${reporterEmail ? sanitizePlainText(reporterEmail, 150).toLowerCase() : (session?.email || null)},
@@ -166,7 +190,10 @@ export async function POST(req: NextRequest) {
         ${cleanAttachmentUrl},
         ${sanitizePlainText(contactPreference, 40) || 'WHATSAPP'},
         ${cleanPriority},
-        'OPEN'
+        'OPEN',
+        ${validAssignedAgentUuid}::uuid,
+        ${cleanAssignedAgentName},
+        ${cleanCustStatus}
       )
       RETURNING *;
     `;
@@ -178,13 +205,26 @@ export async function POST(req: NextRequest) {
         ticket_id, sender_id, sender_role, sender_name, message, is_internal_note
       ) VALUES (
         ${ticket.id}::uuid,
-        ${validSessionUuid}::uuid,
+        ${(session?.id && isValidUuid(session.id) ? session.id : validTargetUuid)}::uuid,
         ${session?.role || 'CUSTOMER'},
-        ${ticket.reporter_name || 'Customer'},
+        ${session?.name || ticket.reporter_name || 'Customer'},
         ${cleanDesc},
         false
       );
     `.catch(() => {});
+
+    if (validTargetUuid) {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (
+          ${validTargetUuid}::uuid,
+          'TICKET_OPENED',
+          ${`Support Issue Logged (${ticketRef})`},
+          ${`${cleanSubject}: ${cleanDesc}${cleanAssignedAgentName ? ` · Assigned to Agent ${cleanAssignedAgentName}` : ''}`},
+          '/customer?tab=complaints'
+        );
+      `.catch(() => {});
+    }
 
     return NextResponse.json({ success: true, ticket }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
@@ -209,7 +249,7 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { id, status, priority, assignedAgentId, resolutionNotes, message, isInternalNote } =
+    const { id, status, customerStatus, priority, assignedAgentId, assignedAgentName, resolutionNotes, message, isInternalNote } =
       body as Record<string, unknown>;
 
     if (!isValidUuid(id)) {
@@ -241,6 +281,21 @@ export async function PATCH(req: NextRequest) {
       if (!cleanStatus) return jsonError('Invalid ticket status.', 400);
     }
 
+    let cleanCustomerStatus: string | null = null;
+    if (customerStatus !== undefined) {
+      cleanCustomerStatus = parseEnum(customerStatus, VALID_CUSTOMER_STATUSES);
+      if (!cleanCustomerStatus) return jsonError('Invalid customerStatus.', 400);
+      if (!cleanStatus) {
+        if (cleanCustomerStatus === 'RESOLVED' || cleanCustomerStatus === 'CLOSED') {
+          cleanStatus = cleanCustomerStatus;
+        } else if (cleanCustomerStatus === 'OPEN') {
+          cleanStatus = 'OPEN';
+        } else {
+          cleanStatus = 'IN_PROGRESS';
+        }
+      }
+    }
+
     let cleanPriority: string | null = null;
     if (priority !== undefined) {
       cleanPriority = parseEnum(priority, VALID_PRIORITIES);
@@ -251,32 +306,51 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Invalid assignedAgentId UUID.', 400);
     }
 
-    if (isStaff && (cleanStatus || resolutionNotes !== undefined || assignedAgentId !== undefined)) {
-      const permitted = await hasStaffPermission(sql, session, ['booking.view', 'customer.view', 'reports.view_dashboard']);
+    if (isStaff && (cleanStatus || cleanCustomerStatus || resolutionNotes !== undefined || assignedAgentId !== undefined || assignedAgentName !== undefined)) {
+      const permitted = await hasStaffPermission(sql, session, ['booking.view', 'customer.view', 'reports.view_dashboard', 'complaint.view', 'complaint.resolve']);
       if (!permitted) {
         return jsonError('Forbidden: Staff account lacks ticket moderation permission.', 403);
       }
 
       await sql`
+        ALTER TABLE support_tickets
+        ADD COLUMN IF NOT EXISTS assigned_agent_name TEXT,
+        ADD COLUMN IF NOT EXISTS customer_status TEXT;
+      `.catch(() => {});
+
+      const cleanRemarks = resolutionNotes !== undefined ? sanitizePlainText(resolutionNotes, 2000) : null;
+      const cleanAgentName = assignedAgentName !== undefined ? sanitizePlainText(assignedAgentName, 120) : null;
+
+      await sql`
         UPDATE support_tickets
         SET
           status = COALESCE(${cleanStatus}, status),
+          customer_status = COALESCE(${cleanCustomerStatus || cleanStatus}, customer_status),
           priority = COALESCE(${cleanPriority}, priority),
           assigned_agent_id = COALESCE(${isValidUuid(assignedAgentId) ? assignedAgentId : null}::uuid, assigned_agent_id),
-          resolution_notes = COALESCE(${resolutionNotes !== undefined ? sanitizePlainText(resolutionNotes, 2000) : null}, resolution_notes),
+          assigned_agent_name = COALESCE(${cleanAgentName}, assigned_agent_name),
+          resolution_notes = COALESCE(${cleanRemarks}, resolution_notes),
           updated_at = NOW()
         WHERE id = ${id}::uuid;
       `;
 
-      if (ticket.user_id && cleanStatus) {
+      if (ticket.user_id && (cleanStatus || cleanCustomerStatus || cleanRemarks)) {
+        const displayStatus = (cleanCustomerStatus || cleanStatus || 'UPDATED').replace(/_/g, ' ');
+        const isSolved = cleanStatus === 'RESOLVED' || cleanCustomerStatus === 'RESOLVED';
+        const notifTitle = isSolved
+          ? `Issue Resolved (${ticket.ticket_ref})`
+          : `Support Update (${ticket.ticket_ref}): ${displayStatus}`;
+        const notifMsg = cleanRemarks
+          ? `${isSolved ? 'Resolved' : `Status: ${displayStatus}`} by ${session.name} — Remarks: ${cleanRemarks}`
+          : `Your support issue (${ticket.ticket_ref}) status was updated to ${displayStatus} by ${session.name}.`;
         await sql`
           INSERT INTO notifications (user_id, type, title, message, link_url)
           VALUES (
             ${ticket.user_id}::uuid,
-            'TICKET_UPDATE',
-            ${`Ticket ${ticket.ticket_ref} Updated`},
-            ${`Your support ticket is now ${cleanStatus}.`},
-            '/report'
+            ${isSolved ? 'TICKET_RESOLVED' : 'TICKET_UPDATE'},
+            ${notifTitle},
+            ${notifMsg},
+            '/customer?tab=complaints'
           );
         `.catch(() => {});
       }
