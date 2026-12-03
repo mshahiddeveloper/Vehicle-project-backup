@@ -113,6 +113,8 @@ export async function PATCH(
       adTier,
     } = body as Record<string, unknown>;
 
+    const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
     const cleanModerationNote =
       isAdmin && (moderationNote !== undefined || rejectionReason !== undefined)
         ? sanitizePlainText(moderationNote ?? rejectionReason, 500)
@@ -127,7 +129,6 @@ export async function PATCH(
     }
 
     const sql = getNeonSqlClient();
-    const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
 
     const cleanModStatus =
       isAdmin &&

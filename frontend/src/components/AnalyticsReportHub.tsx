@@ -475,9 +475,11 @@ export function AnalyticsReportHub({
               {role === 'LISTER' ? 'My Inquiries' : 'Total All-Time Inquiries'}
             </span>
             <span className="font-heading font-black text-xl sm:text-2xl text-emerald-400 font-mono">
-              {role === 'LISTER' && listerFleetStats
-                ? listerFleetStats.totalFleetInquiries.toLocaleString()
-                : globalInquiryStats.allTimeTotalInquiries.toLocaleString()}
+              {Number(
+                role === 'LISTER' && listerFleetStats
+                  ? listerFleetStats.totalFleetInquiries ?? 0
+                  : globalInquiryStats?.allTimeTotalInquiries ?? 0
+              ).toLocaleString()}
             </span>
           </div>
 
@@ -486,9 +488,11 @@ export function AnalyticsReportHub({
               Unique Inquirer IPs
             </span>
             <span className="font-heading font-black text-xl sm:text-2xl text-sky-400 font-mono">
-              {role === 'LISTER' && listerFleetStats
-                ? listerFleetStats.uniqueInquirersCount.toLocaleString()
-                : globalInquiryStats.allTimeUniqueIpsCount.toLocaleString()}
+              {Number(
+                role === 'LISTER' && listerFleetStats
+                  ? listerFleetStats.uniqueInquirersCount ?? 0
+                  : globalInquiryStats?.allTimeUniqueIpsCount ?? 0
+              ).toLocaleString()}
             </span>
           </div>
 
@@ -518,7 +522,7 @@ export function AnalyticsReportHub({
             </div>
           </div>
           <div className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 font-mono">
-            {activeTotals.views.toLocaleString()}
+            {Number(activeTotals?.views ?? 0).toLocaleString()}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-500 font-semibold">
             <div className="h-1.5 w-10 sm:w-12 rounded-full bg-amber-200 overflow-hidden">
@@ -539,7 +543,7 @@ export function AnalyticsReportHub({
             </div>
           </div>
           <div className="text-xl sm:text-2xl md:text-3xl font-black text-emerald-600 font-mono">
-            {activeTotals.wa.toLocaleString()}
+            {Number(activeTotals?.wa ?? 0).toLocaleString()}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-emerald-700 font-semibold">
             <div className="h-1.5 w-10 sm:w-12 rounded-full bg-emerald-200 overflow-hidden">
@@ -560,7 +564,7 @@ export function AnalyticsReportHub({
             </div>
           </div>
           <div className="text-xl sm:text-2xl md:text-3xl font-black text-sky-600 font-mono">
-            {activeTotals.calls.toLocaleString()}
+            {Number(activeTotals?.calls ?? 0).toLocaleString()}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-sky-700 font-semibold">
             <div className="h-1.5 w-10 sm:w-12 rounded-full bg-sky-200 overflow-hidden">
@@ -804,10 +808,10 @@ export function AnalyticsReportHub({
                       </span>
                     </td>
                     <td className="py-3.5 px-2 text-right font-mono text-slate-500">
-                      {item.impressions.toLocaleString()}
+                      {Number(item.impressions ?? 0).toLocaleString()}
                     </td>
                     <td className="py-3.5 px-2 text-right font-mono font-bold text-slate-900">
-                      {item.views.toLocaleString()}
+                      {Number(item.views ?? 0).toLocaleString()}
                     </td>
                     <td className="py-3.5 px-2 text-right font-mono font-black text-emerald-600 bg-emerald-50/50">
                       {item.whatsappClicks}
