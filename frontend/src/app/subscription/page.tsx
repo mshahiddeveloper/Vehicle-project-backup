@@ -197,6 +197,7 @@ export default function SubscriptionPage() {
 
   // Form submission / Activation state
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [successType, setSuccessType] = useState<'trial' | 'paid' | 'pending'>('trial');
   const [validationError, setValidationError] = useState('');
   const [dbSubscriptions, setDbSubscriptions] = useState<any[]>([]);
@@ -379,6 +380,7 @@ export default function SubscriptionPage() {
     }
 
     setValidationError('');
+    setIsSubmitting(true);
 
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + (appliedPromo?.extraDurationDays ? 30 + appliedPromo.extraDurationDays : 30));
@@ -429,66 +431,74 @@ export default function SubscriptionPage() {
       const apiData = await apiRes.json().catch(() => null);
       if (!apiRes.ok || !apiData?.success) {
         setValidationError(apiData?.error || `Could not submit subscription (${apiRes.status}). Please sign in again and retry.`);
+        setIsSubmitting(false);
         return;
       }
       setEditingSubId(null);
       loadMySubscriptions();
     } catch (err: any) {
       setValidationError(err?.message || 'Network error while submitting subscription. Please try again.');
+      setIsSubmitting(false);
       return;
     }
 
-    // Record into financial ledger
-    recordSubscriptionPayment({
-      userId: u.id,
-      userName: u.name,
-      businessName: u.businessName,
-      phone: u.phone || '+92 300 1234567',
-      role: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
-      planId: currentPlan.id,
-      planName: currentPlan.name,
-      amountPaid: finalTotal,
-      currency: 'PKR',
-      symbol: 'Rs',
-      paymentMode: modeLabel,
-      paymentRef: refToSave,
-      status: isCard ? 'CONFIRMED' : 'PENDING',
-      recordedBy: isCard ? 'Online Gateway' : 'Vendor Self-Subscription',
-      slipUrl: slipPreview || undefined,
-      notes: isCard
-        ? 'Online card payment confirmed.'
-        : `Payment proof submitted via ${modeLabel}. Awaiting Super Admin or Agent verification.`,
-    });
+    try {
+      // Record into financial ledger (non-blocking if localStorage quota is full)
+      recordSubscriptionPayment({
+        userId: u.id,
+        userName: u.name,
+        businessName: u.businessName,
+        phone: u.phone || '+92 300 1234567',
+        role: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
+        planId: currentPlan.id,
+        planName: currentPlan.name,
+        amountPaid: finalTotal,
+        currency: 'PKR',
+        symbol: 'Rs',
+        paymentMode: modeLabel,
+        paymentRef: refToSave,
+        status: isCard ? 'CONFIRMED' : 'PENDING',
+        recordedBy: isCard ? 'Online Gateway' : 'Vendor Self-Subscription',
+        slipUrl: slipPreview || undefined,
+        notes: isCard
+          ? 'Online card payment confirmed.'
+          : `Payment proof submitted via ${modeLabel}. Awaiting Super Admin or Agent verification.`,
+      });
 
-    // Update user account
-    u.subscription = {
-      status: isCard ? 'ACTIVE' : 'PENDING_APPROVAL',
-      planId: currentPlan.id,
-      planName: currentPlan.name,
-      targetRole: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
-      wasPrice: wasPrice,
-      nowPrice: finalTotal,
-      amountPaid: finalTotal,
-      currency: 'PKR',
-      symbol: 'Rs',
-      promoCodeApplied: appliedPromo?.code,
-      paymentRef: refToSave,
-      requestedAt: new Date().toISOString(),
-      approvedAt: isCard ? new Date().toISOString() : undefined,
-      quota: currentPlan.quota,
-      usedQuota: u.subscription?.usedQuota || 0,
-      renewsOn: renewsDateStr,
-    };
+      // Update user account
+      u.subscription = {
+        status: isCard ? 'ACTIVE' : 'PENDING_APPROVAL',
+        planId: currentPlan.id,
+        planName: currentPlan.name,
+        targetRole: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
+        wasPrice: wasPrice,
+        nowPrice: finalTotal,
+        amountPaid: finalTotal,
+        currency: 'PKR',
+        symbol: 'Rs',
+        promoCodeApplied: appliedPromo?.code,
+        paymentRef: refToSave,
+        requestedAt: new Date().toISOString(),
+        approvedAt: isCard ? new Date().toISOString() : undefined,
+        quota: currentPlan.quota,
+        usedQuota: u.subscription?.usedQuota || 0,
+        renewsOn: renewsDateStr,
+      };
 
-    const all = getAllRegisteredUsers();
-    saveAllRegisteredUsers(all.map((user) => (user.id === u.id ? u : user)));
-    setActiveUser(u);
-    setActiveUserState({ ...u });
-    window.dispatchEvent(new Event('safarpk_auth_state_changed'));
-    window.dispatchEvent(new Event('safarpk_ledger_updated'));
+      const all = getAllRegisteredUsers();
+      saveAllRegisteredUsers(all.map((user) => (user.id === u.id ? u : user)));
+      setActiveUser(u);
+      setActiveUserState({ ...u });
+      window.dispatchEvent(new Event('safarpk_auth_state_changed'));
+      window.dispatchEvent(new Event('safarpk_ledger_updated'));
+    } catch {}
 
+    setIsSubmitting(false);
     setSuccessType(isCard ? 'paid' : 'pending');
     setIsSuccess(true);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const getDashboardHref = () => {
@@ -1176,10 +1186,11 @@ export default function SubscriptionPage() {
             <div className="flex flex-col gap-2.5 pt-2">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={handleSubmitPayment}
-                className="w-full h-12 px-6 rounded-xl bg-[#0B6B4F] text-white font-heading font-black text-sm flex items-center justify-center gap-2 hover:bg-[#08513C] transition cursor-pointer shadow-md active:scale-[0.99]"
+                className="w-full h-12 px-6 rounded-xl bg-[#0B6B4F] text-white font-heading font-black text-sm flex items-center justify-center gap-2 hover:bg-[#08513C] transition cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-60"
               >
-                <span>Activate Subscription Now</span>
+                <span>{isSubmitting ? 'Submitting Payment...' : editingSubId ? 'Update Pending Request' : 'Activate Subscription Now'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

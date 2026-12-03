@@ -979,6 +979,11 @@ export function BillingHistoryManager({
                             </button>
                           )}
                         </div>
+                        {p.status === 'FAILED' && p.notes && (
+                          <span className="text-[11px] text-rose-700 font-semibold block mt-1">
+                            Reason: {p.notes}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-slate-700 whitespace-nowrap font-medium">
                         {p.paymentMode}

@@ -361,6 +361,7 @@ export default function SuperAdminDashboardPage() {
   const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
   const [approvalsSubTab, setApprovalsSubTab] = useState<'subscriptions' | 'listings'>('subscriptions');
   const [autoApproveOnSub, setAutoApproveOnSub] = useState<Record<string, boolean>>({});
+  const [rejectReasonBySubId, setRejectReasonBySubId] = useState<Record<string, string>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>('default');
   const seenPendingSubIdsRef = useRef<Set<string> | null>(null);
@@ -455,7 +456,11 @@ export default function SuperAdminDashboardPage() {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action }),
+        body: JSON.stringify({
+          id,
+          action,
+          rejectionReason: action === 'REJECT' ? (rejectReasonBySubId[id]?.trim() || 'Payment could not be verified.') : undefined,
+        }),
       });
       if (res.ok) {
         if (action === 'APPROVE' && userId && autoApproveOnSub[id]) {
@@ -3601,23 +3606,34 @@ export default function SuperAdminDashboardPage() {
                             <span>Auto-approve future listings for this partner</span>
                           </label>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === s.id}
-                            onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
-                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            ✓ Approve Subscription
-                          </button>
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === s.id}
-                            onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
-                            className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            ✕ Reject
-                          </button>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 w-full lg:w-auto">
+                          <input
+                            type="text"
+                            value={rejectReasonBySubId[s.id] || ''}
+                            onChange={(e) =>
+                              setRejectReasonBySubId((prev) => ({ ...prev, [s.id]: e.target.value }))
+                            }
+                            placeholder="Reject reason (e.g. Unclear slip)"
+                            className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 outline-none focus:border-rose-500 min-w-[180px]"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === s.id}
+                              onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              ✓ Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === s.id}
+                              onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
+                              className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              ✕ Reject
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))
