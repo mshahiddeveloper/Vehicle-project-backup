@@ -201,17 +201,18 @@ export async function PATCH(
               ? true
               : null
           }, is_paused),
-          pause_reason = COALESCE(${
-            pauseReason !== undefined
-              ? sanitizePlainText(pauseReason, 100)
-              : cleanModStatus === 'APPROVED'
-              ? null
-              : cleanModStatus === 'REJECTED' && cleanModerationNote
-              ? sanitizePlainText(cleanModerationNote, 100)
-              : isPartnerContentEdit
-              ? 'Edited — Pending Re-Approval'
-              : null
-          }, pause_reason),
+          pause_reason = CASE
+            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
+            ELSE COALESCE(${
+              pauseReason !== undefined
+                ? sanitizePlainText(pauseReason, 100)
+                : cleanModStatus === 'REJECTED' && cleanModerationNote
+                ? sanitizePlainText(cleanModerationNote, 100)
+                : isPartnerContentEdit
+                ? 'Edited — Pending Re-Approval'
+                : null
+            }, pause_reason)
+          END,
           moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
           moderation_note = CASE
             WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
@@ -239,7 +240,7 @@ export async function PATCH(
           youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
           updated_at = NOW()
         WHERE id = ${params.id}::uuid
-          AND (${isAdmin} OR owner_id = ${session.id}::uuid)
+          AND (${isAdmin} OR (${safeStaffId}::uuid IS NOT NULL AND owner_id = ${safeStaffId}::uuid))
         RETURNING *;
       `;
     } catch {
@@ -257,17 +258,18 @@ export async function PATCH(
               ? true
               : null
           }, is_paused),
-          pause_reason = COALESCE(${
-            pauseReason !== undefined
-              ? sanitizePlainText(pauseReason, 100)
-              : cleanModStatus === 'APPROVED'
-              ? null
-              : cleanModStatus === 'REJECTED' && cleanModerationNote
-              ? sanitizePlainText(cleanModerationNote, 100)
-              : isPartnerContentEdit
-              ? 'Edited — Pending Re-Approval'
-              : null
-          }, pause_reason),
+          pause_reason = CASE
+            WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
+            ELSE COALESCE(${
+              pauseReason !== undefined
+                ? sanitizePlainText(pauseReason, 100)
+                : cleanModStatus === 'REJECTED' && cleanModerationNote
+                ? sanitizePlainText(cleanModerationNote, 100)
+                : isPartnerContentEdit
+                ? 'Edited — Pending Re-Approval'
+                : null
+            }, pause_reason)
+          END,
           moderation_status = COALESCE(${cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null)}, moderation_status),
           moderation_note = CASE
             WHEN ${cleanModStatus === 'APPROVED'} THEN NULL
@@ -288,7 +290,7 @@ export async function PATCH(
           youtube_url = COALESCE(${youtubeUrl !== undefined ? (youtubeUrl ? String(youtubeUrl).trim() : null) : null}, youtube_url),
           updated_at = NOW()
         WHERE id = ${params.id}::uuid
-          AND (${isAdmin} OR owner_id = ${session.id}::uuid)
+          AND (${isAdmin} OR (${safeStaffId}::uuid IS NOT NULL AND owner_id = ${safeStaffId}::uuid))
         RETURNING *;
       `;
     }

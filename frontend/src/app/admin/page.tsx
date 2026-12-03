@@ -678,6 +678,12 @@ export default function SuperAdminDashboardPage() {
           setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
         }
         loadDbApprovalHistory();
+        setAdminNotice(action === 'APPROVE' ? '✅ Listing approved & published LIVE!' : '❌ Listing rejected & cancelled.');
+        setTimeout(() => setAdminNotice(null), 3500);
+      } else {
+        const errData = await res.json().catch(() => null);
+        setAdminNotice(`⚠️ ${errData?.error || `Failed to update listing (HTTP ${res.status})`}`);
+        setTimeout(() => setAdminNotice(null), 4500);
       }
     } catch { }
     setSubActionBusyId(null);
@@ -697,6 +703,12 @@ export default function SuperAdminDashboardPage() {
           setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
         }
         loadDbApprovalHistory();
+        setAdminNotice(action === 'APPROVE' ? '✅ Listing approved & published LIVE!' : '❌ Listing rejected & cancelled.');
+        setTimeout(() => setAdminNotice(null), 3500);
+      } else {
+        const errData = await res.json().catch(() => null);
+        setAdminNotice(`⚠️ ${errData?.error || `Failed to update listing (HTTP ${res.status})`}`);
+        setTimeout(() => setAdminNotice(null), 4500);
       }
     } catch { }
     setSubActionBusyId(null);
