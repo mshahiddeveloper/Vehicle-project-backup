@@ -68,10 +68,12 @@ export async function GET(req: NextRequest) {
           SELECT b.*,
                  COALESCE(b.customer_name, cu.full_name) as customer_name,
                  COALESCE(b.customer_phone, cu.phone) as customer_phone,
-                 lu.full_name as lister_name, lu.phone as lister_phone
+                 lu.full_name as lister_name, lu.business_name as lister_business_name, lu.phone as lister_phone,
+                 v.title as vehicle_title, v.registration_number as vehicle_reg, v.city as vehicle_city
           FROM bookings b
           LEFT JOIN users cu ON cu.id = b.customer_id
           LEFT JOIN users lu ON lu.id = b.lister_id
+          LEFT JOIN vehicle_listings v ON v.id = b.vehicle_id
           ORDER BY b.created_at DESC
           LIMIT 200;
         `
@@ -79,10 +81,12 @@ export async function GET(req: NextRequest) {
           SELECT b.*,
                  COALESCE(b.customer_name, cu.full_name) as customer_name,
                  COALESCE(b.customer_phone, cu.phone) as customer_phone,
-                 lu.full_name as lister_name, lu.phone as lister_phone
+                 lu.full_name as lister_name, lu.business_name as lister_business_name, lu.phone as lister_phone,
+                 v.title as vehicle_title, v.registration_number as vehicle_reg, v.city as vehicle_city
           FROM bookings b
           LEFT JOIN users cu ON cu.id = b.customer_id
           LEFT JOIN users lu ON lu.id = b.lister_id
+          LEFT JOIN vehicle_listings v ON v.id = b.vehicle_id
           WHERE b.customer_id = ${session.id}::uuid
              OR b.lister_id = ${session.id}::uuid
              OR b.driver_id = ${session.id}::uuid

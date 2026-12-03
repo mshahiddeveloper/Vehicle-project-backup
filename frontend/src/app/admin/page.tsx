@@ -5790,13 +5790,26 @@ export default function SuperAdminDashboardPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {dbBookings.map((b: any) => (
-                    <div key={b.id} className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                      <div className="space-y-1">
+                  {dbBookings.map((b: any) => {
+                    const meta = (b.metadata && typeof b.metadata === 'object') ? b.metadata : {};
+                    const vehicleTitle = b.vehicle_title || meta.vehicleTitle || meta.listingTitle || b.service_type || 'Vehicle / Service';
+                    const partnerDisplay = b.lister_business_name || b.lister_name || meta.partnerName || meta.listerName || 'Unassigned Partner';
+                    const partnerPhone = b.lister_phone || meta.partnerPhone || '';
+                    const customerDisplay = b.customer_name || meta.customerName || 'Guest / Customer';
+                    const customerPhone = b.customer_phone || meta.customerPhone || 'N/A';
+                    return (
+                    <div key={b.id} className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2.5 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-amber-300">{b.booking_reference || b.id?.slice(0, 8)}</span>
+                          <span className="font-extrabold text-sm text-white">{vehicleTitle}</span>
+                          {b.vehicle_reg && (
+                            <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[10px] font-bold">
+                              {b.vehicle_reg}
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300">
-                            {b.service_type || 'RENTAL'}
+                            {b.service_type || 'RENT_A_CAR'}
                           </span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             b.booking_status === 'CONFIRMED' || b.booking_status === 'COMPLETED'
@@ -5808,16 +5821,44 @@ export default function SuperAdminDashboardPage() {
                             {b.booking_status || 'PENDING'}
                           </span>
                         </div>
-                        <p className="text-slate-300">
-                          Pickup: <strong className="text-white">{b.pickup_location || 'N/A'}</strong> · Amount:{' '}
-                          <strong className="text-emerald-400">PKR {Number(b.total_amount_pkr || 0).toLocaleString()}</strong>
-                        </p>
-                        <p className="text-[11px] text-slate-400">
+                        <span className="text-sm font-black text-emerald-400">
+                          PKR {Number(b.total_amount_pkr || 0).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                        <div className="p-2 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                          <span className="text-slate-400 block">Customer:</span>
+                          <strong className="text-white">{customerDisplay}</strong>
+                          <span className="text-slate-300 block font-mono">{customerPhone}</span>
+                        </div>
+                        <div className="p-2 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                          <span className="text-slate-400 block">Partner / Lister:</span>
+                          <strong className="text-emerald-300">{partnerDisplay}</strong>
+                          {partnerPhone && <span className="text-slate-300 block font-mono">{partnerPhone}</span>}
+                        </div>
+                        <div className="p-2 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                          <span className="text-slate-400 block">Route &amp; Dates:</span>
+                          <strong className="text-white">
+                            {b.pickup_location || 'N/A'}{b.dropoff_location ? ` → ${b.dropoff_location}` : ''}
+                          </strong>
+                          <span className="text-slate-300 block">
+                            {b.start_date ? String(b.start_date).slice(0, 10) : 'N/A'}
+                            {b.end_date ? ` to ${String(b.end_date).slice(0, 10)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>
                           Created: {b.created_at ? new Date(b.created_at).toLocaleString() : 'N/A'}
-                        </p>
+                          {b.payment_method ? ` · Payment: ${b.payment_method}` : ''}
+                          {meta.notes || b.notes ? ` · Note: ${meta.notes || b.notes}` : ''}
+                        </span>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
