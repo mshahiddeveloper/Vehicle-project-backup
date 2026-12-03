@@ -2250,42 +2250,7 @@ export default function ListerDashboardPage() {
 
                   <div>
                     <h4 className="font-bold text-sm text-slate-900">Quick Vehicle Essentials</h4>
-                    <p className="text-[11px] text-slate-500">Upload photos, vehicle name, model year &amp; daily rent (required). Weekly/monthly &amp; extra specs are optional.</p>
-                  </div>
-
-                  {/* Quick Vehicle Photos Strip (Right at the top) */}
-                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="font-bold text-slate-800 text-xs">Vehicle Photos *</label>
-                      <span className="text-[10px] text-slate-500">
-                        {carPhotoSlots.filter((s) => s.url).length} / {carPhotoSlots.length} uploaded
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {carPhotoSlots.map((slot, idx) => (
-                        <label
-                          key={slot.id}
-                          className="relative aspect-square rounded-xl border border-dashed border-slate-300 bg-white overflow-hidden flex flex-col items-center justify-center cursor-pointer hover:border-emerald-500 transition"
-                        >
-                          {slot.url ? (
-                            <img src={slot.url} alt={slot.label} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-[10px] text-slate-400 font-semibold text-center px-1">
-                              + {slot.label}
-                            </span>
-                          )}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handlePhotoUpload(idx, file);
-                            }}
-                          />
-                        </label>
-                      ))}
-                    </div>
+                    <p className="text-[11px] text-slate-500">Enter vehicle name, model year &amp; daily rent (required). Weekly/monthly &amp; extra specs are optional. Photos are uploaded in Step 2.</p>
                   </div>
 
                   {/* Make / Brand */}
@@ -2678,39 +2643,6 @@ export default function ListerDashboardPage() {
                               </span>
                             </div>
                           )}
-                        </div>
-
-                        {/* Tiered Weekly & Monthly Rates (All Blank by Default, Hidden if not set) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="font-bold text-slate-700 block mb-1">Weekly Rent (PKR) <span className="text-[10px] text-slate-400 font-normal">(Optional)</span></label>
-                            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2">
-                              <span className="font-bold text-slate-400 text-xs">PKR</span>
-                              <input
-                                type="number"
-                                value={carWeeklyRent}
-                                onChange={(e) => setCarWeeklyRent(e.target.value)}
-                                placeholder="Leave blank if none"
-                                className="w-full font-mono font-bold outline-none text-slate-900 bg-transparent text-xs"
-                              />
-                              <span className="text-[10px] text-slate-400">/week</span>
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="font-bold text-slate-700 block mb-1">Monthly Rent (PKR) <span className="text-[10px] text-slate-400 font-normal">(Optional)</span></label>
-                            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2">
-                              <span className="font-bold text-slate-400 text-xs">PKR</span>
-                              <input
-                                type="number"
-                                value={carMonthlyRent}
-                                onChange={(e) => setCarMonthlyRent(e.target.value)}
-                                placeholder="Leave blank if none"
-                                className="w-full font-mono font-bold outline-none text-slate-900 bg-transparent text-xs"
-                              />
-                              <span className="text-[10px] text-slate-400">/mo</span>
-                            </div>
-                          </div>
                         </div>
 
                         {/* Kilometers Allowances (Daily, Weekly, Monthly - All Blank by default) */}
