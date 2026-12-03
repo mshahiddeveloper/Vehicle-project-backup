@@ -111,6 +111,7 @@ export async function PATCH(
       moderationNote,
       rejectionReason,
       adTier,
+      isFeatured,
     } = body as Record<string, unknown>;
 
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
@@ -184,7 +185,9 @@ export async function PATCH(
       ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
       ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
       ADD COLUMN IF NOT EXISTS approval_source TEXT,
-      ADD COLUMN IF NOT EXISTS ad_tier TEXT DEFAULT 'NORMAL';
+      ADD COLUMN IF NOT EXISTS ad_tier TEXT DEFAULT 'NORMAL',
+      ADD COLUMN IF NOT EXISTS featured_activated_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS featured_expires_at TIMESTAMPTZ;
     `.catch(() => { });
 
     const whereAuthorized = isAdmin
@@ -198,6 +201,64 @@ export async function PATCH(
     }
 
     let updated: any[] = [];
+
+    if (typeof isFeatured === 'boolean' && !isAdmin) {
+      if (isFeatured) {
+        const subRows = await sql`
+          SELECT s.id, s.status, s.expires_at, COALESCE(s.featured_quota, 0) as featured_quota,
+                 COALESCE(p.featured_duration_days, 30) as featured_duration_days
+          FROM user_subscriptions s
+          LEFT JOIN subscription_plans p ON p.id = s.plan_id
+          WHERE s.user_id = ${session.id}::uuid
+            AND s.status = 'ACTIVE'
+            AND (s.expires_at IS NULL OR s.expires_at > NOW())
+          ORDER BY s.created_at DESC
+          LIMIT 1;
+        `.catch(() => []);
+        const activeSub = subRows[0];
+        const allowedFeatured = Number(activeSub?.featured_quota || 0);
+        if (!activeSub || allowedFeatured <= 0) {
+          return jsonError('No Featured Ads quota on your active subscription. Upgrade or add Featured Ads in /subscription.', 403);
+        }
+        const usedRows = await sql`
+          SELECT COUNT(*)::int as cnt FROM vehicle_listings
+          WHERE owner_id = ${session.id}::uuid AND id <> ${params.id}::uuid AND (is_featured = true OR ad_tier = 'FEATURED');
+        `;
+        const usedCount = Number(usedRows[0]?.cnt || 0);
+        if (usedCount >= allowedFeatured) {
+          return jsonError(`Featured Ads limit reached (${usedCount}/${allowedFeatured}). Un-feature another listing or upgrade your plan.`, 403);
+        }
+        const featDays = Math.max(1, Number(activeSub.featured_duration_days || 30));
+        const featRows = await sql`
+          UPDATE vehicle_listings
+          SET is_featured = true,
+              ad_tier = 'FEATURED',
+              featured_activated_at = COALESCE(featured_activated_at, NOW()),
+              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${featDays} * INTERVAL '1 day')),
+              updated_at = NOW()
+          WHERE id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid
+          RETURNING *;
+        `;
+        if (featRows.length === 0) {
+          return jsonError('Listing not found or unauthorized.', 404);
+        }
+        return NextResponse.json({ success: true, listing: featRows[0] }, { headers: NO_STORE_HEADERS });
+      } else {
+        // Keep featured_activated_at intact so deactivating & re-activating cannot jump the queue
+        const unfeatRows = await sql`
+          UPDATE vehicle_listings
+          SET is_featured = false,
+              ad_tier = 'NORMAL',
+              updated_at = NOW()
+          WHERE id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid
+          RETURNING *;
+        `;
+        if (unfeatRows.length === 0) {
+          return jsonError('Listing not found or unauthorized.', 404);
+        }
+        return NextResponse.json({ success: true, listing: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
+      }
+    }
 
     if (cleanModStatus === 'APPROVED') {
       const ownerSubCheck = await sql`

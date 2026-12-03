@@ -1538,6 +1538,8 @@ export default function SuperAdminDashboardPage() {
     durationStepUnit: 'DAYS' as 'DAYS' | 'MONTHS',
     packageExpiresAt: '',
     allowedPromoCodes: [] as string[],
+    featuredQuota: 0,
+    featuredDurationDays: 30,
     maxListings: 5,
     featuresText: 'Direct Booking Leads, Priority Search Placement, Verified Badge',
     isActive: true,
@@ -1664,6 +1666,8 @@ export default function SuperAdminDashboardPage() {
       durationLabel: p.duration_label || '',
       packageExpiresAt: p.package_expires_at ? String(p.package_expires_at).slice(0, 10) : '',
       allowedPromoCodes: Array.isArray(p.allowed_promo_codes) ? p.allowed_promo_codes : [],
+      featuredQuota: Number(p.featured_quota ?? 0),
+      featuredDurationDays: Number(p.featured_duration_days ?? 30),
       maxListings: Number(p.max_listings_quota ?? 1),
       features: Array.isArray(p.features) ? p.features : [],
       isActive: p.is_active !== false,
@@ -1748,6 +1752,8 @@ export default function SuperAdminDashboardPage() {
           serviceCategory: svcCat,
           packageExpiresAt: (editingPlan as any).packageExpiresAt || null,
           allowedPromoCodes: Array.isArray((editingPlan as any).allowedPromoCodes) ? (editingPlan as any).allowedPromoCodes : [],
+          featuredQuota: Number((editingPlan as any).featuredQuota ?? 0),
+          featuredDurationDays: Number((editingPlan as any).featuredDurationDays ?? 30),
         }),
       }).catch(() => {});
     }
@@ -1826,6 +1832,8 @@ export default function SuperAdminDashboardPage() {
           serviceCategory: svcCat,
           packageExpiresAt: newPlanForm.packageExpiresAt || null,
           allowedPromoCodes: newPlanForm.allowedPromoCodes || [],
+          featuredQuota: Number(newPlanForm.featuredQuota || 0),
+          featuredDurationDays: Number(newPlanForm.featuredDurationDays || 30),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -1887,6 +1895,8 @@ export default function SuperAdminDashboardPage() {
       durationStepUnit: 'DAYS',
       packageExpiresAt: '',
       allowedPromoCodes: [],
+      featuredQuota: 0,
+      featuredDurationDays: 30,
       maxListings: 5,
       featuresText: 'Direct Booking Leads, Priority Search Placement, Verified Badge',
       isActive: true,
@@ -8344,6 +8354,37 @@ export default function SuperAdminDashboardPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-amber-300 block mb-1">
+                    ★ Included Featured Ads
+                    <span className="text-[10px] text-slate-400 font-normal block">0 = none; or deal e.g. 2 featured</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={newPlanForm.featuredQuota}
+                    onChange={(e) => setNewPlanForm({ ...newPlanForm, featuredQuota: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-amber-300 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-amber-300 block mb-1">
+                    Featured Duration (Days)
+                    <span className="text-[10px] text-slate-400 font-normal block">How long each featured ad stays top</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={newPlanForm.featuredDurationDays}
+                    onChange={(e) => setNewPlanForm({ ...newPlanForm, featuredDurationDays: Math.max(1, Number(e.target.value) || 30) })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="font-bold text-slate-300 block mb-1">Features (Comma separated)</label>
                 <textarea
@@ -8576,6 +8617,37 @@ export default function SuperAdminDashboardPage() {
                     required
                     value={editingPlan.maxListings}
                     onChange={(e) => setEditingPlan({ ...editingPlan, maxListings: Number(e.target.value) })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-amber-300 block mb-1">
+                    ★ Included Featured Ads Quota
+                    <span className="text-[10px] text-slate-400 font-normal block">Included featured slots in this deal</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={(editingPlan as any).featuredQuota ?? 0}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, featuredQuota: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-amber-300 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-amber-300 block mb-1">
+                    Featured Duration (Days)
+                    <span className="text-[10px] text-slate-400 font-normal block">Active days per featured slot</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={(editingPlan as any).featuredDurationDays ?? 30}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, featuredDurationDays: Math.max(1, Number(e.target.value) || 30) })}
                     className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
                   />
                 </div>

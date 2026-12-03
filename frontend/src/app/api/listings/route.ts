@@ -56,7 +56,20 @@ export async function GET(req: NextRequest) {
       ALTER TABLE vehicle_listings
       ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
       ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
-      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS featured_activated_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS featured_expires_at TIMESTAMPTZ;
+    `.catch(() => {});
+
+    // Auto-expire featured listings whose featured duration has elapsed
+    await sql`
+      UPDATE vehicle_listings
+      SET is_featured = false,
+          ad_tier = 'NORMAL',
+          updated_at = NOW()
+      WHERE (is_featured = true OR ad_tier = 'FEATURED')
+        AND featured_expires_at IS NOT NULL
+        AND featured_expires_at <= NOW();
     `.catch(() => {});
 
     // Auto-promote clean paid-subscriber listings whose scheduled auto_approve_at has elapsed
@@ -86,6 +99,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           v.approved_by_name, v.approved_by_role, v.approved_at,
+          v.featured_activated_at, v.featured_expires_at, v.published_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -114,6 +128,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           v.approved_by_name, v.approved_by_role, v.approved_at,
+          v.featured_activated_at, v.featured_expires_at, v.published_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -129,7 +144,7 @@ export async function GET(req: NextRequest) {
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
           AND (${!(statusFilter && canSeePaused)} OR COALESCE(v.moderation_status, v.approval_status, 'PENDING_APPROVAL') = ${statusFilter})
           AND LOWER(v.city) = LOWER(${city})
-        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
+        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.featured_activated_at DESC NULLS LAST, COALESCE(v.published_at, v.reactivated_at, v.updated_at, v.created_at) DESC
         LIMIT ${includePaused ? 500 : 100};
       `;
     } else {
@@ -144,6 +159,7 @@ export async function GET(req: NextRequest) {
           v.moderation_status, v.is_suspicious, v.flagged_words, v.moderation_note, v.ad_tier, v.auto_approve_at,
           v.image_gallery, v.youtube_url, v.created_at, v.updated_at,
           v.approved_by_name, v.approved_by_role, v.approved_at,
+          v.featured_activated_at, v.featured_expires_at, v.published_at,
           u.full_name as owner_name, u.business_name, u.phone as owner_phone, u.city as owner_city,
           COALESCE(u.listing_approval_mode, 'GLOBAL') as owner_approval_mode, u.safety_warning_note as owner_safety_warning,
           sub.subscription_status, sub.subscription_expires_at
@@ -158,7 +174,7 @@ export async function GET(req: NextRequest) {
         ) sub ON true
         WHERE (${includePaused} OR (v.is_paused = false AND COALESCE(v.moderation_status, 'APPROVED') = 'APPROVED' AND COALESCE(u.is_blocked, false) = false AND COALESCE(u.is_deactivated, false) = false))
           AND (${!(statusFilter && canSeePaused)} OR COALESCE(v.moderation_status, v.approval_status, 'PENDING_APPROVAL') = ${statusFilter})
-        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, COALESCE(v.reactivated_at, v.published_at, v.created_at) DESC
+        ORDER BY (CASE WHEN ${statusFilter === 'PENDING_APPROVAL'} THEN 0 WHEN v.ad_tier = 'FEATURED' OR v.is_featured = true THEN 0 ELSE 1 END) ASC, v.featured_activated_at DESC NULLS LAST, COALESCE(v.published_at, v.reactivated_at, v.updated_at, v.created_at) DESC
         LIMIT ${includePaused ? 500 : 100};
       `;
     }
@@ -323,7 +339,20 @@ export async function POST(req: NextRequest) {
       ALTER TABLE vehicle_listings
       ADD COLUMN IF NOT EXISTS approved_by_name TEXT,
       ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
-      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+      ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS featured_activated_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS featured_expires_at TIMESTAMPTZ;
+    `.catch(() => {});
+
+    // Auto-expire featured listings whose featured duration has elapsed
+    await sql`
+      UPDATE vehicle_listings
+      SET is_featured = false,
+          ad_tier = 'NORMAL',
+          updated_at = NOW()
+      WHERE (is_featured = true OR ad_tier = 'FEATURED')
+        AND featured_expires_at IS NOT NULL
+        AND featured_expires_at <= NOW();
     `.catch(() => {});
       const warningMsg = `Attempted prohibited word(s): ${safety.matchedWords.join(', ')} (${safety.reason}) on ${new Date().toISOString().slice(0, 10)}`;
       await sql`

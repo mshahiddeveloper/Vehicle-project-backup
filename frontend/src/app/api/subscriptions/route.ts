@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { planId, planName, planPricePkr, planQuota, isFreeTrial, promoCode, paymentMode, paymentReference, paymentRef, paymentSlipUrl, slipUrl } =
+    const { planId, planName, planPricePkr, planQuota, isFreeTrial, promoCode, paymentMode, paymentReference, paymentRef, paymentSlipUrl, slipUrl, featuredAddonCount = 0 } =
       body as Record<string, unknown>;
 
     const sql = getNeonSqlClient();
@@ -135,16 +135,31 @@ export async function POST(req: NextRequest) {
         return jsonError('7-Day Free Trial is currently disabled by Super Admin.', 403);
       }
     }
+    await sql`
+      ALTER TABLE subscription_plans
+      ADD COLUMN IF NOT EXISTS duration_days INTEGER DEFAULT 30,
+      ADD COLUMN IF NOT EXISTS package_expires_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS featured_quota INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS featured_duration_days INTEGER DEFAULT 30;
+    `.catch(() => {});
+    await sql`
+      ALTER TABLE user_subscriptions
+      ADD COLUMN IF NOT EXISTS featured_quota INTEGER DEFAULT 0;
+    `.catch(() => {});
+
     const cleanPlanName = typeof planName === 'string' ? sanitizePlainText(planName, 120) : '';
     let planRows = isValidUuid(planId)
       ? await sql`
-          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active,
+                 duration_days, package_expires_at, allowed_promo_codes, featured_quota, featured_duration_days
           FROM subscription_plans
           WHERE id = ${planId}::uuid AND is_active = true
           LIMIT 1;
         `
       : await sql`
-          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+          SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active,
+                 duration_days, package_expires_at, allowed_promo_codes, featured_quota, featured_duration_days
           FROM subscription_plans
           WHERE is_active = true
             AND (${cleanPlanName} = '' OR LOWER(plan_name) LIKE '%' || LOWER(${cleanPlanName}) || '%')
@@ -154,7 +169,8 @@ export async function POST(req: NextRequest) {
 
     if (planRows.length === 0 && !isValidUuid(planId)) {
       planRows = await sql`
-        SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active
+        SELECT id, plan_name, target_role, billing_cycle, price_pkr, max_listings_quota, is_active,
+               duration_days, package_expires_at, allowed_promo_codes, featured_quota, featured_duration_days
         FROM subscription_plans
         WHERE is_active = true AND price_pkr > 0
         ORDER BY display_order ASC, price_pkr ASC
@@ -234,7 +250,11 @@ export async function POST(req: NextRequest) {
       promoIdToIncrement = promo.id;
     }
 
-    const isFreeWaiver = finalAmount <= 0;
+    const parsedAddonCount = isFreeTrial === true ? 0 : (parseIntInRange(featuredAddonCount, 0, 50) ?? 0);
+    const addonTotalPkr = parsedAddonCount * 1500;
+    const totalPayableAmount = finalAmount + addonTotalPkr;
+    const totalFeaturedQuota = isFreeTrial === true ? 0 : (Number(plan.featured_quota || 0) + parsedAddonCount);
+    const isFreeWaiver = totalPayableAmount <= 0;
     const subStatus = isFreeWaiver ? 'ACTIVE' : 'PENDING_APPROVAL';
     const baseDays = Number(plan.duration_days) > 0
       ? Number(plan.duration_days)
@@ -271,17 +291,18 @@ export async function POST(req: NextRequest) {
 
     const insertedSub = await sql`
       INSERT INTO user_subscriptions (
-        user_id, plan_id, plan_name, status, max_quota, current_used_quota,
+        user_id, plan_id, plan_name, status, max_quota, current_used_quota, featured_quota,
         amount_paid_pkr, promo_code, payment_mode, payment_reference, payment_slip_url,
         started_at, expires_at
       ) VALUES (
         ${session.id}::uuid,
         ${plan.id}::uuid,
-        ${effectivePlanName},
+        ${parsedAddonCount > 0 ? `${effectivePlanName} (+${parsedAddonCount} Featured)` : effectivePlanName},
         ${subStatus}::subscription_status_enum,
         ${effectiveQuota},
         0,
-        ${finalAmount},
+        ${totalFeaturedQuota},
+        ${totalPayableAmount},
         ${appliedPromo},
         ${isFreeTrial === true ? '7-Day Free Trial' : cleanMode},
         ${isFreeTrial === true ? 'TRIAL-7D-FREE' : cleanRef},

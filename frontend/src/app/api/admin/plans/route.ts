@@ -36,7 +36,9 @@ export async function GET(req: NextRequest) {
       ADD COLUMN IF NOT EXISTS duration_label TEXT,
       ADD COLUMN IF NOT EXISTS service_category TEXT,
       ADD COLUMN IF NOT EXISTS package_expires_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}';
+      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS featured_quota INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS featured_duration_days INTEGER DEFAULT 30;
     `.catch(() => {});
 
     const plans = includeInactive
@@ -86,6 +88,8 @@ export async function POST(req: NextRequest) {
       serviceCategory,
       packageExpiresAt,
       allowedPromoCodes = [],
+      featuredQuota = 0,
+      featuredDurationDays = 30,
     } = body as Record<string, unknown>;
 
     const cleanName = sanitizePlainText(planName, 100);
@@ -122,6 +126,8 @@ export async function POST(req: NextRequest) {
     const cleanAllowedPromos = Array.isArray(allowedPromoCodes)
       ? allowedPromoCodes.map((c) => sanitizePlainText(c, 50).toUpperCase()).filter(Boolean)
       : [];
+    const parsedFeaturedQuota = parseIntInRange(featuredQuota, 0, 100) ?? 0;
+    const parsedFeaturedDuration = parseIntInRange(featuredDurationDays, 1, 365) ?? 30;
 
     const sql = getNeonSqlClient();
     await sql`
@@ -130,14 +136,17 @@ export async function POST(req: NextRequest) {
       ADD COLUMN IF NOT EXISTS duration_label TEXT,
       ADD COLUMN IF NOT EXISTS service_category TEXT,
       ADD COLUMN IF NOT EXISTS package_expires_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}';
+      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS featured_quota INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS featured_duration_days INTEGER DEFAULT 30;
     `.catch(() => {});
 
     const inserted = await sql`
       INSERT INTO subscription_plans (
         plan_name, plan_slug, target_role, billing_cycle, price_pkr, was_price_pkr,
         max_listings_quota, features, description, audience, display_order, is_active,
-        duration_days, duration_label, service_category, package_expires_at, allowed_promo_codes
+        duration_days, duration_label, service_category, package_expires_at, allowed_promo_codes,
+        featured_quota, featured_duration_days
       ) VALUES (
         ${cleanName},
         ${cleanSlug},
@@ -155,7 +164,9 @@ export async function POST(req: NextRequest) {
         ${cleanDurationLabel},
         ${cleanServiceCategory},
         ${cleanPkgExpiry}::timestamptz,
-        ${cleanAllowedPromos}
+        ${cleanAllowedPromos},
+        ${parsedFeaturedQuota},
+        ${parsedFeaturedDuration}
       )
       RETURNING *;
     `;
@@ -205,6 +216,8 @@ export async function PATCH(req: NextRequest) {
       serviceCategory,
       packageExpiresAt,
       allowedPromoCodes,
+      featuredQuota,
+      featuredDurationDays,
     } = body as Record<string, unknown>;
 
     if (!isValidUuid(id)) {
@@ -228,6 +241,8 @@ export async function PATCH(req: NextRequest) {
     const cleanAllowedPromos = Array.isArray(allowedPromoCodes)
       ? allowedPromoCodes.map((c) => sanitizePlainText(c, 50).toUpperCase()).filter(Boolean)
       : null;
+    const parsedFeaturedQuota = featuredQuota !== undefined ? parseIntInRange(featuredQuota, 0, 100) : null;
+    const parsedFeaturedDuration = featuredDurationDays !== undefined ? parseIntInRange(featuredDurationDays, 1, 365) : null;
 
     const sql = getNeonSqlClient();
     await sql`
@@ -236,7 +251,9 @@ export async function PATCH(req: NextRequest) {
       ADD COLUMN IF NOT EXISTS duration_label TEXT,
       ADD COLUMN IF NOT EXISTS service_category TEXT,
       ADD COLUMN IF NOT EXISTS package_expires_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}';
+      ADD COLUMN IF NOT EXISTS allowed_promo_codes TEXT[] DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS featured_quota INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS featured_duration_days INTEGER DEFAULT 30;
     `.catch(() => {});
 
     const updated = await sql`
@@ -255,6 +272,8 @@ export async function PATCH(req: NextRequest) {
         service_category = COALESCE(${cleanServiceCategory}, service_category),
         package_expires_at = CASE WHEN ${hasExpiryField} THEN ${cleanPkgExpiry}::timestamptz ELSE package_expires_at END,
         allowed_promo_codes = COALESCE(${cleanAllowedPromos}, allowed_promo_codes),
+        featured_quota = COALESCE(${parsedFeaturedQuota}, featured_quota),
+        featured_duration_days = COALESCE(${parsedFeaturedDuration}, featured_duration_days),
         updated_at = NOW()
       WHERE id = ${id}::uuid
       RETURNING *;

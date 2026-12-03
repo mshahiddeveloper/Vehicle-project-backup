@@ -41,6 +41,8 @@ interface PlanDefinition {
   popular?: boolean;
   durationDays?: number;
   durationLabel?: string;
+  featuredQuota?: number;
+  featuredDurationDays?: number;
 }
 
 const FLEET_PLANS: PlanDefinition[] = [
@@ -187,6 +189,7 @@ export default function SubscriptionPage() {
   const [dbPlans, setDbPlans] = useState<any[]>([]);
   const [livePaymentMethods, setLivePaymentMethods] = useState<any>(null);
   const [selectedCustomMethodId, setSelectedCustomMethodId] = useState<string>('');
+  const [featuredAddonCount, setFeaturedAddonCount] = useState<number>(0);
 
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<'manual' | 'raast' | 'card' | 'custom'>('manual');
@@ -413,6 +416,8 @@ export default function SubscriptionPage() {
           quota,
           durationDays: dDays,
           durationLabel: dLabel,
+          featuredQuota: Number(pl.featured_quota ?? 0),
+          featuredDurationDays: Number(pl.featured_duration_days ?? 30),
           cars:
             audience === 'driver'
               ? `${quota} Driver Profile Listing${quota > 1 ? 's' : ''}`
@@ -458,8 +463,9 @@ export default function SubscriptionPage() {
     }
   }
 
-  const finalTotal = Math.max(0, nowPrice - promoDiscount);
-  const totalSaved = wasPrice - finalTotal;
+  const featuredAddonTotal = featuredAddonCount * 1500;
+  const finalTotal = Math.max(0, nowPrice - promoDiscount) + featuredAddonTotal;
+  const totalSaved = wasPrice - Math.max(0, nowPrice - promoDiscount);
 
   const handleApplyPromo = (codeToApply?: string) => {
     const raw = (codeToApply || promoCodeInput).trim().toUpperCase();
@@ -614,6 +620,7 @@ export default function SubscriptionPage() {
                 planName: currentPlan.name,
                 planPricePkr: finalTotal,
                 planQuota: currentPlan.quota,
+                featuredAddonCount,
                 promoCode: appliedPromo?.code || undefined,
                 paymentMode: modeLabel,
                 paymentReference: refToSave,
@@ -1057,6 +1064,11 @@ export default function SubscriptionPage() {
                   <p className="text-xs font-bold text-[#344054] pt-2 border-t border-[#F0F2F4]">
                     {p.cars}
                   </p>
+                  {Number(p.featuredQuota || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold">
+                      ★ Includes {p.featuredQuota} Featured Ad{Number(p.featuredQuota) > 1 ? 's' : ''} ({p.featuredDurationDays || 30}d)
+                    </span>
+                  )}
 
                   <ul className="flex flex-col gap-2 pt-1 text-xs text-[#475467]">
                     {p.features.map((feat, fIdx) => (
@@ -1126,6 +1138,42 @@ export default function SubscriptionPage() {
               </p>
             </div>
 
+            {/* Featured Ads Add-On Selector */}
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    Add Featured Top-Spot Ads (Optional Add-On)
+                  </span>
+                  <p className="text-[11px] text-amber-800 mt-0.5">
+                    Feature your best listings on the Home &amp; Search top spotlight with Verified badge (PKR 1,500 / featured slot).
+                  </p>
+                </div>
+                {featuredAddonCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[11px] font-black">
+                    +{featuredAddonCount} Featured (+PKR {featuredAddonTotal.toLocaleString()})
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[0, 1, 2, 3, 5].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setFeaturedAddonCount(cnt)}
+                    className={`h-9 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      featuredAddonCount === cnt
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                        : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    {cnt === 0 ? 'None' : `+${cnt} Ad${cnt > 1 ? 's' : ''}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -1189,7 +1237,43 @@ export default function SubscriptionPage() {
                       : 'Online Card / Direct Gateway checkout (Visa / Mastercard, EasyPaisa Direct, JazzCash Direct).'}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                {/* Featured Ads Add-On Selector */}
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    Add Featured Top-Spot Ads (Optional Add-On)
+                  </span>
+                  <p className="text-[11px] text-amber-800 mt-0.5">
+                    Feature your best listings on the Home &amp; Search top spotlight with Verified badge (PKR 1,500 / featured slot).
+                  </p>
+                </div>
+                {featuredAddonCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[11px] font-black">
+                    +{featuredAddonCount} Featured (+PKR {featuredAddonTotal.toLocaleString()})
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[0, 1, 2, 3, 5].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setFeaturedAddonCount(cnt)}
+                    className={`h-9 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      featuredAddonCount === cnt
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                        : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    {cnt === 0 ? 'None' : `+${cnt} Ad${cnt > 1 ? 's' : ''}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
                   <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${livePaymentMethods?.onlineGateways?.onlineCards?.enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                     {livePaymentMethods?.onlineGateways?.onlineCards?.providerName || 'Visa / Mastercard'}: {livePaymentMethods?.onlineGateways?.onlineCards?.enabled ? 'Live' : 'Pending Gateway Activation'}
                   </span>

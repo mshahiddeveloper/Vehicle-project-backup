@@ -283,27 +283,74 @@ export default function HomePage() {
     return availableCities.filter((city) => city.toLowerCase().includes(q));
   }, [availableCities, searchWhere]);
 
-  // Selected Category Filter & Pagination State
+  // Selected Category Filter & Pagination State (12 listings on home page)
   const [selectedCategory, setSelectedCategory] = useState<string>(SERVICE_CATEGORIES[0][0]);
-  const [visibleCount, setVisibleCount] = useState<number>(60);
+  const [visibleCount, setVisibleCount] = useState<number>(12);
 
   const handleServiceChange = (idx: number) => {
     setActiveService(idx);
     const firstCat = SERVICE_CATEGORIES[idx]?.[0] || 'All';
     setSelectedCategory(firstCat);
-    setVisibleCount(60);
+    setVisibleCount(12);
   };
 
-  // Featured Ads State & Priority Listener
+  // Live Neon DB Car Listings + Featured Ads State
+  const [dbCars, setDbCars] = useState<any[]>([]);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
 
   useEffect(() => {
+    const loadLiveListings = () => {
+      fetch(`/api/listings?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.success && Array.isArray(data.listings)) {
+            const mapped = data.listings.map((l: any) => {
+              const rate = Number(l.daily_rate_pkr || 5000);
+              const img =
+                Array.isArray(l.image_gallery) && l.image_gallery[0]
+                  ? l.image_gallery[0]
+                  : 'https://images.unsplash.com/photo-1549317661-bd82c810514a?auto=format&fit=crop&w=900&q=80';
+              return {
+                id: String(l.id),
+                name: String(l.title || 'Vehicle'),
+                category: String(l.category || 'Sedan'),
+                specs: `${l.model_year || 2024} · ${l.transmission || 'Automatic'} · ${l.fuel_type || 'Petrol'}`,
+                city: String(l.city || 'Karachi'),
+                price: `Rs ${rate.toLocaleString()}`,
+                priceNum: rate,
+                rating: 4.9,
+                owner: String(l.business_name || l.owner_name || 'Verified Host'),
+                phone: String(l.owner_phone || '+92 300 1234567'),
+                whatsapp: String(l.owner_phone || '923001234567').replace(/\D/g, ''),
+                image: img,
+                img,
+                tint: '#DCEBE3',
+                isFeaturedDb: Boolean(l.is_featured === true || l.ad_tier === 'FEATURED'),
+                featuredActivatedAt: l.featured_activated_at || null,
+                publishedAt: l.published_at || l.updated_at || l.created_at || null,
+                isVerified: true,
+              };
+            });
+            setDbCars(mapped);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadLiveListings();
+    const timer = setInterval(loadLiveListings, 120000);
+    window.addEventListener('focus', loadLiveListings);
+
     setFeaturedIds(getFeaturedAdIds());
     const handleFeaturedUpdate = () => {
       setFeaturedIds(getFeaturedAdIds());
     };
     window.addEventListener('safarpk_featured_updated', handleFeaturedUpdate);
-    return () => window.removeEventListener('safarpk_featured_updated', handleFeaturedUpdate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', loadLiveListings);
+      window.removeEventListener('safarpk_featured_updated', handleFeaturedUpdate);
+    };
   }, []);
 
   // 1. Car WhatsApp Inquiry with full pricing & direct URL
@@ -749,24 +796,49 @@ export default function HomePage() {
     return 0;
   };
 
-  // 1. Real-time cars filter
+  // 1. Real-time cars filter (100% live Neon DB when available; newest approved/featured first)
   const filteredCars = useMemo(() => {
-    return CARS_DATA.filter((car) => {
-      if (selectedCategory !== 'All cars') {
-        if (selectedCategory === 'Economy') {
-          if (car.category !== 'Economy' && car.priceNum > 5000) return false;
-        } else if (car.category !== selectedCategory) {
-          return false;
+    const sourceCars: any[] = dbCars.length > 0 ? dbCars : CARS_DATA;
+    return sourceCars
+      .filter((car) => {
+        if (selectedCategory !== 'All cars') {
+          const catLower = String(car.category || '').toLowerCase();
+          if (selectedCategory === 'Economy') {
+            if (!catLower.includes('economy') && !catLower.includes('hatchback') && Number(car.priceNum || 0) > 5500) return false;
+          } else if (selectedCategory === 'Sedans') {
+            if (!catLower.includes('sedan')) return false;
+          } else if (selectedCategory === 'SUVs & 4x4') {
+            if (!catLower.includes('suv') && !catLower.includes('4x4')) return false;
+          } else if (selectedCategory === 'Vans & Hiace') {
+            if (!catLower.includes('van') && !catLower.includes('hiace') && !catLower.includes('coaster')) return false;
+          } else if (selectedCategory === 'Luxury') {
+            if (!catLower.includes('luxury') && Number(car.priceNum || 0) < 12000) return false;
+          } else if (car.category !== selectedCategory) {
+            return false;
+          }
         }
-      }
-      if (searchWhere.trim()) {
-        const tokens = searchWhere.toLowerCase().trim().split(/\s+/).filter(Boolean);
-        const searchable = `${car.name} ${car.city} ${car.owner} ${car.specs} ${car.category}`.toLowerCase();
-        if (!tokens.every((tok) => searchable.includes(tok))) return false;
-      }
-      return true;
-    }).sort((a, b) => sortByFeatured(a.id, b.id));
-  }, [selectedCategory, searchWhere, featuredIds]);
+        if (searchWhere.trim()) {
+          const tokens = searchWhere.toLowerCase().trim().split(/\s+/).filter(Boolean);
+          const searchable = `${car.name} ${car.city} ${car.owner} ${car.specs} ${car.category}`.toLowerCase();
+          if (!tokens.every((tok) => searchable.includes(tok))) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aFeat = Boolean(a.isFeaturedDb || featuredIds.includes(a.id));
+        const bFeat = Boolean(b.isFeaturedDb || featuredIds.includes(b.id));
+        if (aFeat !== bFeat) return aFeat ? -1 : 1;
+        if (aFeat && bFeat) {
+          const aFeatTs = a.featuredActivatedAt ? new Date(a.featuredActivatedAt).getTime() : 0;
+          const bFeatTs = b.featuredActivatedAt ? new Date(b.featuredActivatedAt).getTime() : 0;
+          if (aFeatTs !== bFeatTs) return bFeatTs - aFeatTs;
+        }
+        const aPub = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+        const bPub = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+        if (aPub !== bPub) return bPub - aPub;
+        return sortByFeatured(a.id, b.id);
+      });
+  }, [dbCars, selectedCategory, searchWhere, featuredIds]);
 
   // 2. Real-time drivers filter
   const filteredDrivers = useMemo(() => {
@@ -901,7 +973,7 @@ export default function HomePage() {
         ? `Showing vehicles available in "${searchWhere}" (${selectedCategory})`
         : `From local fleet partners and private vehicle owners in ${country?.name || 'Pakistan'}`,
       viewAllText: 'View all vehicles',
-      viewAllHref: '#all-listings',
+      viewAllHref: '/cars',
       emptyIcon: Car,
       emptyLabel: 'vehicles',
       resetLabel: 'Show All Available Vehicles',
@@ -2099,7 +2171,7 @@ export default function HomePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredCars.slice(0, visibleCount).map((car) => {
                   const isSaved = savedIds.includes(car.id);
-                  const isFeatured = featuredIds.includes(car.id);
+                  const isFeatured = Boolean((car as any).isFeaturedDb || featuredIds.includes(car.id));
                   const slotIdx = featuredIds.indexOf(car.id);
                   return (
                     <div
@@ -2107,7 +2179,7 @@ export default function HomePage() {
                       onClick={() => router.push(`/listing/${car.id}`)}
                       className={`flex flex-col gap-3 group bg-white rounded-3xl p-2.5 transition-all duration-200 relative cursor-pointer ${
                         isFeatured
-                          ? 'border-2 border-amber-400 ring-2 ring-amber-300/40 shadow-xl bg-gradient-to-b from-amber-50/40 via-white to-white'
+                          ? 'border-2 border-amber-400 ring-4 ring-amber-200/50 shadow-xl bg-gradient-to-b from-amber-50/60 via-white to-white'
                           : 'border border-slate-100 hover:shadow-lg hover:border-slate-300'
                       }`}
                     >
@@ -2122,13 +2194,21 @@ export default function HomePage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
 
-                        {/* Prominent Featured Top Ad Badge */}
+                        {/* Prominent Featured + Verified Badge */}
                         {isFeatured && (
-                          <span className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 text-white px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider shadow-md">
-                            <Sparkles className="w-3.5 h-3.5 fill-current text-yellow-200 animate-pulse" />
-                            <span>Featured Top Ad</span>
-                            <span className="text-[10px] opacity-90 font-bold bg-black/20 px-1.5 py-0.2 rounded-full">#{slotIdx + 1}</span>
-                          </span>
+                          <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 flex-wrap">
+                            <span className="flex items-center gap-1 bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 text-white px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider shadow-md">
+                              <Sparkles className="w-3.5 h-3.5 fill-current text-yellow-200 animate-pulse" />
+                              <span>Featured</span>
+                              {slotIdx >= 0 && (
+                                <span className="text-[10px] opacity-90 font-bold bg-black/20 px-1.5 py-0.2 rounded-full">#{slotIdx + 1}</span>
+                              )}
+                            </span>
+                            <span className="flex items-center gap-1 bg-[#0B6B4F] text-white px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md">
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>Verified</span>
+                            </span>
+                          </div>
                         )}
 
                         {/* City Badge */}
@@ -2947,19 +3027,26 @@ export default function HomePage() {
             </div>
           )}
 
-              {/* Read More Pagination (Shown when total items > visibleCount) */}
-              {currentTotal > visibleCount && (
-                <div className="flex justify-center pt-8">
+              {/* Read More + View All Listings Bottom Action */}
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-8">
+                {currentTotal > visibleCount && (
                   <button
                     type="button"
-                    onClick={() => setVisibleCount((prev) => prev + 60)}
-                    className="px-8 py-3.5 rounded-2xl bg-[#101828] text-white text-xs sm:text-sm font-extrabold hover:bg-[#0B6B4F] transition shadow-md flex items-center gap-2 cursor-pointer active:scale-95"
+                    onClick={() => setVisibleCount((prev) => prev + 12)}
+                    className="px-6 py-3.5 rounded-2xl bg-[#101828] text-white text-xs sm:text-sm font-extrabold hover:bg-[#0B6B4F] transition shadow-md flex items-center gap-2 cursor-pointer active:scale-95"
                   >
-                    <span>Read more ({currentTotal - visibleCount} more available)</span>
+                    <span>Load 12 more ({currentTotal - visibleCount} remaining)</span>
                     <ChevronDown className="w-4 h-4" />
                   </button>
-                </div>
-              )}
+                )}
+                <Link
+                  href={currentMeta.viewAllHref || '/cars'}
+                  className="px-6 py-3.5 rounded-2xl bg-[#0B6B4F] text-white text-xs sm:text-sm font-extrabold hover:bg-[#08513C] transition shadow-md flex items-center gap-2"
+                >
+                  <span>{currentMeta.viewAllText} &amp; Search All</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
             </>
           )}
         </div>

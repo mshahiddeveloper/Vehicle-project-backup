@@ -67,8 +67,8 @@ function CarsDirectoryContent() {
   const paramCat = searchParams?.get('category') || '';
   const paramTrans = searchParams?.get('transmission') || '';
 
-  // State (Default to Karachi)
-  const [selectedCity, setSelectedCity] = useState(paramCity || 'Karachi');
+  // State (Default to All Cities so all approved listings appear immediately)
+  const [selectedCity, setSelectedCity] = useState(paramCity || 'All Cities');
   const [searchQuery, setSearchQuery] = useState(paramSearch || '');
   const [selectedCategory, setSelectedCategory] = useState(paramCat || 'All Cars');
   const [selectedTransmission, setSelectedTransmission] = useState(paramTrans || 'All');
@@ -123,7 +123,8 @@ function CarsDirectoryContent() {
               image: img,
               img,
               tint: '#DCEBE3',
-            };
+              isFeaturedDb: Boolean(l.is_featured === true || l.ad_tier === 'FEATURED'),
+            } as any;
           });
           setDbCars(mapped);
         }

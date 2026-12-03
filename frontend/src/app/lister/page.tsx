@@ -123,6 +123,7 @@ export default function ListerDashboardPage() {
 
   const { country } = useCountry();
   const isPakistan = !country || country.code === 'PK';
+  const [featuredQuotaLimit, setFeaturedQuotaLimit] = useState<number>(0);
 
   // Intercity City-to-City Lister State
   const [listerIntercityRides, setListerIntercityRides] = useState<CityRideItem[]>([]);
@@ -313,6 +314,19 @@ export default function ListerDashboardPage() {
       } catch (e) {
         setFleetList([]);
       }
+      // Load active subscription featured_quota from Neon DB
+      fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((subData) => {
+          if (subData?.success && Array.isArray(subData.subscriptions)) {
+            const activeSub = subData.subscriptions.find(
+              (s: any) => s.status === 'ACTIVE' && (!s.expires_at || new Date(s.expires_at) > new Date())
+            );
+            setFeaturedQuotaLimit(Number(activeSub?.featured_quota || 0));
+          }
+        })
+        .catch(() => {});
+
       // Also hydrate from Neon DB so listings sync across browsers/devices
       fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
@@ -334,6 +348,7 @@ export default function ListerDashboardPage() {
               isSuspicious: Boolean(l.is_suspicious),
               flaggedWords: l.flagged_words || [],
               adTier: l.ad_tier || 'NORMAL',
+              isFeatured: Boolean(l.is_featured === true || l.ad_tier === 'FEATURED'),
               views: 0,
               leads: 0,
               img: (Array.isArray(l.image_gallery) && l.image_gallery[0]) || 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
@@ -1916,6 +1931,60 @@ export default function ListerDashboardPage() {
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
                         <span>Delete</span>
                       </button>
+
+                      {/* Featured Ad Toggle (Only shown when LIVE and either already featured or quota remaining) */}
+                      {(() => {
+                        const isItemFeatured = Boolean((f as any).isFeatured || f.adTier === 'FEATURED');
+                        const usedFeatured = fleetList.filter((item: any) => Boolean(item.isFeatured || item.adTier === 'FEATURED')).length;
+                        const canFeatureMore = usedFeatured < featuredQuotaLimit;
+                        if (f.status !== 'LIVE') return null;
+                        if (!isItemFeatured && !canFeatureMore) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextFeat = !isItemFeatured;
+                              const res = await fetch(`/api/listings/${encodeURIComponent(f.id)}`, {
+                                method: 'PATCH',
+                                credentials: 'include',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ isFeatured: nextFeat }),
+                              });
+                              const data = await res.json().catch(() => null);
+                              if (!res.ok || !data?.success) {
+                                setWizardSuccessMsg(`⚠️ ${data?.error || 'Could not update Featured status.'}`);
+                                setTimeout(() => setWizardSuccessMsg(null), 4000);
+                                return;
+                              }
+                              setFleetList((prev) =>
+                                prev.map((item) =>
+                                  item.id === f.id
+                                    ? { ...item, isFeatured: nextFeat, adTier: nextFeat ? 'FEATURED' : 'NORMAL' }
+                                    : item
+                                )
+                              );
+                              setWizardSuccessMsg(
+                                nextFeat
+                                  ? `★ "${f.title}" is now Featured and will appear at the top!`
+                                  : `Removed "${f.title}" from Featured slot.`
+                              );
+                              setTimeout(() => setWizardSuccessMsg(null), 4000);
+                            }}
+                            className={`col-span-2 py-1.5 px-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                              isItemFeatured
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>
+                              {isItemFeatured
+                                ? `★ Featured (${usedFeatured}/${featuredQuotaLimit}) — Click to Unfeature`
+                                : `★ Make Featured (${usedFeatured}/${featuredQuotaLimit} used)`}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
