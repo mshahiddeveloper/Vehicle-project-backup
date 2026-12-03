@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
     if (hasSlipUrl) {
       const slipStr = String(rawSlip).trim();
       cleanSlip = slipStr.startsWith('data:image/')
-        ? slipStr.slice(0, 500000)
+        ? slipStr
         : sanitizeSafeUrl(slipStr, 1000);
     }
 
@@ -568,7 +568,7 @@ export async function PUT(req: NextRequest) {
     if (paymentSlipUrl !== undefined && paymentSlipUrl !== null && String(paymentSlipUrl).trim() !== '') {
       const slipStr = String(paymentSlipUrl).trim();
       cleanSlip = slipStr.startsWith('data:image/')
-        ? slipStr.slice(0, 500000)
+        ? slipStr
         : sanitizeSafeUrl(slipStr, 1000);
     }
 

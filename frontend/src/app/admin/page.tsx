@@ -363,6 +363,7 @@ export default function SuperAdminDashboardPage() {
   const [autoApproveOnSub, setAutoApproveOnSub] = useState<Record<string, boolean>>({});
   const [rejectReasonBySubId, setRejectReasonBySubId] = useState<Record<string, string>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
+  const [inspectingSubModal, setInspectingSubModal] = useState<any | null>(null);
   const [freeTrialPolicy, setFreeTrialPolicy] = useState<{
     enabled: boolean;
     mode: 'ALL_PARTNERS' | 'AFTER_DAYS_UNSUBSCRIBED' | 'SPECIFIC_PARTNERS';
@@ -2449,14 +2450,21 @@ export default function SuperAdminDashboardPage() {
                                 {s.full_name || 'Partner'} · {s.catalog_plan_name || s.plan_name || 'Subscription'}
                               </p>
                               <p className="text-[11px] text-[#475467] truncate">
-                                {s.phone || ''} · PKR {Number(s.price_pkr || 0).toLocaleString()}
+                                {s.phone || ''} · PKR {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()} · {s.payment_mode || 'Bank Transfer'} · Ref: <span className="font-mono font-bold">{s.payment_reference || 'N/A'}</span>
                               </p>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setInspectingSubModal(s)}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer"
+                              >
+                                👁️ View Details
+                              </button>
                               <button
                                 type="button"
                                 disabled={subActionBusyId === s.id}
-                                onClick={() => handleDbSubAction(s.id, 'APPROVE')}
+                                onClick={() => handleDbSubAction(s.id, 'APPROVE', s.user_id)}
                                 className="px-2.5 py-1.5 rounded-lg bg-[#0B6B4F] hover:bg-[#08513C] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                               >
                                 Approve
@@ -2464,7 +2472,7 @@ export default function SuperAdminDashboardPage() {
                               <button
                                 type="button"
                                 disabled={subActionBusyId === s.id}
-                                onClick={() => handleDbSubAction(s.id, 'REJECT')}
+                                onClick={() => handleDbSubAction(s.id, 'REJECT', s.user_id)}
                                 className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                               >
                                 Reject
@@ -3614,8 +3622,19 @@ export default function SuperAdminDashboardPage() {
                           </div>
                           <p className="text-xs text-slate-300">
                             Phone: <span className="font-semibold text-white">{s.phone || 'N/A'}</span> · Plan:{' '}
-                            <span className="font-semibold text-emerald-400">{s.catalog_plan_name || s.plan_name}</span> · Amount:{' '}
-                            <span className="font-semibold text-white">PKR {Number(s.price_pkr || 0).toLocaleString()}</span>
+                            <span className="font-semibold text-emerald-400">{s.plan_name || s.catalog_plan_name}</span> · Amount:{' '}
+                            <span className="font-semibold text-white">PKR {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}</span>
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            Method: <span className="text-slate-200 font-semibold">{s.payment_mode || 'Bank / Wallet'}</span> · Ref/TID:{' '}
+                            <span className="font-mono text-amber-300 font-bold">{s.payment_reference || 'N/A'}</span> ·{' '}
+                            <button
+                              type="button"
+                              onClick={() => setInspectingSubModal(s)}
+                              className="text-sky-400 hover:underline font-bold cursor-pointer"
+                            >
+                              👁️ View Payment Slip &amp; Details
+                            </button>
                           </p>
                           <label className="inline-flex items-center gap-2 text-xs text-slate-300 pt-1 cursor-pointer">
                             <input
@@ -8547,6 +8566,117 @@ export default function SuperAdminDashboardPage() {
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBSCRIPTION PAYMENT VERIFICATION DETAILS & SLIP MODAL */}
+      {inspectingSubModal && (
+        <div
+          className="fixed inset-0 z-[10002] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInspectingSubModal(null)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-extrabold text-base text-white">Subscription Payment Verification</h3>
+                <p className="text-xs text-slate-400">
+                  {inspectingSubModal.full_name || 'Partner'} · {inspectingSubModal.phone || 'N/A'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingSubModal(null)}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+                <span className="text-slate-400 block text-[10px]">Package</span>
+                <span className="font-bold text-emerald-400">{inspectingSubModal.plan_name || inspectingSubModal.catalog_plan_name}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+                <span className="text-slate-400 block text-[10px]">Amount</span>
+                <span className="font-bold text-white">PKR {Number(inspectingSubModal.amount_paid_pkr || inspectingSubModal.price_pkr || 0).toLocaleString()}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+                <span className="text-slate-400 block text-[10px]">Payment Method</span>
+                <span className="font-bold text-white">{inspectingSubModal.payment_mode || 'Bank / Wallet Transfer'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+                <span className="text-slate-400 block text-[10px]">Transaction Ref / TID</span>
+                <span className="font-mono font-bold text-amber-300">{inspectingSubModal.payment_reference || 'N/A'}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-bold text-slate-300 block">Uploaded Payment Slip / Screenshot</span>
+              {inspectingSubModal.payment_slip_url ? (
+                <div className="rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 p-2">
+                  <img
+                    src={inspectingSubModal.payment_slip_url}
+                    alt="Partner payment slip"
+                    className="w-full max-h-72 object-contain rounded-xl"
+                  />
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-slate-800/50 border border-dashed border-slate-700 text-xs text-slate-400 text-center">
+                  No payment slip image attached (Transaction Reference ID submitted).
+                </div>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(autoApproveOnSub[inspectingSubModal.id])}
+                onChange={(e) =>
+                  setAutoApproveOnSub((prev) => ({ ...prev, [inspectingSubModal.id]: e.target.checked }))
+                }
+              />
+              <span>Auto-approve future listings for this partner</span>
+            </label>
+
+            <input
+              type="text"
+              value={rejectReasonBySubId[inspectingSubModal.id] || ''}
+              onChange={(e) =>
+                setRejectReasonBySubId((prev) => ({ ...prev, [inspectingSubModal.id]: e.target.value }))
+              }
+              placeholder="Optional rejection reason (if rejecting)"
+              className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 outline-none focus:border-rose-500"
+            />
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={subActionBusyId === inspectingSubModal.id}
+                onClick={async () => {
+                  await handleDbSubAction(inspectingSubModal.id, 'REJECT', inspectingSubModal.user_id);
+                  setInspectingSubModal(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ✕ Reject Payment
+              </button>
+              <button
+                type="button"
+                disabled={subActionBusyId === inspectingSubModal.id}
+                onClick={async () => {
+                  await handleDbSubAction(inspectingSubModal.id, 'APPROVE', inspectingSubModal.user_id);
+                  setInspectingSubModal(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ✓ Approve &amp; Activate
+              </button>
             </div>
           </div>
         </div>
