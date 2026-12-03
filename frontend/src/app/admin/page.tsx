@@ -9311,6 +9311,11 @@ export default function SuperAdminDashboardPage() {
                             <p className="text-[11px] text-slate-400 mt-0.5">
                               {item.city} · PKR {formatPKR(Number(item.daily_rate_pkr ?? item.dailyRate ?? 0))}/day
                             </p>
+                            {modStatus === 'REJECTED' && (
+                              <p className="text-[11px] text-rose-300 mt-1">
+                                <strong>Reason:</strong> {item.moderation_note || item.pause_reason || 'No reason recorded'}
+                              </p>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 flex-wrap">
