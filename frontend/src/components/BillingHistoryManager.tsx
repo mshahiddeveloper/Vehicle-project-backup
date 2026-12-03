@@ -125,6 +125,38 @@ export function BillingHistoryManager({
       .then((data) => {
         if (data?.success && Array.isArray(data.subscriptions)) {
           setDbSubs(data.subscriptions);
+          // Merge approved & rejected DB subscriptions into Invoices & Payment History
+          const u = getActiveUser();
+          const settled: SubscriptionPaymentRecord[] = data.subscriptions
+            .filter((s: any) => s.status !== 'PENDING_APPROVAL')
+            .map((s: any) => ({
+              id: String(s.id),
+              userId: String(s.user_id || u?.id || ''),
+              userName: u?.name || businessName || 'Partner',
+              businessName: businessName || u?.businessName || '',
+              phone: u?.phone || '',
+              role: (role === 'CAR_RENTAL' ? 'LISTER' : role) as any,
+              planId: String(s.plan_id || ''),
+              planName: s.catalog_plan_name || s.plan_name || 'Partner Subscription',
+              amountPaid: Number(s.amount_paid_pkr || s.price_pkr || 0),
+              currency: 'PKR',
+              symbol: 'Rs',
+              paymentMode: s.payment_mode || 'Bank Transfer',
+              paymentRef: s.payment_reference || String(s.id).slice(0, 8).toUpperCase(),
+              date: s.updated_at || s.created_at || new Date().toISOString(),
+              status: s.status === 'ACTIVE' ? 'CONFIRMED' : 'FAILED',
+              recordedBy: 'Super Admin Verification',
+              slipUrl: s.payment_slip_url || undefined,
+              notes: s.status === 'REJECTED' ? (s.rejection_reason || 'Payment rejected by Super Admin.') : 'Approved & Activated',
+            }));
+          if (settled.length > 0) {
+            setPayments((prev) => {
+              const seenIds = new Set(settled.map((x) => x.id));
+              const seenRefs = new Set(settled.map((x) => x.paymentRef).filter(Boolean));
+              const localOnly = prev.filter((p) => !seenIds.has(p.id) && !seenRefs.has(p.paymentRef));
+              return [...settled, ...localOnly];
+            });
+          }
         }
       })
       .catch(() => {});
@@ -637,12 +669,12 @@ export function BillingHistoryManager({
         </div>
       ) : null}
 
-      {/* LIVE DATABASE SUBSCRIPTION REQUESTS (EDIT / DELETE WHILE PENDING) */}
-      {dbSubs.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+      {/* PENDING SUBSCRIPTION REQUESTS (EDIT / DELETE ONLY WHILE PENDING) */}
+      {dbSubs.some((s: any) => s.status === 'PENDING_APPROVAL') && (
+        <div className="bg-amber-50/60 rounded-2xl border border-amber-200 p-4 sm:p-5 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading font-extrabold text-sm sm:text-base text-slate-900">
-              My Subscription Requests (Live Database)
+            <h3 className="font-heading font-extrabold text-sm sm:text-base text-amber-950">
+              ⏳ Pending Subscription Requests (Editable until Reviewed)
             </h3>
             <a
               href="/subscription"
@@ -652,28 +684,20 @@ export function BillingHistoryManager({
             </a>
           </div>
           <div className="space-y-2">
-            {dbSubs.map((s: any) => {
-              const isPending = s.status === 'PENDING_APPROVAL';
-              return (
+            {dbSubs
+              .filter((s: any) => s.status === 'PENDING_APPROVAL')
+              .map((s: any) => (
                 <div
                   key={s.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-amber-200 bg-white"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-extrabold text-slate-900">
                         {s.catalog_plan_name || s.plan_name || 'Partner Plan'}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isPending
-                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                            : s.status === 'ACTIVE'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-800 border border-rose-300'
-                        }`}
-                      >
-                        {s.status}
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                        PENDING_APPROVAL
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-0.5">
@@ -682,31 +706,24 @@ export function BillingHistoryManager({
                       {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}
                     </p>
                   </div>
-                  {isPending ? (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={`/subscription?editId=${encodeURIComponent(s.id)}`}
-                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold"
-                      >
-                        ✏️ Edit
-                      </a>
-                      <button
-                        type="button"
-                        disabled={dbSubBusyId === s.id}
-                        onClick={() => handleDeleteDbSub(s.id)}
-                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        🗑 Delete
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-                      Locked ({s.status})
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={`/subscription?editId=${encodeURIComponent(s.id)}`}
+                      className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold"
+                    >
+                      ✏️ Edit
+                    </a>
+                    <button
+                      type="button"
+                      disabled={dbSubBusyId === s.id}
+                      onClick={() => handleDeleteDbSub(s.id)}
+                      className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      🗑 Delete
+                    </button>
+                  </div>
                 </div>
-              );
-            })}
+              ))}
           </div>
         </div>
       )}
@@ -934,7 +951,14 @@ export function BillingHistoryManager({
                   });
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/80 transition">
+                    <tr
+                      key={p.id}
+                      className={`transition ${
+                        p.status === 'FAILED'
+                          ? 'bg-rose-50/70 hover:bg-rose-50'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
                       <td className="py-3 px-3 font-mono font-bold text-slate-900">
                         {invoiceNum}
                       </td>
@@ -977,7 +1001,7 @@ export function BillingHistoryManager({
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 flex items-center gap-1 w-max border border-rose-300">
                             <XCircle className="w-3 h-3 text-rose-600" />
-                            <span>Failed</span>
+                            <span>Rejected</span>
                           </span>
                         )}
                       </td>
