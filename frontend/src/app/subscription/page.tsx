@@ -181,8 +181,13 @@ export default function SubscriptionPage() {
   const [audience, setAudience] = useState<'fleet' | 'driver' | 'provider'>('fleet');
   const [selectedPlanIdx, setSelectedPlanIdx] = useState<number>(0);
 
+  // Live DB Plans & Payment Methods from Super Admin Settings
+  const [dbPlans, setDbPlans] = useState<any[]>([]);
+  const [livePaymentMethods, setLivePaymentMethods] = useState<any>(null);
+  const [selectedCustomMethodId, setSelectedCustomMethodId] = useState<string>('');
+
   // Payment
-  const [paymentMethod, setPaymentMethod] = useState<'manual' | 'raast' | 'card'>('manual');
+  const [paymentMethod, setPaymentMethod] = useState<'manual' | 'raast' | 'card' | 'custom'>('manual');
   const [transactionRef, setTransactionRef] = useState('');
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
   const [slipFileName, setSlipFileName] = useState<string | null>(null);
@@ -310,6 +315,26 @@ export default function SubscriptionPage() {
       }
     }
 
+    // Fetch live DB subscription plans & receiving payment methods from Super Admin settings
+    fetch(`/api/admin/plans?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.plans)) {
+          setDbPlans(data.plans.filter((pl: any) => pl.is_active !== false));
+        }
+      })
+      .catch(() => {});
+
+    fetch(`/api/settings?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const pm = data?.settings?.paymentMethods;
+        if (pm) {
+          setLivePaymentMethods(pm);
+        }
+      })
+      .catch(() => {});
+
     // Fetch live default promo assigned to this partner profile
     fetch(`/api/auth/me?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
@@ -332,7 +357,34 @@ export default function SubscriptionPage() {
       .catch(() => {});
   }, []);
 
-  const getPlansForAudience = () => {
+  const getPlansForAudience = (): PlanDefinition[] => {
+    const targetRole = audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER';
+    const matching = dbPlans.filter((pl) => String(pl.target_role || '').toUpperCase() === targetRole);
+    if (matching.length > 0) {
+      return matching.map((pl, idx) => {
+        const quota = Number(pl.max_listings_quota || 1);
+        const wasVal = Number(pl.was_price_pkr || pl.price_pkr || 0);
+        const nowVal = Number(pl.price_pkr || 0);
+        return {
+          id: String(pl.id || pl.plan_slug || `db-${idx}`),
+          name: String(pl.plan_name || 'Subscription Plan'),
+          audience,
+          quota,
+          cars:
+            audience === 'driver'
+              ? `${quota} Driver Profile Listing${quota > 1 ? 's' : ''}`
+              : audience === 'provider'
+              ? `Up to ${quota} Service Routes / Quotes`
+              : `Up to ${quota} vehicle${quota > 1 ? 's' : ''} live`,
+          features: Array.isArray(pl.features) && pl.features.length > 0
+            ? pl.features.map(String)
+            : [pl.description || `${quota} Active Listings`, 'Direct WhatsApp & Call Inquiries'],
+          was: wasVal,
+          now: nowVal,
+          popular: idx === 1 || String(pl.plan_slug || '').includes('pro') || String(pl.plan_slug || '').includes('vip'),
+        };
+      });
+    }
     if (audience === 'driver') return DRIVER_PLANS;
     if (audience === 'provider') return PROVIDER_PLANS;
     return FLEET_PLANS;
@@ -1030,11 +1082,11 @@ export default function SubscriptionPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('manual')}
-                className={`p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
+                className={`flex-1 min-w-[130px] p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
                   paymentMethod === 'manual'
                     ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
                     : 'border-[#E4E7EC] bg-white text-[#344054]'
@@ -1045,7 +1097,7 @@ export default function SubscriptionPage() {
               <button
                 type="button"
                 onClick={() => setPaymentMethod('raast')}
-                className={`p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
+                className={`flex-1 min-w-[130px] p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
                   paymentMethod === 'raast'
                     ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
                     : 'border-[#E4E7EC] bg-white text-[#344054]'
@@ -1053,52 +1105,122 @@ export default function SubscriptionPage() {
               >
                 Bank Transfer / Raast
               </button>
+              {(Array.isArray(livePaymentMethods?.customMethods) ? livePaymentMethods.customMethods.filter((m: any) => m.isActive !== false) : []).map((cm: any) => (
+                <button
+                  key={cm.id}
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('custom');
+                    setSelectedCustomMethodId(String(cm.id));
+                  }}
+                  className={`flex-1 min-w-[130px] p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
+                    paymentMethod === 'custom' && selectedCustomMethodId === String(cm.id)
+                      ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
+                      : 'border-[#E4E7EC] bg-white text-[#344054]'
+                  }`}
+                >
+                  {cm.label || 'Custom Wallet'}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => setPaymentMethod('card')}
-                className={`p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
+                className={`flex-1 min-w-[130px] p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
                   paymentMethod === 'card'
                     ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
                     : 'border-[#E4E7EC] bg-white text-[#344054]'
                 }`}
               >
-                Credit / Debit Card
+                Online Card / Gateways
               </button>
             </div>
 
             {paymentMethod === 'card' ? (
-              <div className="p-4 rounded-2xl bg-[#F7F8FA] border border-[#EEF0F2] text-xs text-[#344054] leading-relaxed flex items-center gap-3">
-                <CreditCard className="w-5 h-5 text-[#0B6B4F] shrink-0" />
-                <span>
-                  Card processing via PayMob / Stripe with instant activation. Click confirm below to proceed to secure checkout.
-                </span>
+              <div className="p-4 rounded-2xl bg-[#F7F8FA] border border-[#EEF0F2] text-xs text-[#344054] leading-relaxed flex flex-col gap-3">
+                <div className="flex items-center gap-3">
+                  <CreditCard className="w-5 h-5 text-[#0B6B4F] shrink-0" />
+                  <span>
+                    {livePaymentMethods?.onlineGateways?.onlineCards?.enabled
+                      ? `Online Card processing via ${livePaymentMethods.onlineGateways.onlineCards.providerName || 'Card Gateway'} is active.`
+                      : 'Online Card / Direct Gateway checkout (Visa / Mastercard, EasyPaisa Direct, JazzCash Direct).'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${livePaymentMethods?.onlineGateways?.onlineCards?.enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                    {livePaymentMethods?.onlineGateways?.onlineCards?.providerName || 'Visa / Mastercard'}: {livePaymentMethods?.onlineGateways?.onlineCards?.enabled ? 'Live' : 'Pending Gateway Activation'}
+                  </span>
+                  {livePaymentMethods?.onlineGateways?.easypaisaDirect?.enabled && (
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      EasyPaisa Direct API: Live
+                    </span>
+                  )}
+                  {livePaymentMethods?.onlineGateways?.jazzcashDirect?.enabled && (
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      JazzCash Merchant API: Live
+                    </span>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                <div className="p-4 rounded-2xl bg-[#F7F8FA] border border-[#EEF0F2] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-[#667085] block font-semibold">Bank / Wallet:</span>
-                    <strong className="text-sm font-mono text-[#101828]">
-                      {paymentMethod === 'manual' ? 'JazzCash / Easypaisa' : 'Meezan Bank Ltd'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-[#667085] block font-semibold">Account / IBAN:</span>
-                    <strong className="text-sm font-mono text-[#101828]">
-                      {paymentMethod === 'manual' ? '0300-1234567' : 'PK82MEZN000102030405'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-[#667085] block font-semibold">Account Title:</span>
-                    <strong className="text-sm text-[#101828]">SafarPK Technologies (Pvt) Ltd</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#667085] block font-semibold">Amount to Send:</span>
-                    <strong className="text-sm font-mono text-[#0B6B4F]">
-                      {formatPKR(finalTotal)}
-                    </strong>
-                  </div>
-                </div>
+                {(() => {
+                  const activeCustom =
+                    paymentMethod === 'custom'
+                      ? (livePaymentMethods?.customMethods || []).find((m: any) => String(m.id) === selectedCustomMethodId)
+                      : null;
+                  const walletBankLabel =
+                    paymentMethod === 'custom' && activeCustom
+                      ? activeCustom.label
+                      : paymentMethod === 'manual'
+                      ? `EasyPaisa (${livePaymentMethods?.easypaisaNumber || '0300-1234567'}) / JazzCash (${livePaymentMethods?.jazzcashNumber || '0301-7654321'})`
+                      : livePaymentMethods?.bankName || 'Meezan Bank Ltd';
+                  const accountIban =
+                    paymentMethod === 'custom' && activeCustom
+                      ? activeCustom.accountNumber
+                      : paymentMethod === 'manual'
+                      ? `${livePaymentMethods?.easypaisaNumber || '0300-1234567'} | ${livePaymentMethods?.jazzcashNumber || '0301-7654321'}`
+                      : livePaymentMethods?.iban || livePaymentMethods?.accountNumber || 'PK82MEZN000102030405';
+                  const accountTitle =
+                    paymentMethod === 'custom' && activeCustom
+                      ? activeCustom.accountTitle || livePaymentMethods?.bankTitle || 'SafarPK Technologies (Pvt) Ltd'
+                      : paymentMethod === 'manual'
+                      ? livePaymentMethods?.easypaisaTitle || livePaymentMethods?.jazzcashTitle || 'SafarPK Subscriptions'
+                      : livePaymentMethods?.bankTitle || 'SafarPK Technologies (Pvt) Ltd';
+
+                  return (
+                    <div className="p-4 rounded-2xl bg-[#F7F8FA] border border-[#EEF0F2] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="text-[#667085] block font-semibold">Bank / Wallet:</span>
+                        <strong className="text-sm font-mono text-[#101828]">{walletBankLabel}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#667085] block font-semibold">Account / IBAN:</span>
+                        <strong className="text-sm font-mono text-[#101828] break-all">{accountIban}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#667085] block font-semibold">Account Title:</span>
+                        <strong className="text-sm text-[#101828]">{accountTitle}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#667085] block font-semibold">Amount to Send:</span>
+                        <strong className="text-sm font-mono text-[#0B6B4F]">
+                          {formatPKR(finalTotal)}
+                        </strong>
+                      </div>
+                      {paymentMethod === 'raast' && livePaymentMethods?.raastId && (
+                        <div className="sm:col-span-2 pt-2 border-t border-[#E4E7EC]">
+                          <span className="text-[#667085] font-semibold mr-2">Raast ID:</span>
+                          <strong className="text-sm font-mono text-[#0B6B4F]">{livePaymentMethods.raastId}</strong>
+                        </div>
+                      )}
+                      {paymentMethod === 'custom' && activeCustom?.instructions && (
+                        <div className="sm:col-span-2 pt-2 border-t border-[#E4E7EC] text-[#475467]">
+                          {activeCustom.instructions}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Payment Slip Upload (Mandatory) */}
                 <div className="flex flex-col gap-1.5 text-xs font-semibold text-[#344054]">

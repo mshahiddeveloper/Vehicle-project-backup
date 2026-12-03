@@ -60,6 +60,7 @@ const MANAGED_SETTING_KEYS = [
   'admin_contact_email',
   'category_promo_policies',
   'listing_moderation_policy',
+  'payment_methods',
 ] as const;
 
 export async function GET() {
@@ -99,6 +100,8 @@ export async function GET() {
         memorySettingsCache.subscriptionFollowupEnabled = Boolean(r.value?.enabled ?? r.value);
       } else if (r.key === 'category_promo_policies') {
         extraSettings.categoryPromoPolicies = r.value;
+      } else if (r.key === 'payment_methods') {
+        extraSettings.paymentMethods = r.value;
       } else if (r.key === 'listing_moderation_policy' && r.value) {
         memorySettingsCache.listingModerationPolicy = {
           autoApprovePaidSubscribers: Boolean(r.value.autoApprovePaidSubscribers),
@@ -167,7 +170,8 @@ export async function POST(req: NextRequest) {
       body.subscriptionFollowupEnabled !== undefined ||
       body.adminContactEmail !== undefined ||
       body.categoryPromoPolicies !== undefined ||
-      body.listingModerationPolicy !== undefined;
+      body.listingModerationPolicy !== undefined ||
+      body.paymentMethods !== undefined;
 
     if (requiresSuperAdmin && !isSuperAdmin) {
       return jsonError('Forbidden: Only Super Admin can modify platform system settings.', 403);
@@ -334,6 +338,15 @@ export async function POST(req: NextRequest) {
       await sql`
         INSERT INTO system_settings (key, value, updated_at)
         VALUES ('category_promo_policies', ${JSON.stringify(body.categoryPromoPolicies)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.paymentMethods !== undefined) {
+      didMutate = true;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('payment_methods', ${JSON.stringify(body.paymentMethods)}::jsonb, NOW())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
       `;
     }

@@ -1370,8 +1370,36 @@ export default function SuperAdminDashboardPage() {
     isActive: true,
   });
 
-  // 2B. RECEIVING PAYMENT METHODS STATE & CRUD
-  const [paymentMethodsForm, setPaymentMethodsForm] = useState({
+  // 2B. RECEIVING PAYMENT METHODS & ONLINE GATEWAYS STATE & CRUD
+  const [plansSubTab, setPlansSubTab] = useState<'packages' | 'payments' | 'trial_promos' | 'individual'>('packages');
+  const [plansCategoryFilter, setPlansCategoryFilter] = useState<'ALL' | 'CAR_RENTAL' | 'DRIVER' | 'PROVIDER'>('ALL');
+  const [plansSearchQuery, setPlansSearchQuery] = useState('');
+  const [savingPaymentMethods, setSavingPaymentMethods] = useState(false);
+
+  const [paymentMethodsForm, setPaymentMethodsForm] = useState<{
+    bankTitle: string;
+    bankName: string;
+    accountNumber: string;
+    iban: string;
+    easypaisaTitle: string;
+    easypaisaNumber: string;
+    jazzcashTitle: string;
+    jazzcashNumber: string;
+    raastId: string;
+    customMethods: Array<{
+      id: string;
+      label: string;
+      accountTitle: string;
+      accountNumber: string;
+      instructions: string;
+      isActive: boolean;
+    }>;
+    onlineGateways: {
+      easypaisaDirect: { enabled: boolean; merchantId: string; secretKey: string; scriptUrl: string };
+      jazzcashDirect: { enabled: boolean; merchantId: string; secretKey: string; scriptUrl: string };
+      onlineCards: { enabled: boolean; providerName: string; publicKey: string; secretKey: string; scriptUrl: string };
+    };
+  }>({
     bankTitle: 'SafarPK Technologies (Pvt) Ltd',
     bankName: 'Meezan Bank Limited',
     accountNumber: '0201010892014',
@@ -1381,13 +1409,35 @@ export default function SuperAdminDashboardPage() {
     jazzcashTitle: 'SafarPK Subscriptions',
     jazzcashNumber: '0301 0000001',
     raastId: '03000000001',
+    customMethods: [],
+    onlineGateways: {
+      easypaisaDirect: { enabled: false, merchantId: '', secretKey: '', scriptUrl: '' },
+      jazzcashDirect: { enabled: false, merchantId: '', secretKey: '', scriptUrl: '' },
+      onlineCards: { enabled: false, providerName: 'PayFast / Stripe Cards', publicKey: '', secretKey: '', scriptUrl: '' },
+    },
   });
 
-  const handleSavePaymentMethods = () => {
+  const handleSavePaymentMethods = async () => {
+    setSavingPaymentMethods(true);
     if (typeof window !== 'undefined') {
       localStorage.setItem('safarpk_admin_payment_methods', JSON.stringify(paymentMethodsForm));
     }
-    setAdminNotice('✅ Receiving Payment Accounts (Bank, EasyPaisa, JazzCash, Raast) updated successfully.');
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentMethods: paymentMethodsForm }),
+      });
+      if (res.ok) {
+        setAdminNotice('✅ Receiving Accounts, Custom Methods & Online Gateways saved to Neon DB!');
+      } else {
+        setAdminNotice('⚠️ Saved locally, but Neon DB sync returned an error.');
+      }
+    } catch {
+      setAdminNotice('⚠️ Network error saving payment methods to Neon DB.');
+    }
+    setSavingPaymentMethods(false);
     setTimeout(() => setAdminNotice(null), 3500);
   };
 
@@ -1409,17 +1459,91 @@ export default function SuperAdminDashboardPage() {
     description: '',
   });
 
-  useEffect(() => {
+  const mapDbPlanToAdmin = (p: any): SubscriptionPlan => ({
+    id: String(p.id),
+    name: p.plan_name || p.name || 'Package',
+    targetRole:
+      p.target_role === 'DRIVER'
+        ? 'DRIVER'
+        : p.target_role === 'PROVIDER'
+          ? (String(p.plan_name || '').toLowerCase().includes('shift') || String(p.plan_name || '').toLowerCase().includes('cargo')
+              ? 'SHIFTING'
+              : String(p.plan_name || '').toLowerCase().includes('city')
+                ? 'CITY_TO_CITY'
+                : 'PICK_AND_DROP')
+          : 'CAR_RENTAL',
+    wasPrice: Number(p.was_price_pkr ?? p.price_pkr ?? 0),
+    price: Number(p.price_pkr ?? 0),
+    billingCycle: (p.billing_cycle || 'MONTHLY') as any,
+    maxListings: Number(p.max_listings_quota ?? 1),
+    features: Array.isArray(p.features) ? p.features : [],
+    isActive: p.is_active !== false,
+    subscribersCount: 0,
+  });
+
+  const loadDbPlans = async () => {
+    try {
+      const res = await fetch(`/api/admin/plans?includeInactive=true&t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.plans) && data.plans.length > 0) {
+        setPlans(data.plans.map(mapDbPlanToAdmin));
+        return;
+      }
+    } catch {}
     setPlans(getStoredPlans());
+  };
+
+  useEffect(() => {
+    loadDbPlans();
     setPromoCodes(getStoredPromoCodes());
+    fetch(`/api/settings?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const pm = data?.settings?.paymentMethods;
+        if (pm && typeof pm === 'object') {
+          setPaymentMethodsForm((prev) => ({
+            ...prev,
+            ...pm,
+            customMethods: Array.isArray(pm.customMethods) ? pm.customMethods : prev.customMethods,
+            onlineGateways: pm.onlineGateways ? { ...prev.onlineGateways, ...pm.onlineGateways } : prev.onlineGateways,
+          }));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const handleSavePlanEdit = (e: React.FormEvent) => {
+  const handleSavePlanEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPlan) return;
-    const updated = plans.map((p) => (p.id === editingPlan.id ? { ...editingPlan } : p));
+    const featuresArr =
+      typeof (editingPlan as any).featuresText === 'string'
+        ? String((editingPlan as any).featuresText).split(',').map((f) => f.trim()).filter(Boolean)
+        : editingPlan.features || [];
+    const updatedPlan = { ...editingPlan, features: featuresArr };
+    const updated = plans.map((p) => (p.id === editingPlan.id ? updatedPlan : p));
     setPlans(updated);
     saveStoredPlans(updated);
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(editingPlan.id));
+    if (isUuid) {
+      await fetch('/api/admin/plans', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingPlan.id,
+          planName: editingPlan.name,
+          pricePkr: Number(editingPlan.price),
+          wasPricePkr: Number(editingPlan.wasPrice || editingPlan.price),
+          maxListingsQuota: Number(editingPlan.maxListings),
+          features: featuresArr,
+          isActive: editingPlan.isActive,
+        }),
+      }).catch(() => {});
+    }
 
     if (editingPlan.price === 0) {
       const catKey =
@@ -1446,23 +1570,54 @@ export default function SuperAdminDashboardPage() {
       setCategoryPromoPolicies(getCategoryPromoPolicies());
     }
 
-    setAdminNotice(`Subscription Package "${editingPlan.name}" updated with WAS - NOW rates.`);
+    setAdminNotice(`✅ Subscription Package "${editingPlan.name}" saved to Neon DB!`);
     setEditingPlan(null);
     setTimeout(() => setAdminNotice(null), 3000);
   };
 
-  const handleCreatePlan = (e: React.FormEvent) => {
+  const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPlanForm.name.trim()) return;
+    const featuresArr = newPlanForm.featuresText.split(',').map((f) => f.trim()).filter(Boolean);
+    const apiRole =
+      newPlanForm.targetRole === 'DRIVER'
+        ? 'DRIVER'
+        : newPlanForm.targetRole === 'CAR_RENTAL'
+          ? 'LISTER'
+          : 'PROVIDER';
+
+    let createdId = `plan-${Date.now()}`;
+    try {
+      const res = await fetch('/api/admin/plans', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planName: newPlanForm.name.trim(),
+          targetRole: apiRole,
+          billingCycle: newPlanForm.billingCycle,
+          pricePkr: Number(newPlanForm.price),
+          wasPricePkr: Number(newPlanForm.wasPrice) || Number(newPlanForm.price) + 2000,
+          maxListingsQuota: Number(newPlanForm.maxListings),
+          features: featuresArr,
+          isActive: newPlanForm.isActive,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.plan?.id) {
+        createdId = String(data.plan.id);
+      }
+    } catch {}
+
     const newPlan: SubscriptionPlan = {
-      id: `plan-${Date.now()}`,
+      id: createdId,
       name: newPlanForm.name.trim(),
       targetRole: newPlanForm.targetRole as any,
       wasPrice: Number(newPlanForm.wasPrice) || Number(newPlanForm.price) + 2000,
       price: Number(newPlanForm.price),
       billingCycle: newPlanForm.billingCycle as any,
       maxListings: Number(newPlanForm.maxListings),
-      features: newPlanForm.featuresText.split(',').map((f) => f.trim()).filter(Boolean),
+      features: featuresArr,
       isActive: newPlanForm.isActive,
       subscribersCount: 0,
     };
@@ -1511,8 +1666,15 @@ export default function SuperAdminDashboardPage() {
     setTimeout(() => setAdminNotice(null), 3500);
   };
 
-  const handleDeletePlan = (id: string, name: string) => {
+  const handleDeletePlan = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete subscription package "${name}"?`)) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
+      if (isUuid) {
+        await fetch(`/api/admin/plans?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+        }).catch(() => {});
+      }
       const updated = plans.filter((p) => p.id !== id);
       setPlans(updated);
       saveStoredPlans(updated);
@@ -1521,7 +1683,18 @@ export default function SuperAdminDashboardPage() {
     }
   };
 
-  const handleTogglePlanStatus = (id: string) => {
+  const handleTogglePlanStatus = async (id: string) => {
+    const target = plans.find((p) => p.id === id);
+    const nextActive = target ? !target.isActive : true;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
+    if (isUuid) {
+      await fetch('/api/admin/plans', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, isActive: nextActive }),
+      }).catch(() => {});
+    }
     const updated = plans.map((p) => (p.id === id ? { ...p, isActive: !p.isActive } : p));
     setPlans(updated);
     saveStoredPlans(updated);
@@ -4560,6 +4733,31 @@ export default function SuperAdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Clean Sub-Tabs Navigation */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+                {[
+                  { id: 'packages', label: `📦 Packages by Category (${plans.length})` },
+                  { id: 'payments', label: '🏦 Receiving Accounts & Online Gateways' },
+                  { id: 'trial_promos', label: '🎁 Free Trial & Promo Policies' },
+                  { id: 'individual', label: '👤 Individual Partner Manager' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setPlansSubTab(t.id as any)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      plansSubTab === t.id
+                        ? 'bg-[#0B6B4F] text-white shadow-xs'
+                        : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {plansSubTab === 'trial_promos' && (
+              <div className="space-y-5">
               {/* 7-Day Free Trial Super Admin Master Control */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -4772,6 +4970,11 @@ export default function SuperAdminDashboardPage() {
               </div>
 
               {/* 0.5. INDIVIDUAL USER / LISTER / DRIVER SUBSCRIPTION SEARCH & MANAGER */}
+              </div>
+              )}
+
+              {plansSubTab === 'individual' && (
+              <div className="space-y-5">
               <div className="bg-slate-950/90 rounded-2xl border-2 border-indigo-500/30 p-5 space-y-4 shadow-xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
                   <div className="flex items-center gap-2.5">
@@ -5041,10 +5244,56 @@ export default function SuperAdminDashboardPage() {
                   </div>
                 )}
               </div>
+              </div>
+              )}
 
-              {/* Plans Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {plans.map((p) => (
+              {/* Plans Grid (Filtered by Category Tabs & Search) */}
+              {plansSubTab === 'packages' && (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'ALL', label: `All (${plans.length})` },
+                      { id: 'CAR_RENTAL', label: `🚗 Car Rental (${plans.filter((p) => p.targetRole === 'CAR_RENTAL').length})` },
+                      { id: 'DRIVER', label: `👨‍✈️ Drivers (${plans.filter((p) => p.targetRole === 'DRIVER').length})` },
+                      { id: 'PROVIDER', label: `🚌 Pick & Drop / Movers / City (${plans.filter((p) => p.targetRole !== 'CAR_RENTAL' && p.targetRole !== 'DRIVER').length})` },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setPlansCategoryFilter(cat.id as any)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          plansCategoryFilter === cat.id
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={plansSearchQuery}
+                    onChange={(e) => setPlansSearchQuery(e.target.value)}
+                    placeholder="Search package name or quota..."
+                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-400 min-w-[220px]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {plans
+                    .filter((p) => {
+                      if (plansCategoryFilter === 'CAR_RENTAL' && p.targetRole !== 'CAR_RENTAL') return false;
+                      if (plansCategoryFilter === 'DRIVER' && p.targetRole !== 'DRIVER') return false;
+                      if (plansCategoryFilter === 'PROVIDER' && (p.targetRole === 'CAR_RENTAL' || p.targetRole === 'DRIVER')) return false;
+                      if (plansSearchQuery.trim()) {
+                        const q = plansSearchQuery.toLowerCase();
+                        return p.name.toLowerCase().includes(q) || String(p.maxListings).includes(q);
+                      }
+                      return true;
+                    })
+                    .map((p) => (
                   <div
                     key={p.id}
                     className={`p-5 rounded-2xl border flex flex-col justify-between space-y-4 transition ${p.isActive
@@ -5129,10 +5378,13 @@ export default function SuperAdminDashboardPage() {
                     </div>
                   </div>
                 ))}
+                </div>
               </div>
+              )}
 
-              {/* 3. RECEIVING PAYMENT METHODS (BANK, EASYPAISA, JAZZCASH, RAAST) */}
-              <div id="payment-methods-config" className="bg-slate-950/90 rounded-2xl border border-slate-800 p-5 space-y-4 shadow-lg">
+              {/* 3. RECEIVING PAYMENT METHODS & ONLINE GATEWAYS */}
+              {plansSubTab === 'payments' && (
+              <div id="payment-methods-config" className="bg-slate-950/90 rounded-2xl border border-slate-800 p-5 space-y-5 shadow-lg">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold text-lg">
@@ -5147,11 +5399,12 @@ export default function SuperAdminDashboardPage() {
                   </div>
                   <button
                     type="button"
+                    disabled={savingPaymentMethods}
                     onClick={handleSavePaymentMethods}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shadow-sm"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shadow-sm"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Save Accounts</span>
+                    <span>{savingPaymentMethods ? 'Saving...' : 'Save Accounts & Gateways to DB'}</span>
                   </button>
                 </div>
 
@@ -5257,7 +5510,300 @@ export default function SuperAdminDashboardPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Custom Payment Methods Builder */}
+                <div className="pt-4 border-t border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h5 className="font-extrabold text-xs text-white">Custom Bank / Wallet Payment Methods</h5>
+                      <p className="text-[11px] text-slate-400">Add SadaPay, NayaPay, HBL, UBL, or any custom receiving account shown at checkout.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPaymentMethodsForm((prev) => ({
+                          ...prev,
+                          customMethods: [
+                            ...prev.customMethods,
+                            {
+                              id: `cm-${Date.now()}`,
+                              label: 'NayaPay / SadaPay',
+                              accountTitle: 'SafarPK Technologies',
+                              accountNumber: '',
+                              instructions: 'Transfer and upload screenshot',
+                              isActive: true,
+                            },
+                          ],
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      + Add Custom Payment Method
+                    </button>
+                  </div>
+
+                  {paymentMethodsForm.customMethods.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      {paymentMethodsForm.customMethods.map((cm, idx) => (
+                        <div key={cm.id} className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={cm.label}
+                              onChange={(e) => {
+                                const next = [...paymentMethodsForm.customMethods];
+                                next[idx] = { ...cm, label: e.target.value };
+                                setPaymentMethodsForm({ ...paymentMethodsForm, customMethods: next });
+                              }}
+                              placeholder="Method Name (e.g. SadaPay)"
+                              className="flex-1 p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = paymentMethodsForm.customMethods.filter((x) => x.id !== cm.id);
+                                setPaymentMethodsForm({ ...paymentMethodsForm, customMethods: next });
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-950 text-rose-300 border border-rose-800 text-[10px] font-bold cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={cm.accountTitle}
+                            onChange={(e) => {
+                              const next = [...paymentMethodsForm.customMethods];
+                              next[idx] = { ...cm, accountTitle: e.target.value };
+                              setPaymentMethodsForm({ ...paymentMethodsForm, customMethods: next });
+                            }}
+                            placeholder="Account Title"
+                            className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                          />
+                          <input
+                            type="text"
+                            value={cm.accountNumber}
+                            onChange={(e) => {
+                              const next = [...paymentMethodsForm.customMethods];
+                              next[idx] = { ...cm, accountNumber: e.target.value };
+                              setPaymentMethodsForm({ ...paymentMethodsForm, customMethods: next });
+                            }}
+                            placeholder="Account / IBAN / Mobile #"
+                            className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg font-mono text-emerald-300"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Future-Ready Online Payment Gateways (EasyPaisa / JazzCash / Online Cards) */}
+                <div className="pt-4 border-t border-slate-800 space-y-3">
+                  <div>
+                    <h5 className="font-extrabold text-xs text-white">Online Payment Gateways (EasyPaisa, JazzCash &amp; Visa/Mastercard)</h5>
+                    <p className="text-[11px] text-slate-400">
+                      Configure merchant credentials &amp; checkout script/endpoint URLs for instant online card &amp; wallet payments.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-emerald-300">EasyPaisa Online API</span>
+                        <input
+                          type="checkbox"
+                          checked={paymentMethodsForm.onlineGateways.easypaisaDirect.enabled}
+                          onChange={(e) =>
+                            setPaymentMethodsForm({
+                              ...paymentMethodsForm,
+                              onlineGateways: {
+                                ...paymentMethodsForm.onlineGateways,
+                                easypaisaDirect: { ...paymentMethodsForm.onlineGateways.easypaisaDirect, enabled: e.target.checked },
+                              },
+                            })
+                          }
+                          className="w-4 h-4 cursor-pointer"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Store / Merchant ID"
+                        value={paymentMethodsForm.onlineGateways.easypaisaDirect.merchantId}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              easypaisaDirect: { ...paymentMethodsForm.onlineGateways.easypaisaDirect, merchantId: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="password"
+                        placeholder="Hash / Secret Key"
+                        value={paymentMethodsForm.onlineGateways.easypaisaDirect.secretKey}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              easypaisaDirect: { ...paymentMethodsForm.onlineGateways.easypaisaDirect, secretKey: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Checkout Script / API URL"
+                        value={paymentMethodsForm.onlineGateways.easypaisaDirect.scriptUrl}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              easypaisaDirect: { ...paymentMethodsForm.onlineGateways.easypaisaDirect, scriptUrl: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-sky-300 font-mono"
+                      />
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-amber-300">JazzCash Merchant API</span>
+                        <input
+                          type="checkbox"
+                          checked={paymentMethodsForm.onlineGateways.jazzcashDirect.enabled}
+                          onChange={(e) =>
+                            setPaymentMethodsForm({
+                              ...paymentMethodsForm,
+                              onlineGateways: {
+                                ...paymentMethodsForm.onlineGateways,
+                                jazzcashDirect: { ...paymentMethodsForm.onlineGateways.jazzcashDirect, enabled: e.target.checked },
+                              },
+                            })
+                          }
+                          className="w-4 h-4 cursor-pointer"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Merchant ID"
+                        value={paymentMethodsForm.onlineGateways.jazzcashDirect.merchantId}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              jazzcashDirect: { ...paymentMethodsForm.onlineGateways.jazzcashDirect, merchantId: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="password"
+                        placeholder="Integrity Salt / Password"
+                        value={paymentMethodsForm.onlineGateways.jazzcashDirect.secretKey}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              jazzcashDirect: { ...paymentMethodsForm.onlineGateways.jazzcashDirect, secretKey: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Checkout Script / API URL"
+                        value={paymentMethodsForm.onlineGateways.jazzcashDirect.scriptUrl}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              jazzcashDirect: { ...paymentMethodsForm.onlineGateways.jazzcashDirect, scriptUrl: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-sky-300 font-mono"
+                      />
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sky-300">Online Cards (Visa / MC)</span>
+                        <input
+                          type="checkbox"
+                          checked={paymentMethodsForm.onlineGateways.onlineCards.enabled}
+                          onChange={(e) =>
+                            setPaymentMethodsForm({
+                              ...paymentMethodsForm,
+                              onlineGateways: {
+                                ...paymentMethodsForm.onlineGateways,
+                                onlineCards: { ...paymentMethodsForm.onlineGateways.onlineCards, enabled: e.target.checked },
+                              },
+                            })
+                          }
+                          className="w-4 h-4 cursor-pointer"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Gateway (e.g. PayFast / Stripe)"
+                        value={paymentMethodsForm.onlineGateways.onlineCards.providerName}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              onlineCards: { ...paymentMethodsForm.onlineGateways.onlineCards, providerName: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Public Key / Client ID"
+                        value={paymentMethodsForm.onlineGateways.onlineCards.publicKey}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              onlineCards: { ...paymentMethodsForm.onlineGateways.onlineCards, publicKey: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Checkout Script / Redirect URL"
+                        value={paymentMethodsForm.onlineGateways.onlineCards.scriptUrl}
+                        onChange={(e) =>
+                          setPaymentMethodsForm({
+                            ...paymentMethodsForm,
+                            onlineGateways: {
+                              ...paymentMethodsForm.onlineGateways,
+                              onlineCards: { ...paymentMethodsForm.onlineGateways.onlineCards, scriptUrl: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-sky-300 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
+              )}
             </div>
           )}
 
