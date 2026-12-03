@@ -381,6 +381,20 @@ export default function ServiceProviderDashboardPage() {
     'overview' | 'analytics' | 'pricing' | 'team' | 'fleet' | 'routes' | 'quotes' | 'chats' | 'subscription'
   >('overview');
 
+  const hasSyncedProviderTabRef = React.useRef(false);
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasSyncedProviderTabRef.current) {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t) setActiveTab(t as any);
+      hasSyncedProviderTabRef.current = true;
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', String(activeTab));
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, [activeTab]);
+
   // Active Authenticated Provider
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
 

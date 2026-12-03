@@ -148,6 +148,18 @@ export default function SuperAdminDashboardPage() {
     'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding'
   >('overview');
 
+  const hasSyncedAdminTabRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasSyncedAdminTabRef.current) {
+      hasSyncedAdminTabRef.current = true;
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', String(activeTab));
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, [activeTab]);
+
   // Directory category & role filters
   const [directoryCategoryFilter, setDirectoryCategoryFilter] = useState('ALL');
   const [directorySearchTerm, setDirectorySearchTerm] = useState('');

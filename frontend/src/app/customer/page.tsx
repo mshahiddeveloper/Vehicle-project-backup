@@ -145,6 +145,20 @@ export default function CustomerDashboardPage() {
     'overview' | 'bookings' | 'city_to_city' | 'shuttles' | 'drivers' | 'shifting' | 'wishlist' | 'leads' | 'complaints' | 'profile' | 'security'
   >('overview');
 
+  const hasSyncedCustomerTabRef = React.useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasSyncedCustomerTabRef.current) {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t) setActiveTab(t as any);
+      hasSyncedCustomerTabRef.current = true;
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', String(activeTab));
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, [activeTab]);
+
   // Customer State - Initialized clean for real registered users
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');

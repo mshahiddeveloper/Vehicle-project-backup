@@ -217,6 +217,18 @@ export default function ListerDashboardPage() {
     }
   }, []);
 
+  const hasSyncedInitialTabRef = React.useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasSyncedInitialTabRef.current) {
+      hasSyncedInitialTabRef.current = true;
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', String(activeTab));
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, [activeTab]);
+
   // Lister Data State (Step 1: Your Business)
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
   const [showSubscriptionRequiredModal, setShowSubscriptionRequiredModal] = useState(false);
@@ -838,12 +850,18 @@ export default function ListerDashboardPage() {
     setMultiCars(multiCars.filter((c) => c.id !== id));
   };
 
-  // 3-Step Photo Upload Handlers
+  // 3-Step Photo Upload Handlers (persisted as data URLs so auto-draft survives refresh)
   const handlePhotoUpload = (slotIdx: number, file: File) => {
-    const url = URL.createObjectURL(file);
-    const updated = [...carPhotoSlots];
-    updated[slotIdx] = { ...updated[slotIdx], file, url };
-    setCarPhotoSlots(updated);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : URL.createObjectURL(file);
+      setCarPhotoSlots((prev) => {
+        const updated = [...prev];
+        updated[slotIdx] = { ...updated[slotIdx], file, url: dataUrl };
+        return updated;
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRemovePhoto = (slotIdx: number) => {
@@ -970,8 +988,89 @@ export default function ListerDashboardPage() {
     }
   };
 
+  const [draftRestoredNotice, setDraftRestoredNotice] = useState(false);
+  const draftLoadedRef = React.useRef(false);
+
+  // Restore listing form auto-draft on mount
+  useEffect(() => {
+    if (typeof window === 'undefined' || draftLoadedRef.current) return;
+    draftLoadedRef.current = true;
+    try {
+      const uid = getActiveUser()?.id || 'guest';
+      const raw = localStorage.getItem(`safarpk_lister_ad_draft_${uid}`);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.carBrand !== undefined) setCarBrand(d.carBrand);
+      if (d.carModel !== undefined) setCarModel(d.carModel);
+      if (d.carYear !== undefined) setCarYear(d.carYear);
+      if (d.carRentPerDay !== undefined) setCarRentPerDay(d.carRentPerDay);
+      if (d.carWeeklyRent !== undefined) setCarWeeklyRent(d.carWeeklyRent);
+      if (d.carMonthlyRent !== undefined) setCarMonthlyRent(d.carMonthlyRent);
+      if (d.carDescription !== undefined) setCarDescription(d.carDescription);
+      if (d.carDriver !== undefined) setCarDriver(d.carDriver);
+      if (d.carTransmission !== undefined) setCarTransmission(d.carTransmission);
+      if (d.carAcHeater !== undefined) setCarAcHeater(d.carAcHeater);
+      if (d.carSeats !== undefined) setCarSeats(d.carSeats);
+      if (Array.isArray(d.photoUrls)) {
+        setCarPhotoSlots((prev) =>
+          prev.map((slot, idx) => ({ ...slot, url: d.photoUrls[idx] || slot.url }))
+        );
+      }
+      setDraftRestoredNotice(true);
+    } catch {}
+  }, []);
+
+  // Auto-save listing form draft whenever fields change
+  useEffect(() => {
+    if (typeof window === 'undefined' || !draftLoadedRef.current) return;
+    try {
+      const uid = currentUser?.id || getActiveUser()?.id || 'guest';
+      localStorage.setItem(
+        `safarpk_lister_ad_draft_${uid}`,
+        JSON.stringify({
+          carBrand,
+          carModel,
+          carYear,
+          carRentPerDay,
+          carWeeklyRent,
+          carMonthlyRent,
+          carDescription,
+          carDriver,
+          carTransmission,
+          carAcHeater,
+          carSeats,
+          photoUrls: carPhotoSlots.map((s) => (s.url && !s.url.startsWith('blob:') ? s.url : null)),
+        })
+      );
+    } catch {}
+  }, [
+    currentUser?.id,
+    carBrand,
+    carModel,
+    carYear,
+    carRentPerDay,
+    carWeeklyRent,
+    carMonthlyRent,
+    carDescription,
+    carDriver,
+    carTransmission,
+    carAcHeater,
+    carSeats,
+    carPhotoSlots,
+  ]);
+
+  const clearListingDraft = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const uid = currentUser?.id || getActiveUser()?.id || 'guest';
+      localStorage.removeItem(`safarpk_lister_ad_draft_${uid}`);
+      setDraftRestoredNotice(false);
+    } catch {}
+  };
+
   // Publish Listing Handler (Supporting 3-Step Streamlined Flow & Double-Gate Approval)
   const handlePublishVehicle = (isDraft: boolean) => {
+    clearListingDraft();
     if (!isDraft) {
       const isListerCnicMandatory = isDocMandatoryForRole('LISTER', 'cnic', country?.code || 'PK');
       const isListerOwnerCardMandatory = isDocMandatoryForRole('LISTER', 'owner_card', country?.code || 'PK');
@@ -2024,9 +2123,23 @@ export default function ListerDashboardPage() {
           {/* TAB 3: ADD VEHICLE WIZARD (STREAMLINED 3-STEP PROCESS) */}
           {activeTab === 'add_vehicle' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900">Rent Out Your Car in Just 3 Simple Steps</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-extrabold text-base text-slate-900">Rent Out Your Car in Just 3 Simple Steps</h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      ✓ Auto-Draft Saved
+                    </span>
+                    {draftRestoredNotice && (
+                      <button
+                        type="button"
+                        onClick={clearListingDraft}
+                        className="text-[10px] font-bold text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                      >
+                        Clear Draft
+                      </button>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">
                     Share car details, upload photos, and start earning — it’s that easy!
                   </p>
@@ -2136,8 +2249,43 @@ export default function ListerDashboardPage() {
                   </div>
 
                   <div>
-                    <h4 className="font-bold text-sm text-slate-900">Car Details</h4>
-                    <p className="text-[11px] text-slate-500">Include Some Details</p>
+                    <h4 className="font-bold text-sm text-slate-900">Quick Vehicle Essentials</h4>
+                    <p className="text-[11px] text-slate-500">Upload photos, vehicle name, model year &amp; daily rent (required). Weekly/monthly &amp; extra specs are optional.</p>
+                  </div>
+
+                  {/* Quick Vehicle Photos Strip (Right at the top) */}
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="font-bold text-slate-800 text-xs">Vehicle Photos *</label>
+                      <span className="text-[10px] text-slate-500">
+                        {carPhotoSlots.filter((s) => s.url).length} / {carPhotoSlots.length} uploaded
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {carPhotoSlots.map((slot, idx) => (
+                        <label
+                          key={slot.id}
+                          className="relative aspect-square rounded-xl border border-dashed border-slate-300 bg-white overflow-hidden flex flex-col items-center justify-center cursor-pointer hover:border-emerald-500 transition"
+                        >
+                          {slot.url ? (
+                            <img src={slot.url} alt={slot.label} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-semibold text-center px-1">
+                              + {slot.label}
+                            </span>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handlePhotoUpload(idx, file);
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Make / Brand */}
@@ -2256,8 +2404,8 @@ export default function ListerDashboardPage() {
                     />
                   </div>
 
-                  {/* Year & Rent Per Day */}
-                  <div className="grid grid-cols-2 gap-2.5">
+                  {/* Year & Rent Amounts (Per Day Mandatory, Per Week & Per Month Optional) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Year *</label>
                       <select
@@ -2284,6 +2432,36 @@ export default function ListerDashboardPage() {
                           required
                         />
                         <span className="text-[10px] text-slate-400">/d</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-slate-600 block mb-1">Rent / Week (Optional)</label>
+                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                        <span className="font-bold text-slate-400 text-xs">PKR</span>
+                        <input
+                          type="number"
+                          value={carWeeklyRent}
+                          onChange={(e) => setCarWeeklyRent(e.target.value)}
+                          placeholder="28000"
+                          className="w-full font-mono font-bold outline-none text-slate-900 bg-transparent text-xs"
+                        />
+                        <span className="text-[10px] text-slate-400">/w</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-slate-600 block mb-1">Rent / Month (Optional)</label>
+                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                        <span className="font-bold text-slate-400 text-xs">PKR</span>
+                        <input
+                          type="number"
+                          value={carMonthlyRent}
+                          onChange={(e) => setCarMonthlyRent(e.target.value)}
+                          placeholder="95000"
+                          className="w-full font-mono font-bold outline-none text-slate-900 bg-transparent text-xs"
+                        />
+                        <span className="text-[10px] text-slate-400">/m</span>
                       </div>
                     </div>
                   </div>

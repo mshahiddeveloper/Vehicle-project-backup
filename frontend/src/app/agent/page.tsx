@@ -257,6 +257,20 @@ export default function AgentDashboardPage() {
     | 'profile'
   >('assigned_leads');
 
+  const hasSyncedAgentTabRef = React.useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasSyncedAgentTabRef.current) {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t) setActiveTab(t as any);
+      hasSyncedAgentTabRef.current = true;
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', String(activeTab));
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+  }, [activeTab]);
+
   const currentAgent = currentUser || REGISTERED_AGENTS_CATALOG[0];
   const agentName = `${currentAgent.name} (${currentAgent.desk || 'Regional Desk'})`;
   const agentStaffId = currentAgent.employeeId || 'AGY-PK-101';
