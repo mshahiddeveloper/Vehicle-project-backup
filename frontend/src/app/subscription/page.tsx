@@ -934,21 +934,23 @@ export default function SubscriptionPage() {
                   </ul>
                 </div>
 
-                {/* 1-Click Instant Trial Button per Plan */}
-                <div className="flex flex-col gap-2 pt-3 border-t border-[#F0F2F4]">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedPlanIdx(idx);
-                      handleActivateTrial(p);
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-[#E9F3EE] hover:bg-[#d5eade] text-[#0B6B4F] font-black text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5 fill-[#0B6B4F]" />
-                    <span>Start 7-Day Free Trial</span>
-                  </button>
-                </div>
+                {/* 1-Click Instant Trial Button per Plan (Only when enabled & eligible per Super Admin) */}
+                {isTrialEligible && (
+                  <div className="flex flex-col gap-2 pt-3 border-t border-[#F0F2F4]">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedPlanIdx(idx);
+                        handleActivateTrial(p);
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl bg-[#E9F3EE] hover:bg-[#d5eade] text-[#0B6B4F] font-black text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Zap className="w-3.5 h-3.5 fill-[#0B6B4F]" />
+                      <span>Start 7-Day Free Trial</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
