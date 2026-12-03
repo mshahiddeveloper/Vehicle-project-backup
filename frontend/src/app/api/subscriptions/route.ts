@@ -133,16 +133,6 @@ export async function POST(req: NextRequest) {
       return jsonError('Selected subscription plan was not found or is inactive.', 404);
     }
 
-    // Prevent duplicate pending subscription requests for the same user
-    const existingPending = await sql`
-      SELECT id FROM user_subscriptions
-      WHERE user_id = ${session.id}::uuid AND status = 'PENDING_APPROVAL'::subscription_status_enum
-      LIMIT 1;
-    `;
-    if (existingPending.length > 0) {
-      return jsonError('You already have a pending subscription request awaiting Super Admin approval.', 409);
-    }
-
     const rawSlip = paymentSlipUrl ?? slipUrl;
     const hasSlipUrl = rawSlip !== undefined && rawSlip !== null && String(rawSlip).trim() !== '';
     let cleanSlip: string | null = null;
@@ -463,5 +453,113 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ success: true, subscription: sub }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to update subscription.');
+  }
+}
+
+/**
+ * PUT /api/subscriptions - Partner edits their own PENDING_APPROVAL subscription request
+ */
+export async function PUT(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  try {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonError('Invalid JSON payload.', 400);
+    }
+    const { id, paymentMode, paymentReference, paymentSlipUrl } = body as Record<string, unknown>;
+    if (!isValidUuid(id)) {
+      return jsonError('Valid subscription id UUID is required.', 400);
+    }
+
+    const sql = getNeonSqlClient();
+    const existing = await sql`
+      SELECT id, user_id, status FROM user_subscriptions
+      WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid
+      LIMIT 1;
+    `;
+    if (existing.length === 0) {
+      return jsonError('Subscription request not found.', 404);
+    }
+    if (existing[0].status !== 'PENDING_APPROVAL') {
+      return jsonError('Approved or rejected subscription requests cannot be edited.', 403);
+    }
+
+    const cleanMode = paymentMode ? sanitizePlainText(paymentMode, 80) : null;
+    const cleanRef = paymentReference ? sanitizePlainText(paymentReference, 120) : null;
+    let cleanSlip: string | null = null;
+    if (paymentSlipUrl !== undefined && paymentSlipUrl !== null && String(paymentSlipUrl).trim() !== '') {
+      const slipStr = String(paymentSlipUrl).trim();
+      cleanSlip = slipStr.startsWith('data:image/')
+        ? slipStr.slice(0, 500000)
+        : sanitizeSafeUrl(slipStr, 1000);
+    }
+
+    const updated = await sql`
+      UPDATE user_subscriptions
+      SET payment_mode = COALESCE(${cleanMode}, payment_mode),
+          payment_reference = COALESCE(${cleanRef}, payment_reference),
+          payment_slip_url = COALESCE(${cleanSlip}, payment_slip_url),
+          updated_at = NOW()
+      WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid AND status = 'PENDING_APPROVAL'::subscription_status_enum
+      RETURNING *;
+    `;
+
+    await sql`
+      UPDATE subscription_payments
+      SET payment_mode = COALESCE(${cleanMode}, payment_mode),
+          payment_reference = COALESCE(${cleanRef}, payment_reference),
+          slip_url = COALESCE(${cleanSlip}, slip_url),
+          updated_at = NOW()
+      WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
+    `.catch(() => {});
+
+    return NextResponse.json({ success: true, subscription: updated[0] }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to edit subscription request.');
+  }
+}
+
+/**
+ * DELETE /api/subscriptions?id=<uuid> - Partner deletes their own PENDING_APPROVAL subscription request
+ */
+export async function DELETE(req: NextRequest) {
+  const csrfErr = validateCsrfOrigin(req);
+  if (csrfErr) return csrfErr;
+
+  const auth = await requireSession(req);
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
+  try {
+    const id = req.nextUrl.searchParams.get('id');
+    if (!isValidUuid(id)) {
+      return jsonError('Valid subscription id UUID is required.', 400);
+    }
+
+    const sql = getNeonSqlClient();
+    const existing = await sql`
+      SELECT id, user_id, status FROM user_subscriptions
+      WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid
+      LIMIT 1;
+    `;
+    if (existing.length === 0) {
+      return jsonError('Subscription request not found.', 404);
+    }
+    if (existing[0].status !== 'PENDING_APPROVAL') {
+      return jsonError('Approved or rejected subscription requests cannot be deleted.', 403);
+    }
+
+    await sql`DELETE FROM subscription_payments WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';`.catch(() => {});
+    await sql`DELETE FROM user_subscriptions WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid AND status = 'PENDING_APPROVAL'::subscription_status_enum;`;
+
+    return NextResponse.json({ success: true, deletedId: id }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    return safeApiError(error, 'Failed to delete subscription request.');
   }
 }

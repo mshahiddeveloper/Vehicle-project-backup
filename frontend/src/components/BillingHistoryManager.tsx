@@ -107,6 +107,7 @@ export function BillingHistoryManager({
     const handleLedgerUpdated = () => refreshData();
     window.addEventListener('safarpk_ledger_updated', handleLedgerUpdated);
     window.addEventListener('safarpk_user_updated', handleLedgerUpdated);
+    loadDbSubs();
     window.addEventListener('safarpk_auth_state_changed', handleLedgerUpdated);
     return () => {
       window.removeEventListener('safarpk_ledger_updated', handleLedgerUpdated);
@@ -114,6 +115,34 @@ export function BillingHistoryManager({
       window.removeEventListener('safarpk_auth_state_changed', handleLedgerUpdated);
     };
   }, [role]);
+
+  const [dbSubs, setDbSubs] = useState<any[]>([]);
+  const [dbSubBusyId, setDbSubBusyId] = useState<string | null>(null);
+
+  const loadDbSubs = () => {
+    fetch('/api/subscriptions', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.subscriptions)) {
+          setDbSubs(data.subscriptions);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleDeleteDbSub = async (id: string) => {
+    setDbSubBusyId(id);
+    try {
+      const res = await fetch(`/api/subscriptions?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (res.ok) {
+        setDbSubs((prev) => prev.filter((s) => s.id !== id));
+      }
+    } catch {}
+    setDbSubBusyId(null);
+  };
 
   // Active plan details
   const activePlanName = currentUser?.subscription?.planName || initialPlanName;
@@ -224,14 +253,12 @@ export function BillingHistoryManager({
     reader.readAsDataURL(file);
   };
 
-  // Reset modal state
+  // Redirect directly to full-page /subscription instead of cramped modal popup
   const openPaymentModal = () => {
-    setTransactionRef('');
-    setDetectedRef(null);
-    setSlipPreview(null);
-    setSlipFileName(null);
-    setRenewNotice(null);
-    setShowRenewModal(true);
+    if (typeof window !== 'undefined') {
+      const pending = dbSubs.find((s: any) => s.status === 'PENDING_APPROVAL');
+      window.location.href = pending ? `/subscription?editId=${encodeURIComponent(pending.id)}` : '/subscription';
+    }
   };
 
   const handleRenewSubmit = async (e: React.FormEvent) => {
@@ -584,7 +611,7 @@ export function BillingHistoryManager({
             <span>⚡ Renew & Reactivate Listings</span>
           </button>
         </div>
-      ) : (
+      ) : currentUser?.subscription?.status === 'ACTIVE' ? (
         <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center shrink-0 mt-0.5">
@@ -607,6 +634,80 @@ export function BillingHistoryManager({
           >
             Pay Pending Renewal
           </button>
+        </div>
+      ) : null}
+
+      {/* LIVE DATABASE SUBSCRIPTION REQUESTS (EDIT / DELETE WHILE PENDING) */}
+      {dbSubs.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-heading font-extrabold text-sm sm:text-base text-slate-900">
+              My Subscription Requests (Live Database)
+            </h3>
+            <a
+              href="/subscription"
+              className="px-3 py-1.5 rounded-lg bg-[#0B6B4F] hover:bg-[#08513C] text-white text-xs font-bold"
+            >
+              + New Subscription
+            </a>
+          </div>
+          <div className="space-y-2">
+            {dbSubs.map((s: any) => {
+              const isPending = s.status === 'PENDING_APPROVAL';
+              return (
+                <div
+                  key={s.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {s.catalog_plan_name || s.plan_name || 'Partner Plan'}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isPending
+                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                            : s.status === 'ACTIVE'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        {s.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Ref: <span className="font-mono font-bold">{s.payment_reference || 'N/A'}</span> ·{' '}
+                      {s.payment_mode || 'Bank Transfer'} · PKR{' '}
+                      {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}
+                    </p>
+                  </div>
+                  {isPending ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={`/subscription?editId=${encodeURIComponent(s.id)}`}
+                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold"
+                      >
+                        ✏️ Edit
+                      </a>
+                      <button
+                        type="button"
+                        disabled={dbSubBusyId === s.id}
+                        onClick={() => handleDeleteDbSub(s.id)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        🗑 Delete
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                      Locked ({s.status})
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

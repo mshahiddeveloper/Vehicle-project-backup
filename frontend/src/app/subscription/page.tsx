@@ -199,10 +199,58 @@ export default function SubscriptionPage() {
   const [isSuccess, setIsSuccess] = useState(false);
   const [successType, setSuccessType] = useState<'trial' | 'paid' | 'pending'>('trial');
   const [validationError, setValidationError] = useState('');
+  const [dbSubscriptions, setDbSubscriptions] = useState<any[]>([]);
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [subBusyId, setSubBusyId] = useState<string | null>(null);
+
+  const loadMySubscriptions = () => {
+    fetch('/api/subscriptions', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.subscriptions)) {
+          setDbSubscriptions(data.subscriptions);
+          if (typeof window !== 'undefined') {
+            const editParam = new URLSearchParams(window.location.search).get('editId');
+            if (editParam) {
+              const target = data.subscriptions.find(
+                (s: any) => s.id === editParam && s.status === 'PENDING_APPROVAL'
+              );
+              if (target) {
+                setEditingSubId(target.id);
+                if (target.payment_reference) setTransactionRef(target.payment_reference);
+              }
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleDeletePendingSub = async (id: string) => {
+    setSubBusyId(id);
+    setValidationError('');
+    try {
+      const res = await fetch(`/api/subscriptions?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setValidationError(data?.error || 'Could not delete pending subscription request.');
+      } else {
+        setDbSubscriptions((prev) => prev.filter((s) => s.id !== id));
+        if (editingSubId === id) setEditingSubId(null);
+      }
+    } catch {
+      setValidationError('Network error while deleting subscription request.');
+    }
+    setSubBusyId(null);
+  };
 
   useEffect(() => {
     const u = getActiveUser();
     setActiveUserState(u);
+    loadMySubscriptions();
 
     if (u) {
       if (u.role === 'DRIVER') {
@@ -353,26 +401,38 @@ export default function SubscriptionPage() {
         ? 'JazzCash / Easypaisa Direct'
         : 'Credit / Debit Card Online';
 
-    // Persist subscription request to Neon PostgreSQL database
+    // Persist or edit subscription request in Neon PostgreSQL database
     try {
+      const isEditing = Boolean(editingSubId);
       const apiRes = await fetch('/api/subscriptions', {
-        method: 'POST',
+        method: isEditing ? 'PUT' : 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planId: currentPlan.id,
-          planName: currentPlan.name,
-          promoCode: appliedPromo?.code || undefined,
-          paymentMode: modeLabel,
-          paymentReference: refToSave,
-          paymentSlipUrl: slipPreview || undefined,
-        }),
+        body: JSON.stringify(
+          isEditing
+            ? {
+                id: editingSubId,
+                paymentMode: modeLabel,
+                paymentReference: refToSave,
+                paymentSlipUrl: slipPreview || undefined,
+              }
+            : {
+                planId: currentPlan.id,
+                planName: currentPlan.name,
+                promoCode: appliedPromo?.code || undefined,
+                paymentMode: modeLabel,
+                paymentReference: refToSave,
+                paymentSlipUrl: slipPreview || undefined,
+              }
+        ),
       });
       const apiData = await apiRes.json().catch(() => null);
       if (!apiRes.ok || !apiData?.success) {
         setValidationError(apiData?.error || `Could not submit subscription (${apiRes.status}). Please sign in again and retry.`);
         return;
       }
+      setEditingSubId(null);
+      loadMySubscriptions();
     } catch (err: any) {
       setValidationError(err?.message || 'Network error while submitting subscription. Please try again.');
       return;
@@ -655,6 +715,76 @@ export default function SubscriptionPage() {
               >
                 Change or View Other Plans
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* EXISTING PENDING SUBSCRIPTIONS BANNER (EDIT / DELETE BEFORE APPROVAL) */}
+        {dbSubscriptions.some((s: any) => s.status === 'PENDING_APPROVAL') && (
+          <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-950">
+                  ⏳ You already have a pending subscription request
+                </h3>
+                <p className="text-xs text-amber-900 mt-0.5">
+                  If you made a mistake in your previous request, please <strong>Edit</strong> it below or{' '}
+                  <strong>Delete</strong> it before submitting a new one — or you can submit another request below.
+                </p>
+              </div>
+              {editingSubId && (
+                <button
+                  type="button"
+                  onClick={() => setEditingSubId(null)}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-900 cursor-pointer self-start"
+                >
+                  Cancel Edit Mode
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {dbSubscriptions
+                .filter((s: any) => s.status === 'PENDING_APPROVAL')
+                .map((s: any) => (
+                  <div
+                    key={s.id}
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-white border ${
+                      editingSubId === s.id ? 'border-[#0B6B4F] ring-2 ring-[#0B6B4F]/20' : 'border-amber-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900">
+                        {s.catalog_plan_name || s.plan_name || 'Partner Plan'} · PKR{' '}
+                        {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Ref: <span className="font-mono font-bold">{s.payment_reference || 'N/A'}</span> ·{' '}
+                        {s.payment_mode || 'Bank Transfer'} · Status: <span className="font-bold text-amber-700">Pending Approval</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSubId(s.id);
+                          if (s.payment_reference) setTransactionRef(s.payment_reference);
+                          window.scrollTo({ top: document.body.scrollHeight * 0.45, behavior: 'smooth' });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold cursor-pointer"
+                      >
+                        ✏️ Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={subBusyId === s.id}
+                        onClick={() => handleDeletePendingSub(s.id)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        🗑 Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </div>
           </div>
         )}
