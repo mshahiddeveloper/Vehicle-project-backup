@@ -858,9 +858,12 @@ export default function SuperAdminDashboardPage() {
   const [accountListingsModalUser, setAccountListingsModalUser] = useState<any | null>(null);
   const [accountListingsData, setAccountListingsData] = useState<any[]>([]);
   const [accountListingsLoading, setAccountListingsLoading] = useState(false);
+  const [accountListingNotice, setAccountListingNotice] = useState<string | null>(null);
+  const [accountListingBusyId, setAccountListingBusyId] = useState<string | null>(null);
 
   const handleOpenAccountListingsModal = async (user: any) => {
     setAccountListingsModalUser(user);
+    setAccountListingNotice(null);
     setExpandedListingDetailId(null);
     setAccountListingsLoading(true);
     try {
@@ -880,8 +883,10 @@ export default function SuperAdminDashboardPage() {
 
   const handleAccountListingAction = async (
     listingId: string,
-    payload: { moderationStatus?: string; adTier?: string; isPaused?: boolean }
+    payload: { moderationStatus?: string; adTier?: string; isPaused?: boolean; moderationNote?: string; pauseReason?: string }
   ) => {
+    setAccountListingBusyId(listingId);
+    setAccountListingNotice(null);
     try {
       const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}`, {
         method: 'PATCH',
@@ -894,10 +899,19 @@ export default function SuperAdminDashboardPage() {
         setAccountListingsData((prev) =>
           prev.map((item) => (String(item.id) === String(listingId) ? { ...item, ...data.listing } : item))
         );
+        setAccountListingNotice('✅ Updated in Neon DB!');
         setAdminNotice('✅ Listing moderation / tier updated in Neon DB!');
+        loadDbPendingListings();
+        loadDbApprovalHistory();
         setTimeout(() => setAdminNotice(null), 3500);
+      } else {
+        setAccountListingNotice(`⚠️ ${data?.error || `Update failed (HTTP ${res.status})`}`);
       }
-    } catch { }
+    } catch {
+      setAccountListingNotice('⚠️ Network error while updating listing.');
+    } finally {
+      setAccountListingBusyId(null);
+    }
   };
 
   useEffect(() => {
@@ -4082,7 +4096,11 @@ export default function SuperAdminDashboardPage() {
                       No rejected listings in history.
                     </div>
                   ) : (
-                    dbRejectedListings.map((l: any, idx: number) => (
+                    dbRejectedListings.map((l: any, idx: number) => {
+                      const hasValidSub =
+                        l.subscription_status === 'ACTIVE' &&
+                        (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      return (
                       <div key={l.id} className="bg-slate-900 border border-rose-900/60 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -4107,14 +4125,20 @@ export default function SuperAdminDashboardPage() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={subActionBusyId === l.id}
-                            onClick={() => handleDbListingAction(l.id, 'APPROVE')}
-                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            ✓ Re-Approve &amp; Publish
-                          </button>
+                          {hasValidSub ? (
+                            <button
+                              type="button"
+                              disabled={subActionBusyId === l.id}
+                              onClick={() => handleDbListingAction(l.id, 'APPROVE')}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              ✓ Re-Approve &amp; Publish
+                            </button>
+                          ) : (
+                            <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
+                              🔒 Active Subscription Required
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={subActionBusyId === l.id}
@@ -4126,7 +4150,8 @@ export default function SuperAdminDashboardPage() {
                           </button>
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -4134,7 +4159,7 @@ export default function SuperAdminDashboardPage() {
           )}
 
           {rejectingListingModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
               <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -4197,10 +4222,17 @@ export default function SuperAdminDashboardPage() {
                     type="button"
                     disabled={subActionBusyId === rejectingListingModal.id || !rejectListingReason.trim()}
                     onClick={async () => {
-                      const targetId = rejectingListingModal.id;
+                      const targetId = String(rejectingListingModal.id);
                       const reason = rejectListingReason.trim();
                       setRejectingListingModal(null);
                       await handleDbListingAction(targetId, 'REJECT', reason);
+                      setAccountListingsData((prev) =>
+                        prev.map((item) =>
+                          String(item.id) === targetId
+                            ? { ...item, moderation_status: 'REJECTED', is_paused: true, moderation_note: reason, pause_reason: reason }
+                            : item
+                        )
+                      );
                     }}
                     className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                   >
@@ -9155,24 +9187,46 @@ export default function SuperAdminDashboardPage() {
             </div>
 
             <div className="space-y-2.5">
+              {(() => {
+                const subExp = accountListingsModalUser.subscriptionExpiresAt || accountListingsModalUser.rawUser?.subscription?.expiresAt;
+                const hasValidAccountSub =
+                  accountListingsModalUser.subscriptionStatus === 'ACTIVE' &&
+                  (!subExp || new Date(subExp) > new Date());
+                return (
+                  <>
+              {accountListingNotice && (
+                <div className={`p-2.5 rounded-xl text-xs font-bold border ${
+                  accountListingNotice.startsWith('⚠️')
+                    ? 'bg-rose-950/60 border-rose-700 text-rose-200'
+                    : 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                }`}>
+                  {accountListingNotice}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <h4 className="font-bold text-sm text-white">
                   Listings Posted by This Account ({accountListingsData.length})
                 </h4>
-                {accountListingsData.some((l) => l.moderation_status !== 'APPROVED' && !l.is_suspicious) && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      for (const l of accountListingsData) {
-                        if (l.moderation_status !== 'APPROVED' && !l.is_suspicious) {
-                          await handleAccountListingAction(String(l.id), { moderationStatus: 'APPROVED', isPaused: false });
+                {hasValidAccountSub ? (
+                  accountListingsData.some((l) => l.moderation_status !== 'APPROVED' && !l.is_suspicious) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        for (const l of accountListingsData) {
+                          if (l.moderation_status !== 'APPROVED' && !l.is_suspicious) {
+                            await handleAccountListingAction(String(l.id), { moderationStatus: 'APPROVED', isPaused: false });
+                          }
                         }
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer text-[11px]"
-                  >
-                    ✓ Approve All Clean Pending Ads
-                  </button>
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer text-[11px]"
+                    >
+                      ✓ Approve All Clean Pending Ads
+                    </button>
+                  )
+                ) : (
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 font-bold text-[11px]">
+                    🔒 Active Subscription Required to Approve
+                  </span>
                 )}
               </div>
 
@@ -9219,28 +9273,30 @@ export default function SuperAdminDashboardPage() {
                           </div>
 
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            {modStatus !== 'APPROVED' && (
+                            {modStatus !== 'APPROVED' && hasValidAccountSub && (
                               <button
                                 type="button"
+                                disabled={accountListingBusyId === String(item.id)}
                                 onClick={() =>
                                   handleAccountListingAction(String(item.id), {
                                     moderationStatus: 'APPROVED',
                                     isPaused: false,
                                   })
                                 }
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer text-[11px]"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold cursor-pointer text-[11px]"
                               >
-                                Approve Live
+                                {accountListingBusyId === String(item.id) ? 'Saving...' : 'Approve Live'}
                               </button>
                             )}
                             <button
                               type="button"
+                              disabled={accountListingBusyId === String(item.id)}
                               onClick={() =>
                                 handleAccountListingAction(String(item.id), {
                                   adTier: tier === 'FEATURED' ? 'NORMAL' : 'FEATURED',
                                 })
                               }
-                              className="px-2.5 py-1 rounded-lg bg-purple-900 hover:bg-purple-800 text-purple-200 font-bold cursor-pointer text-[11px]"
+                              className="px-2.5 py-1 rounded-lg bg-purple-900 hover:bg-purple-800 disabled:opacity-50 text-purple-200 font-bold cursor-pointer text-[11px]"
                             >
                               {tier === 'FEATURED' ? 'Set Normal' : 'Make Featured'}
                             </button>
@@ -9255,13 +9311,12 @@ export default function SuperAdminDashboardPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                handleAccountListingAction(String(item.id), {
-                                  moderationStatus: 'REJECTED',
-                                  isPaused: true,
-                                })
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800 font-bold cursor-pointer text-[11px]"
+                              disabled={accountListingBusyId === String(item.id)}
+                              onClick={() => {
+                                setRejectListingReason('');
+                                setRejectingListingModal(item);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-900 disabled:opacity-50 text-rose-300 border border-rose-800 font-bold cursor-pointer text-[11px]"
                             >
                               Reject / Pause
                             </button>
@@ -9327,6 +9382,9 @@ export default function SuperAdminDashboardPage() {
                   })}
                 </div>
               )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

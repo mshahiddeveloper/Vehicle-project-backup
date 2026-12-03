@@ -2027,7 +2027,11 @@ export default function AgentDashboardPage() {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {dbRejectedListings.map((l: any) => (
+                    {dbRejectedListings.map((l: any) => {
+                      const hasValidSub =
+                        l.subscription_status === 'ACTIVE' &&
+                        (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      return (
                       <div key={l.id} className="p-4 rounded-2xl border border-rose-200 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -2046,16 +2050,23 @@ export default function AgentDashboardPage() {
                             <strong>Reason:</strong> {l.moderation_note || l.pause_reason || 'No reason recorded'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveDbListing(l.id, l.title)}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>✓ Re-Approve &amp; Make LIVE</span>
-                        </button>
+                        {hasValidSub ? (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveDbListing(l.id, l.title)}
+                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>✓ Re-Approve &amp; Make LIVE</span>
+                          </button>
+                        ) : (
+                          <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold shrink-0">
+                            🔒 Active Subscription Required
+                          </span>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -2296,7 +2307,11 @@ export default function AgentDashboardPage() {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {dbRejectedListings.map((l: any) => (
+                    {dbRejectedListings.map((l: any) => {
+                      const hasValidSub =
+                        l.subscription_status === 'ACTIVE' &&
+                        (!l.subscription_expires_at || new Date(l.subscription_expires_at) > new Date());
+                      return (
                       <div key={l.id} className="p-4 rounded-2xl border border-rose-200 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -2315,16 +2330,23 @@ export default function AgentDashboardPage() {
                             <strong>Reason:</strong> {l.moderation_note || l.pause_reason || 'No reason recorded'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveDbListing(l.id, l.title)}
-                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>✓ Re-Approve &amp; Make LIVE</span>
-                        </button>
+                        {hasValidSub ? (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveDbListing(l.id, l.title)}
+                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>✓ Re-Approve &amp; Make LIVE</span>
+                          </button>
+                        ) : (
+                          <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold shrink-0">
+                            🔒 Active Subscription Required
+                          </span>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
