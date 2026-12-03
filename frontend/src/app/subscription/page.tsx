@@ -689,13 +689,13 @@ export default function SubscriptionPage() {
               </span>
               <h2 className="text-2xl font-black text-[#101828]">
                 {successType === 'pending'
-                  ? 'Payment Proof Received!'
+                  ? 'Payment Submitted — Under Review'
                   : `Welcome to ${currentPlan.name}!`}
               </h2>
-              <p className="text-xs sm:text-sm text-[#475467] max-w-md mx-auto">
+              <p className="text-xs sm:text-sm text-[#475467] max-w-md mx-auto leading-relaxed">
                 {successType === 'pending'
-                  ? `Your payment slip/reference has been submitted to SafarPK accounts desk. Super Admin or your City Agent is verifying the bank credit. Your listing quota (${currentPlan.quota} vehicles) will unlock as soon as verified.`
-                  : `Your subscription is now live. You can immediately publish up to ${currentPlan.quota} vehicles/routes and start receiving customer booking inquiries directly on WhatsApp and phone.`}
+                  ? 'Thank you! Rido will review your payment shortly. As soon as your payment verification is complete, your account and subscription will be activated automatically, and your listings can go live.'
+                  : `Your subscription is now active. You can immediately publish up to ${currentPlan.quota} vehicles/routes and start receiving customer inquiries directly.`}
               </p>
             </div>
 
@@ -704,21 +704,22 @@ export default function SubscriptionPage() {
                 href={getDashboardHref()}
                 className="h-12 px-6 rounded-xl bg-[#0B6B4F] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 hover:bg-[#08513C] transition shadow-md"
               >
-                <span>Enter Your Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>← Back to Dashboard</span>
               </Link>
 
               <button
                 type="button"
                 onClick={() => setIsSuccess(false)}
-                className="h-12 px-6 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-200 transition"
+                className="h-12 px-6 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-200 transition cursor-pointer"
               >
-                Change or View Other Plans
+                Submit Another / Edit Request
               </button>
             </div>
           </div>
         )}
 
+        {!isSuccess && (
+          <>
         {/* EXISTING PENDING SUBSCRIPTIONS BANNER (EDIT / DELETE BEFORE APPROVAL) */}
         {dbSubscriptions.some((s: any) => s.status === 'PENDING_APPROVAL') && (
           <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-3">
@@ -1193,6 +1194,108 @@ export default function SubscriptionPage() {
             </div>
           </aside>
         </div>
+          </>
+        )}
+
+        {/* PAYMENT HISTORY & SUBSCRIPTION STATUS (ALWAYS VISIBLE FROM NEON DB) */}
+        <section className="bg-white rounded-[24px] border border-[#E4E7EC] p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#EEF0F2]">
+            <div>
+              <h3 className="font-heading font-extrabold text-base sm:text-lg text-[#101828]">
+                Payment History & Subscription Status
+              </h3>
+              <p className="text-xs text-[#667085]">
+                Track your submitted subscription requests. Pending requests can be edited or deleted until reviewed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadMySubscriptions}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer self-start sm:self-auto"
+            >
+              ↻ Refresh Status
+            </button>
+          </div>
+
+          {dbSubscriptions.length === 0 ? (
+            <div className="p-6 text-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+              No payment requests submitted yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {dbSubscriptions.map((s: any) => {
+                const isPending = s.status === 'PENDING_APPROVAL';
+                const isApproved = s.status === 'ACTIVE';
+                const isRejected = s.status === 'REJECTED';
+                return (
+                  <div
+                    key={s.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {s.catalog_plan_name || s.plan_name || 'Partner Subscription'}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            isPending
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : isApproved
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                          }`}
+                        >
+                          {isPending ? 'Pending Verification' : isApproved ? 'Approved & Active' : 'Rejected'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        Ref: <span className="font-mono font-bold text-slate-800">{s.payment_reference || 'N/A'}</span> ·{' '}
+                        {s.payment_mode || 'Bank Transfer'} ·{' '}
+                        <span className="font-bold text-slate-900">
+                          PKR {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}
+                        </span>
+                        {s.created_at ? ` · ${new Date(s.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
+                      </p>
+                      {isRejected && s.rejection_reason && (
+                        <p className="text-xs text-rose-700 font-semibold">
+                          Reason: {s.rejection_reason}
+                        </p>
+                      )}
+                    </div>
+                    {isPending ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSuccess(false);
+                            setEditingSubId(s.id);
+                            if (s.payment_reference) setTransactionRef(s.payment_reference);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold cursor-pointer"
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={subBusyId === s.id}
+                          onClick={() => handleDeletePendingSub(s.id)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          🗑 Delete
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-400 shrink-0">
+                        {isApproved ? 'Approved (Locked)' : 'Rejected (Locked)'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </main>
 
       <AppFooter />
