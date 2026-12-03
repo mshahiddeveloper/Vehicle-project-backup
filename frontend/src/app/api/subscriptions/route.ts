@@ -287,21 +287,49 @@ export async function PATCH(req: NextRequest) {
   const csrfErr = validateCsrfOrigin(req);
   if (csrfErr) return csrfErr;
 
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return jsonError('Invalid JSON payload.', 400);
+  }
+
+  const { id, action, rejectionReason, extendDays = 30 } = body as Record<string, unknown>;
+  if (!isValidUuid(id)) {
+    return jsonError('Valid subscription UUID is required.', 400);
+  }
+
+  if (action === 'CLAIM_FREE_7_DAYS') {
+    const partnerAuth = await requireSession(req);
+    if (partnerAuth.error) return partnerAuth.error;
+    const { session: partnerSession } = partnerAuth;
+    try {
+      const sql = getNeonSqlClient();
+      const claimed = await sql`
+        UPDATE user_subscriptions
+        SET status = 'ACTIVE'::subscription_status_enum,
+            expires_at = NOW() + INTERVAL '7 days',
+            promo_code = 'FREE_7_DAYS_CLAIMED',
+            updated_at = NOW()
+        WHERE id = ${id}::uuid
+          AND user_id = ${partnerSession.id}::uuid
+          AND status IN ('ACTIVE'::subscription_status_enum, 'EXPIRED'::subscription_status_enum)
+          AND (expires_at IS NOT NULL AND expires_at <= NOW())
+          AND COALESCE(promo_code, '') <> 'FREE_7_DAYS_CLAIMED'
+        RETURNING *;
+      `;
+      if (claimed.length === 0) {
+        return jsonError('7-day free bonus is already claimed or not eligible yet.', 400);
+      }
+      return NextResponse.json({ success: true, subscription: claimed[0] }, { headers: NO_STORE_HEADERS });
+    } catch (error) {
+      return safeApiError(error, 'Failed to claim 7-day free bonus.');
+    }
+  }
+
   const auth = await requireRoles(req, ['SUPER_ADMIN', 'AGENT']);
   if (auth.error) return auth.error;
   const { session } = auth;
 
   try {
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
-      return jsonError('Invalid JSON payload.', 400);
-    }
-
-    const { id, action, rejectionReason, extendDays = 30 } = body as Record<string, unknown>;
-    if (!isValidUuid(id)) {
-      return jsonError('Valid subscription UUID is required.', 400);
-    }
-
     const cleanAction = parseEnum(action, VALID_SUB_ACTIONS);
     if (!cleanAction) {
       return jsonError('action must be APPROVE, REJECT, EXTEND, PAUSE, or RESUME.', 400);

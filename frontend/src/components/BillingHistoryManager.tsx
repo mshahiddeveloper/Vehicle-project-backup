@@ -218,7 +218,7 @@ export function BillingHistoryManager({
     return false;
   }, [currentUser]);
 
-  const billingLabel = isAnnual ? 'Annual Investment' : 'Monthly Investment';
+  const billingLabel = isAnnual ? 'Annual Subscription Payment' : 'Monthly Subscription Payment';
   const cycleLabel = isAnnual ? 'Billed Annually' : 'Billed Monthly';
   const quotaCount = currentUser?.subscription?.quota ?? (role === 'DRIVER' ? 1 : 15);
   const quotaDisplay = `${quotaCount} ${quotaCount === 1 ? 'Listing' : 'Listings'}`;
@@ -587,11 +587,10 @@ export function BillingHistoryManager({
             </div>
 
             <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
-              <span className="text-[11px] text-slate-400 block font-medium">Next Renewal Due</span>
+              <span className="text-[11px] text-slate-400 block font-medium">Expires On</span>
               <span className="text-base sm:text-lg font-black text-amber-300 block mt-0.5">
                 {nextRenewalDate}
               </span>
-              <span className="text-[10px] text-slate-400 block">Auto-grace: 7 Days</span>
             </div>
 
             <div className="bg-white/5 rounded-2xl p-3 border border-white/10">

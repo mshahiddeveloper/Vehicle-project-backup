@@ -108,6 +108,41 @@ export default function StorefrontPage() {
     );
   }
 
+  if ((store as any).isPaused || ((store as any).subscriptionStatus && (store as any).subscriptionStatus !== 'ACTIVE')) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-between font-sans">
+        <AppHeader />
+        <main className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4">
+          <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto text-2xl font-bold">
+            ⏸️
+          </div>
+          <h1 className="font-heading font-extrabold text-2xl text-slate-900">
+            Partner Storefront Temporarily Paused
+          </h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            This partner’s profile and listings are currently paused. Please contact the Rido Support Team for assistance or explore other verified partners on Rido.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              href="/help"
+              className="px-5 py-2.5 bg-[#0B6B4F] text-white rounded-xl font-bold text-xs"
+            >
+              Contact Rido Support Team
+            </Link>
+            <Link
+              href="/"
+              className="px-5 py-2.5 bg-slate-200 text-slate-800 rounded-xl font-bold text-xs"
+            >
+              Explore Marketplace
+            </Link>
+          </div>
+        </main>
+        <AppFooter />
+        <MobileNavBar />
+      </div>
+    );
+  }
+
   const currentStoreUrl = typeof window !== 'undefined' ? window.location.href : `https://safar.pk/store/${store.slug}`;
 
   const handleCopyLink = () => {

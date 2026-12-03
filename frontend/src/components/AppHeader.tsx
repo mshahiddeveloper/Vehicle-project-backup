@@ -103,6 +103,59 @@ export function AppHeader({
   const [showMobileUserMenu, setShowMobileUserMenu] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [branding, setBranding] = useState<SiteBranding>(getSiteBranding());
+  const [partnerExpiryAlert, setPartnerExpiryAlert] = useState<{
+    type: 'ENDING_SOON' | 'CLAIM_7_DAYS';
+    subId: string;
+  } | null>(null);
+  const [showExpiryPopup, setShowExpiryPopup] = useState(false);
+  const [claimingFree7Days, setClaimingFree7Days] = useState(false);
+
+  useEffect(() => {
+    const role = (activeUser?.role || '').toUpperCase();
+    if (!activeUser || !['LISTER', 'DRIVER', 'PROVIDER'].includes(role)) {
+      setPartnerExpiryAlert(null);
+      setShowExpiryPopup(false);
+      return;
+    }
+    fetch('/api/subscriptions', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.subscriptions)) return;
+        const latest = data.subscriptions.find(
+          (s: any) => (s.status === 'ACTIVE' || s.status === 'EXPIRED') && s.expires_at
+        );
+        if (!latest) return;
+        const msLeft = new Date(latest.expires_at).getTime() - Date.now();
+        const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
+        if (daysLeft > 0 && daysLeft <= 2) {
+          setPartnerExpiryAlert({ type: 'ENDING_SOON', subId: latest.id });
+          setShowExpiryPopup(true);
+        } else if (daysLeft <= 0 && latest.promo_code !== 'FREE_7_DAYS_CLAIMED') {
+          setPartnerExpiryAlert({ type: 'CLAIM_7_DAYS', subId: latest.id });
+          setShowExpiryPopup(true);
+        }
+      })
+      .catch(() => {});
+  }, [activeUser?.id, activeUser?.role]);
+
+  const handleClaimFree7Days = async () => {
+    if (!partnerExpiryAlert?.subId) return;
+    setClaimingFree7Days(true);
+    try {
+      const res = await fetch('/api/subscriptions', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: partnerExpiryAlert.subId, action: 'CLAIM_FREE_7_DAYS' }),
+      });
+      if (res.ok) {
+        setPartnerExpiryAlert(null);
+        setShowExpiryPopup(false);
+        window.location.reload();
+      }
+    } catch {}
+    setClaimingFree7Days(false);
+  };
 
   const userMenuRef = useRef<HTMLDivElement>(null);
   const mobileUserMenuRef = useRef<HTMLDivElement>(null);
@@ -690,7 +743,89 @@ export function AppHeader({
 
       {/* Dynamic Offline / Back Online Status Banner (In-flow, pushes content down) */}
       <OfflineStatusBanner />
+
+      {/* Partner-Only 2-Day Expiry Warning / 7-Day Free Ads Claim Top Notification Bar */}
+      {partnerExpiryAlert && (
+        <div
+          className={`px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-3 border-t ${
+            partnerExpiryAlert.type === 'CLAIM_7_DAYS'
+              ? 'bg-emerald-700 text-white border-emerald-800'
+              : 'bg-amber-50 text-amber-950 border-amber-200'
+          }`}
+        >
+          <span>
+            {partnerExpiryAlert.type === 'CLAIM_7_DAYS'
+              ? '🎉 Congratulations! You have won 7 Days Free Ads Listing — claim now to keep your listings live!'
+              : '⚠️ Your subscription will end in 2 days. Please renew your monthly subscription payment to keep your listings active.'}
+          </span>
+          {partnerExpiryAlert.type === 'CLAIM_7_DAYS' ? (
+            <button
+              type="button"
+              disabled={claimingFree7Days}
+              onClick={handleClaimFree7Days}
+              className="px-3 py-1 rounded-lg bg-white text-emerald-800 font-extrabold text-[11px] cursor-pointer disabled:opacity-50"
+            >
+              {claimingFree7Days ? 'Activating...' : '🎁 Claim 7 Days Free Ads'}
+            </button>
+          ) : (
+            <Link
+              href="/subscription"
+              className="px-3 py-1 rounded-lg bg-amber-900 text-white font-extrabold text-[11px]"
+            >
+              Renew Subscription
+            </Link>
+          )}
+        </div>
+      )}
     </header>
+
+    {/* Partner-Only Expiry / 7-Day Free Bonus Popup on Page Refresh */}
+    {partnerExpiryAlert && showExpiryPopup && (
+      <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-center">
+          <div className="text-3xl">
+            {partnerExpiryAlert.type === 'CLAIM_7_DAYS' ? '🎉' : '⏳'}
+          </div>
+          <h3 className="font-heading font-black text-lg text-slate-900">
+            {partnerExpiryAlert.type === 'CLAIM_7_DAYS'
+              ? 'Congratulations! You Have Won 7 Days Free Ads Listing!'
+              : 'Your Subscription Will End in 2 Days'}
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            {partnerExpiryAlert.type === 'CLAIM_7_DAYS'
+              ? 'Your subscription has expired, and you have unlocked a special 7-day free ads bonus! Click below to avail it now and keep your listings live.'
+              : 'Your subscription will end in 2 days. Please renew your monthly subscription payment so your listings stay active for customers.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {partnerExpiryAlert.type === 'CLAIM_7_DAYS' ? (
+              <button
+                type="button"
+                disabled={claimingFree7Days}
+                onClick={handleClaimFree7Days}
+                className="flex-1 h-11 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {claimingFree7Days ? 'Claiming...' : '🎁 Avail 7 Days Free Ads'}
+              </button>
+            ) : (
+              <Link
+                href="/subscription"
+                onClick={() => setShowExpiryPopup(false)}
+                className="flex-1 h-11 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white font-bold text-xs flex items-center justify-center"
+              >
+                Renew Monthly Subscription
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowExpiryPopup(false)}
+              className="h-11 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+            >
+              Later
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
 
     {/* ========================================================================= */}
     {/* 3. MOBILE SLIDING DRAWER (Portal to document.body, Full Viewport, Solid) */}
