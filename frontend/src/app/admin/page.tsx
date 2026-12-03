@@ -2613,17 +2613,18 @@ export default function SuperAdminDashboardPage() {
           {/* ========================================================================= */}
           {activeTab === 'overview' && (() => {
             const now = new Date();
-            const todayStr = now.toISOString().slice(0, 10);
-            const startOfWeek = new Date();
-            startOfWeek.setDate(now.getDate() - 7);
+            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
 
             const inSelectedKpiRange = (dateStr?: string | null) => {
               if (timeFilter === 'ALL') return true;
               if (!dateStr) return false;
               const d = new Date(dateStr);
               if (Number.isNaN(d.getTime())) return false;
-              if (timeFilter === 'TODAY') return dateStr.slice(0, 10) === todayStr;
-              if (timeFilter === 'WEEK') return d >= startOfWeek;
+              if (timeFilter === 'TODAY') {
+                return d >= startOfToday && d <= now;
+              }
+              if (timeFilter === 'WEEK') return d >= startOfWeek && d <= now;
               if (timeFilter === 'MONTH') return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
               if (timeFilter === 'CUSTOM') {
                 const startD = kpiFromDate ? new Date(`${kpiFromDate}T00:00:00`) : new Date(0);
@@ -2633,7 +2634,7 @@ export default function SuperAdminDashboardPage() {
               return true;
             };
 
-            const dbPeriodSubs = dbApprovedSubs.filter((s: any) => inSelectedKpiRange(s.created_at || s.updated_at));
+            const dbPeriodSubs = dbApprovedSubs.filter((s: any) => inSelectedKpiRange(s.created_at));
             const periodRevenue = dbPeriodSubs.reduce(
               (sum: number, s: any) => sum + Number(s.amount_paid_pkr ?? s.price_pkr ?? 0),
               0
@@ -2881,10 +2882,10 @@ export default function SuperAdminDashboardPage() {
                         Live listings →
                       </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#101828]">
-                        {kpiVehicles.length}
+                        {kpiActiveVehicles.length}
                       </span>
                       <span className="text-xs text-[#667085] truncate">
-                        {kpiActiveVehicles.length} active · {kpiVehicles.filter((v: any) => v.approval_status === 'APPROVED').length} approved
+                        {kpiVehicles.length} total · {kpiVehicles.filter((v: any) => v.approval_status === 'APPROVED').length} approved
                       </span>
                     </button>
 
@@ -2913,7 +2914,7 @@ export default function SuperAdminDashboardPage() {
                       className="bg-white border border-[#EEF0F2] hover:border-[#0B6B4F] rounded-2xl p-4 sm:p-5 flex flex-col gap-1 shadow-xs text-left cursor-pointer transition group"
                     >
                       <span className="text-xs font-semibold text-[#475467] group-hover:text-[#0B6B4F]">
-                        Plan revenue →
+                        Verified Sales Revenue →
                       </span>
                       <span className="text-2xl sm:text-3xl font-extrabold text-[#0B6B4F]">
                         PKR {formatPKR(periodRevenue)}
