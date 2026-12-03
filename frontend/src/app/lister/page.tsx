@@ -325,7 +325,9 @@ export default function ListerDashboardPage() {
               city: l.city || user.city || 'Pakistan',
               dailyRate: Number(l.daily_rate_pkr || 0),
               withDriverRate: Number(l.with_driver_rate_pkr || l.daily_rate_pkr || 0),
-              status: l.moderation_status || (l.is_paused ? 'PAUSED' : 'LIVE'),
+              status: l.moderation_status === 'APPROVED'
+                ? (l.is_paused ? 'PAUSED' : 'LIVE')
+                : (l.moderation_status || 'PENDING_APPROVAL'),
               isPaused: Boolean(l.is_paused),
               pauseReason: l.pause_reason,
               isSuspicious: Boolean(l.is_suspicious),
@@ -1183,6 +1185,7 @@ export default function ListerDashboardPage() {
         } catch (e) {}
         fetch('/api/listings', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: newVehicle.title,
@@ -1194,14 +1197,33 @@ export default function ListerDashboardPage() {
             city: newVehicle.city,
             pickupAddress: newVehicle.location,
             dailyRatePkr: newVehicle.dailyRate,
+            weeklyRatePkr: carWeeklyRent ? Number(carWeeklyRent) : undefined,
+            monthlyRatePkr: carMonthlyRent ? Number(carMonthlyRent) : undefined,
             withDriver: carDriver !== 'WITHOUT_DRIVER',
             transmission: newVehicle.transmission,
             fuelType: 'Petrol',
-            imageGallery: newVehicle.image ? [newVehicle.image] : [],
+            description: carDescription || undefined,
+            imageGallery: newVehicle.img ? [newVehicle.img] : [],
             youtubeUrl: newVehicle.youtubeUrl || null,
             isDraft: Boolean(isDraft || !hasActiveSub),
           }),
-        }).catch(() => {});
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((resData) => {
+            if (resData?.listing) {
+              const srv = resData.listing;
+              const srvStatus =
+                srv.moderation_status === 'APPROVED'
+                  ? (srv.is_paused ? 'PAUSED' : 'LIVE')
+                  : (srv.moderation_status || 'PENDING_APPROVAL');
+              setFleetList((prev) =>
+                prev.map((item) =>
+                  item.id === newVehicle.id ? { ...item, id: srv.id, status: srvStatus } : item
+                )
+              );
+            }
+          })
+          .catch(() => {});
       }
 
       // Synchronize Lister profile details
@@ -1746,7 +1768,9 @@ export default function ListerDashboardPage() {
                       </button>
                       <button
                         type="button"
+                        disabled={f.status === 'PENDING_APPROVAL' || f.status === 'REJECTED'}
                         onClick={() => {
+                          if (f.status === 'PENDING_APPROVAL' || f.status === 'REJECTED') return;
                           const isActivating = f.status !== 'LIVE';
                           if (isActivating && currentUser?.subscription?.status !== 'ACTIVE') {
                             setShowSubscriptionRequiredModal(true);
@@ -1754,19 +1778,32 @@ export default function ListerDashboardPage() {
                             setTimeout(() => setWizardSuccessMsg(null), 4000);
                             return;
                           }
+                          const nextStatus = f.status === 'LIVE' ? 'PAUSED' : 'LIVE';
                           const updated = fleetList.map((item) =>
-                            item.id === f.id ? { ...item, status: item.status === 'LIVE' ? 'PAUSED' : 'LIVE' } : item
+                            item.id === f.id ? { ...item, status: nextStatus } : item
                           );
                           setFleetList(updated);
                           if (currentUser && currentUser.id !== 'usr-demo-lister') {
                             try {
                               localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(updated));
                             } catch (e) {}
+                            fetch(`/api/listings/${encodeURIComponent(f.id)}`, {
+                              method: 'PATCH',
+                              credentials: 'include',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ isPaused: nextStatus !== 'LIVE' }),
+                            }).catch(() => {});
                           }
                         }}
-                        className="py-1.5 px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 transition cursor-pointer text-center truncate"
+                        className="py-1.5 px-2 text-xs font-bold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 transition cursor-pointer text-center truncate disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        {f.status === 'LIVE' ? 'Pause' : 'Activate'}
+                        {f.status === 'PENDING_APPROVAL'
+                          ? '⏳ Pending Approval'
+                          : f.status === 'REJECTED'
+                          ? '✕ Rejected'
+                          : f.status === 'LIVE'
+                          ? 'Pause'
+                          : 'Activate'}
                       </button>
                       <button
                         type="button"

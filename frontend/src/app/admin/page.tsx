@@ -446,7 +446,7 @@ export default function SuperAdminDashboardPage() {
   };
 
   const loadDbPendingListings = () => {
-    fetch('/api/listings?status=PENDING_APPROVAL', { cache: 'no-store', credentials: 'include' })
+    fetch('/api/listings?includePaused=true&status=PENDING_APPROVAL', { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
@@ -2408,7 +2408,7 @@ export default function SuperAdminDashboardPage() {
                 </div>
 
                 {/* Priority Pending Actions Banner (Top of Admin Overview) */}
-                {(dbPendingSubs.length > 0 || pendingSubs.length > 0) && (
+                {(dbPendingSubs.length > 0 || dbPendingListings.length > 0 || pendingSubs.length > 0) && (
                   <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4 sm:p-5 shadow-sm space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -2416,7 +2416,7 @@ export default function SuperAdminDashboardPage() {
                           PRIORITY
                         </span>
                         <h2 className="font-extrabold text-sm sm:text-base text-[#101828]">
-                          {dbPendingSubs.length + pendingSubs.length} Pending Subscription Approval(s)
+                          {dbPendingSubs.length + pendingSubs.length} Pending Subscription(s) · {dbPendingListings.length} Pending Listing(s)
                         </h2>
                       </div>
                       <div className="flex items-center gap-3">
