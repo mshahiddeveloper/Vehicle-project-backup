@@ -1073,14 +1073,14 @@ export default function SubscriptionPage() {
                     type="file"
                     id="sub-slip-upload"
                     accept="image/*"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
                       setSlipFileName(file.name);
                       const reader = new FileReader();
                       reader.onload = () => {
                         const base64 = reader.result as string;
-                        setSlipPreview(base64);
+                        setSlipPreview((prev) => (prev && prev.startsWith('https://') ? prev : base64));
                         setIsAutoDetecting(true);
                         setTimeout(() => {
                           const randNum = Math.floor(1000000 + Math.random() * 9000000);
@@ -1091,6 +1091,22 @@ export default function SubscriptionPage() {
                         }, 400);
                       };
                       reader.readAsDataURL(file);
+
+                      try {
+                        const fd = new FormData();
+                        fd.append('file', file);
+                        fd.append('folder', 'safarpk/documents');
+                        fd.append('documentType', 'PAYMENT_SLIP');
+                        const upRes = await fetch('/api/upload', {
+                          method: 'POST',
+                          credentials: 'include',
+                          body: fd,
+                        });
+                        const upData = await upRes.json().catch(() => null);
+                        if (upRes.ok && upData?.success && (upData.secureUrl || upData.url)) {
+                          setSlipPreview(upData.secureUrl || upData.url);
+                        }
+                      } catch {}
                     }}
                     className="hidden"
                   />
