@@ -183,6 +183,10 @@ export async function POST(req: NextRequest) {
     const effectiveQuota = Number.isFinite(requestedQuota) && requestedQuota > 0
       ? requestedQuota
       : Number(plan.max_listings_quota || 1);
+    if (plan.package_expires_at && new Date(plan.package_expires_at) < new Date()) {
+      return jsonError('This package offer has expired and is paused for new subscriptions.', 400);
+    }
+
     let finalAmount = isFreeTrial === true
       ? 0
       : !isValidUuid(planId) && Number.isFinite(requestedPrice) && requestedPrice > 0
@@ -195,7 +199,7 @@ export async function POST(req: NextRequest) {
     if (promoCode && typeof promoCode === 'string' && promoCode.trim()) {
       const codeClean = sanitizePlainText(promoCode, 50).toUpperCase();
       const promoRows = await sql`
-        SELECT id, code, discount_type, discount_value, max_uses, used_count, target_role, expires_at, is_active, extra_duration_days
+        SELECT id, code, discount_type, discount_value, max_uses, used_count, target_role, expires_at, is_active, extra_duration_days, COALESCE(allowed_plan_ids, '{}') as allowed_plan_ids
         FROM promo_codes
         WHERE UPPER(code) = ${codeClean} AND is_active = true
         LIMIT 1;
@@ -213,6 +217,12 @@ export async function POST(req: NextRequest) {
       if (promo.target_role && promo.target_role !== 'ALL' && promo.target_role !== session.role) {
         return jsonError(`Promo code ${promo.code} is not valid for your role.`, 400);
       }
+      if (Array.isArray(promo.allowed_plan_ids) && promo.allowed_plan_ids.length > 0 && !promo.allowed_plan_ids.includes(String(plan.id))) {
+        return jsonError(`Promo code ${promo.code} is not active for ${plan.plan_name}.`, 400);
+      }
+      if (Array.isArray(plan.allowed_promo_codes) && plan.allowed_promo_codes.length > 0 && !plan.allowed_promo_codes.includes(promo.code)) {
+        return jsonError(`Promo code ${promo.code} is not enabled for ${plan.plan_name}.`, 400);
+      }
 
       if (promo.discount_type === 'PERCENT') {
         finalAmount = Math.max(0, finalAmount * (1 - Number(promo.discount_value || 0) / 100));
@@ -226,7 +236,11 @@ export async function POST(req: NextRequest) {
 
     const isFreeWaiver = finalAmount <= 0;
     const subStatus = isFreeWaiver ? 'ACTIVE' : 'PENDING_APPROVAL';
-    const baseDays = String(plan.billing_cycle || '').toUpperCase() === 'ANNUAL' ? 365 : 30;
+    const baseDays = Number(plan.duration_days) > 0
+      ? Number(plan.duration_days)
+      : String(plan.billing_cycle || '').toUpperCase() === 'ANNUAL'
+      ? 365
+      : 30;
     const totalDays = baseDays + extraDays;
     const cleanRef = sanitizePlainText(paymentReference, 100) || (isFreeWaiver ? `PROMO-${Date.now().toString().slice(-6)}` : `PAY-${Date.now().toString().slice(-6)}`);
     const cleanMode = sanitizePlainText(paymentMode, 80) || (isFreeWaiver ? '100% Promo Waiver' : 'Bank Transfer');
@@ -388,7 +402,31 @@ export async function PATCH(req: NextRequest) {
     let updated: any[] = [];
 
     if (cleanAction === 'APPROVE') {
-      const days = parseIntInRange(extendDays, 1, 1095) ?? 30;
+      let days = body.extendDays !== undefined ? (parseIntInRange(extendDays, 1, 1095) ?? 30) : 30;
+      if (body.extendDays === undefined) {
+        const subMeta = await sql`
+          SELECT s.promo_code, p.duration_days, p.billing_cycle
+          FROM user_subscriptions s
+          LEFT JOIN subscription_plans p ON p.id = s.plan_id
+          WHERE s.id = ${id}::uuid
+          LIMIT 1;
+        `.catch(() => []);
+        if (subMeta[0]) {
+          const baseD = Number(subMeta[0].duration_days) > 0
+            ? Number(subMeta[0].duration_days)
+            : String(subMeta[0].billing_cycle || '').toUpperCase() === 'ANNUAL'
+            ? 365
+            : 30;
+          let promoExtra = 0;
+          if (subMeta[0].promo_code) {
+            const pRows = await sql`
+              SELECT extra_duration_days FROM promo_codes WHERE UPPER(code) = ${String(subMeta[0].promo_code).toUpperCase()} LIMIT 1;
+            `.catch(() => []);
+            promoExtra = Number(pRows[0]?.extra_duration_days || 0);
+          }
+          days = Math.min(1095, Math.max(1, baseD + promoExtra));
+        }
+      }
       updated = await sql`
         UPDATE user_subscriptions
         SET status = 'ACTIVE'::subscription_status_enum,

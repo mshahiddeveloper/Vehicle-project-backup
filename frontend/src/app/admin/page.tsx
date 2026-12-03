@@ -1534,6 +1534,10 @@ export default function SuperAdminDashboardPage() {
     wasPrice: 7000,
     price: 5000,
     billingCycle: 'MONTHLY',
+    durationDays: 30,
+    durationStepUnit: 'DAYS' as 'DAYS' | 'MONTHS',
+    packageExpiresAt: '',
+    allowedPromoCodes: [] as string[],
     maxListings: 5,
     featuresText: 'Direct Booking Leads, Priority Search Placement, Verified Badge',
     isActive: true,
@@ -1541,7 +1545,7 @@ export default function SuperAdminDashboardPage() {
 
   // 2B. RECEIVING PAYMENT METHODS & ONLINE GATEWAYS STATE & CRUD
   const [plansSubTab, setPlansSubTab] = useState<'packages' | 'payments' | 'trial_promos' | 'individual'>('packages');
-  const [plansCategoryFilter, setPlansCategoryFilter] = useState<'ALL' | 'CAR_RENTAL' | 'DRIVER' | 'PROVIDER'>('ALL');
+  const [plansCategoryFilter, setPlansCategoryFilter] = useState<'ALL' | 'CAR_RENTAL' | 'DRIVER' | 'PICK_AND_DROP' | 'SHIFTING' | 'CITY_TO_CITY'>('ALL');
   const [plansSearchQuery, setPlansSearchQuery] = useState('');
   const [savingPaymentMethods, setSavingPaymentMethods] = useState(false);
 
@@ -1626,29 +1630,46 @@ export default function SuperAdminDashboardPage() {
     expiryDate: '2026-12-31',
     maxUses: 200,
     description: '',
+    allowedPlanIds: [] as string[],
   });
 
-  const mapDbPlanToAdmin = (p: any): SubscriptionPlan => ({
-    id: String(p.id),
-    name: p.plan_name || p.name || 'Package',
-    targetRole:
-      p.target_role === 'DRIVER'
+  const mapDbPlanToAdmin = (p: any): any => {
+    const svcCat = String(p.service_category || '').toUpperCase();
+    const mappedRole =
+      svcCat === 'DRIVER' || p.target_role === 'DRIVER'
         ? 'DRIVER'
-        : p.target_role === 'PROVIDER'
-          ? (String(p.plan_name || '').toLowerCase().includes('shift') || String(p.plan_name || '').toLowerCase().includes('cargo')
-              ? 'SHIFTING'
-              : String(p.plan_name || '').toLowerCase().includes('city')
-                ? 'CITY_TO_CITY'
-                : 'PICK_AND_DROP')
-          : 'CAR_RENTAL',
-    wasPrice: Number(p.was_price_pkr ?? p.price_pkr ?? 0),
-    price: Number(p.price_pkr ?? 0),
-    billingCycle: (p.billing_cycle || 'MONTHLY') as any,
-    maxListings: Number(p.max_listings_quota ?? 1),
-    features: Array.isArray(p.features) ? p.features : [],
-    isActive: p.is_active !== false,
-    subscribersCount: 0,
-  });
+        : svcCat === 'COMMERCIAL_CARGO' || svcCat === 'SHIFTING'
+          ? 'SHIFTING'
+          : svcCat === 'CITY_TO_CITY'
+            ? 'CITY_TO_CITY'
+            : svcCat === 'PICK_AND_DROP'
+              ? 'PICK_AND_DROP'
+              : svcCat === 'CAR_RENTAL' || p.target_role === 'LISTER'
+                ? 'CAR_RENTAL'
+                : p.target_role === 'PROVIDER'
+                  ? (String(p.plan_name || '').toLowerCase().includes('shift') || String(p.plan_name || '').toLowerCase().includes('cargo')
+                      ? 'SHIFTING'
+                      : String(p.plan_name || '').toLowerCase().includes('city')
+                        ? 'CITY_TO_CITY'
+                        : 'PICK_AND_DROP')
+                  : 'CAR_RENTAL';
+    return {
+      id: String(p.id),
+      name: p.plan_name || p.name || 'Package',
+      targetRole: mappedRole,
+      wasPrice: Number(p.was_price_pkr ?? p.price_pkr ?? 0),
+      price: Number(p.price_pkr ?? 0),
+      billingCycle: (p.billing_cycle || 'MONTHLY') as any,
+      durationDays: Number(p.duration_days || (String(p.billing_cycle || '').toUpperCase() === 'ANNUAL' ? 365 : 30)),
+      durationLabel: p.duration_label || '',
+      packageExpiresAt: p.package_expires_at ? String(p.package_expires_at).slice(0, 10) : '',
+      allowedPromoCodes: Array.isArray(p.allowed_promo_codes) ? p.allowed_promo_codes : [],
+      maxListings: Number(p.max_listings_quota ?? 1),
+      features: Array.isArray(p.features) ? p.features : [],
+      isActive: p.is_active !== false,
+      subscribersCount: 0,
+    };
+  };
 
   const loadDbPlans = async () => {
     try {
@@ -1697,6 +1718,18 @@ export default function SuperAdminDashboardPage() {
     saveStoredPlans(updated);
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(editingPlan.id));
+    const dDays = Math.max(1, Number((editingPlan as any).durationDays || 30));
+    const dLabel = dDays >= 30 && dDays % 30 === 0 ? `${dDays / 30} Month${dDays / 30 > 1 ? 's' : ''}` : `${dDays} Day${dDays > 1 ? 's' : ''}`;
+    const svcCat =
+      editingPlan.targetRole === 'SHIFTING'
+        ? 'COMMERCIAL_CARGO'
+        : editingPlan.targetRole === 'CITY_TO_CITY'
+          ? 'CITY_TO_CITY'
+          : editingPlan.targetRole === 'PICK_AND_DROP'
+            ? 'PICK_AND_DROP'
+            : editingPlan.targetRole === 'DRIVER'
+              ? 'DRIVER'
+              : 'CAR_RENTAL';
     if (isUuid) {
       await fetch('/api/admin/plans', {
         method: 'PATCH',
@@ -1710,6 +1743,11 @@ export default function SuperAdminDashboardPage() {
           maxListingsQuota: Number(editingPlan.maxListings),
           features: featuresArr,
           isActive: editingPlan.isActive,
+          durationDays: dDays,
+          durationLabel: dLabel,
+          serviceCategory: svcCat,
+          packageExpiresAt: (editingPlan as any).packageExpiresAt || null,
+          allowedPromoCodes: Array.isArray((editingPlan as any).allowedPromoCodes) ? (editingPlan as any).allowedPromoCodes : [],
         }),
       }).catch(() => {});
     }
@@ -1755,6 +1793,19 @@ export default function SuperAdminDashboardPage() {
           ? 'LISTER'
           : 'PROVIDER';
 
+    const dDays = Math.max(1, Number(newPlanForm.durationDays || 30));
+    const dLabel = dDays >= 30 && dDays % 30 === 0 ? `${dDays / 30} Month${dDays / 30 > 1 ? 's' : ''}` : `${dDays} Day${dDays > 1 ? 's' : ''}`;
+    const svcCat =
+      newPlanForm.targetRole === 'SHIFTING'
+        ? 'COMMERCIAL_CARGO'
+        : newPlanForm.targetRole === 'CITY_TO_CITY'
+          ? 'CITY_TO_CITY'
+          : newPlanForm.targetRole === 'PICK_AND_DROP'
+            ? 'PICK_AND_DROP'
+            : newPlanForm.targetRole === 'DRIVER'
+              ? 'DRIVER'
+              : 'CAR_RENTAL';
+
     let createdId = `plan-${Date.now()}`;
     try {
       const res = await fetch('/api/admin/plans', {
@@ -1770,6 +1821,11 @@ export default function SuperAdminDashboardPage() {
           maxListingsQuota: Number(newPlanForm.maxListings),
           features: featuresArr,
           isActive: newPlanForm.isActive,
+          durationDays: dDays,
+          durationLabel: dLabel,
+          serviceCategory: svcCat,
+          packageExpiresAt: newPlanForm.packageExpiresAt || null,
+          allowedPromoCodes: newPlanForm.allowedPromoCodes || [],
         }),
       });
       const data = await res.json().catch(() => null);
@@ -1827,6 +1883,10 @@ export default function SuperAdminDashboardPage() {
       wasPrice: 7000,
       price: 5000,
       billingCycle: 'MONTHLY',
+      durationDays: 30,
+      durationStepUnit: 'DAYS',
+      packageExpiresAt: '',
+      allowedPromoCodes: [],
       maxListings: 5,
       featuresText: 'Direct Booking Leads, Priority Search Placement, Verified Badge',
       isActive: true,
@@ -1870,9 +1930,28 @@ export default function SuperAdminDashboardPage() {
   };
 
   // Promo Code Handlers
-  const handleSavePromoCode = (e: React.FormEvent) => {
+  const handleSavePromoCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPromo) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(editingPromo.id));
+    if (isUuid) {
+      await fetch('/api/admin/promos', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingPromo.id,
+          discountType: editingPromo.discountType === 'FIXED_AMOUNT' ? 'FIXED' : 'PERCENT',
+          discountValue: Number(editingPromo.discountValue),
+          maxUses: Number(editingPromo.maxUses || 100),
+          targetRole: editingPromo.targetRoles?.[0] || 'ALL',
+          expiresAt: editingPromo.expiryDate || undefined,
+          isActive: editingPromo.isActive,
+          allowedPlanIds: (editingPromo as any).allowedPlanIds || [],
+        }),
+      }).catch(() => {});
+      loadDbPromos();
+    }
     const updated = promoCodes.map((p) => (p.id === editingPromo.id ? { ...editingPromo } : p));
     setPromoCodes(updated);
     saveStoredPromoCodes(updated);
@@ -1881,11 +1960,28 @@ export default function SuperAdminDashboardPage() {
     setTimeout(() => setAdminNotice(null), 3000);
   };
 
-  const handleCreatePromoCode = (e: React.FormEvent) => {
+  const handleCreatePromoCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPromoForm.code.trim()) return;
     const cleanCode = newPromoForm.code.trim().toUpperCase().replace(/\s+/g, '');
-    const newPromo: PromoCode = {
+    await fetch('/api/admin/promos', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: cleanCode,
+        discountType: newPromoForm.discountType === 'FIXED_AMOUNT' ? 'FIXED' : 'PERCENT',
+        discountValue: Number(newPromoForm.discountValue),
+        maxUses: Number(newPromoForm.maxUses) || 100,
+        targetRole: newPromoForm.targetRole || 'ALL',
+        expiresAt: newPromoForm.expiryDate || undefined,
+        isActive: true,
+        allowedPlanIds: newPromoForm.allowedPlanIds || [],
+      }),
+    }).catch(() => {});
+    loadDbPromos();
+
+    const newPromo: any = {
       id: `promo-${Date.now()}`,
       code: cleanCode,
       discountType: newPromoForm.discountType,
@@ -1898,6 +1994,7 @@ export default function SuperAdminDashboardPage() {
       currentUses: 0,
       isActive: true,
       description: newPromoForm.description.trim() || `${cleanCode} subscription discount`,
+      allowedPlanIds: newPromoForm.allowedPlanIds || [],
     };
     const updated = [newPromo, ...promoCodes];
     setPromoCodes(updated);
@@ -1913,8 +2010,9 @@ export default function SuperAdminDashboardPage() {
       expiryDate: '2026-12-31',
       maxUses: 200,
       description: '',
+      allowedPlanIds: [],
     });
-    setAdminNotice(`Promo code "${newPromo.code}" created and active for ${newPromo.targetCountries.join(', ')}.`);
+    setAdminNotice(`Promo code "${newPromo.code}" created and saved to Neon DB.`);
     setTimeout(() => setAdminNotice(null), 3500);
   };
 
@@ -5457,7 +5555,9 @@ export default function SuperAdminDashboardPage() {
                       { id: 'ALL', label: `All (${plans.length})` },
                       { id: 'CAR_RENTAL', label: `🚗 Car Rental (${plans.filter((p) => p.targetRole === 'CAR_RENTAL').length})` },
                       { id: 'DRIVER', label: `👨‍✈️ Drivers (${plans.filter((p) => p.targetRole === 'DRIVER').length})` },
-                      { id: 'PROVIDER', label: `🚌 Pick & Drop / Movers / City (${plans.filter((p) => p.targetRole !== 'CAR_RENTAL' && p.targetRole !== 'DRIVER').length})` },
+                      { id: 'PICK_AND_DROP', label: `🚌 Pick & Drop (${plans.filter((p) => p.targetRole === 'PICK_AND_DROP').length})` },
+                      { id: 'SHIFTING', label: `📦 Movers & Cargo (${plans.filter((p) => p.targetRole === 'SHIFTING').length})` },
+                      { id: 'CITY_TO_CITY', label: `🛣️ City to City (${plans.filter((p) => p.targetRole === 'CITY_TO_CITY').length})` },
                     ].map((cat) => (
                       <button
                         key={cat.id}
@@ -5485,9 +5585,7 @@ export default function SuperAdminDashboardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {plans
                     .filter((p) => {
-                      if (plansCategoryFilter === 'CAR_RENTAL' && p.targetRole !== 'CAR_RENTAL') return false;
-                      if (plansCategoryFilter === 'DRIVER' && p.targetRole !== 'DRIVER') return false;
-                      if (plansCategoryFilter === 'PROVIDER' && (p.targetRole === 'CAR_RENTAL' || p.targetRole === 'DRIVER')) return false;
+                      if (plansCategoryFilter !== 'ALL' && p.targetRole !== plansCategoryFilter) return false;
                       if (plansSearchQuery.trim()) {
                         const q = plansSearchQuery.toLowerCase();
                         return p.name.toLowerCase().includes(q) || String(p.maxListings).includes(q);
@@ -8072,9 +8170,10 @@ export default function SuperAdminDashboardPage() {
                     className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
                   >
                     <option value="CAR_RENTAL">Car Rental Fleet Owners</option>
-                    <option value="DRIVER">Independent Chauffeurs</option>
-                    <option value="PICK_AND_DROP">Pick & Drop Shuttle Operators</option>
-                    <option value="SHIFTING">Home & Cargo Movers</option>
+                    <option value="DRIVER">Independent Chauffeurs (Drivers)</option>
+                    <option value="PICK_AND_DROP">Pick &amp; Drop Shuttle Operators</option>
+                    <option value="SHIFTING">Home &amp; Cargo Movers</option>
+                    <option value="CITY_TO_CITY">City to City Ride Operators</option>
                   </select>
                 </div>
                 <div>
@@ -8084,10 +8183,123 @@ export default function SuperAdminDashboardPage() {
                     onChange={(e) => setNewPlanForm({ ...newPlanForm, billingCycle: e.target.value })}
                     className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
                   >
-                    <option value="MONTHLY">Monthly</option>
+                    <option value="MONTHLY">Monthly / Custom Days</option>
                     <option value="QUARTERLY">Quarterly (3 Months)</option>
                     <option value="ANNUAL">Annual (12 Months)</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Duration Picker: 1 Day / 7 Days / 15 Days / 1 Month + Plus/Minus Stepper */}
+              <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-emerald-300 text-xs">
+                    ⏱️ Subscription Duration
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold text-[11px]">
+                    {newPlanForm.durationDays >= 30 && newPlanForm.durationDays % 30 === 0
+                      ? `${newPlanForm.durationDays / 30} Month${newPlanForm.durationDays / 30 > 1 ? 's' : ''} (${newPlanForm.durationDays} Days)`
+                      : `${newPlanForm.durationDays} Day${newPlanForm.durationDays > 1 ? 's' : ''}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: '1 Day', days: 1, unit: 'DAYS' as const },
+                    { label: '7 Days', days: 7, unit: 'DAYS' as const },
+                    { label: '15 Days', days: 15, unit: 'DAYS' as const },
+                    { label: '1 Month', days: 30, unit: 'MONTHS' as const },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setNewPlanForm({ ...newPlanForm, durationDays: opt.days, durationStepUnit: opt.unit })}
+                      className={`h-9 rounded-xl font-bold text-xs border transition cursor-pointer ${
+                        newPlanForm.durationDays === opt.days
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-slate-400">
+                    Adjust ({newPlanForm.durationStepUnit === 'MONTHS' ? '+/- 1 Month (30d)' : '+/- 1 Day'}):
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const step = newPlanForm.durationStepUnit === 'MONTHS' ? 30 : 1;
+                        setNewPlanForm({ ...newPlanForm, durationDays: Math.max(1, newPlanForm.durationDays - step) });
+                      }}
+                      className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-sm cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={newPlanForm.durationDays}
+                      onChange={(e) => setNewPlanForm({ ...newPlanForm, durationDays: Math.max(1, Number(e.target.value) || 1) })}
+                      className="w-20 h-8 text-center rounded-lg bg-slate-950 border border-slate-700 text-white font-bold text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const step = newPlanForm.durationStepUnit === 'MONTHS' ? 30 : 1;
+                        setNewPlanForm({ ...newPlanForm, durationDays: Math.min(3650, newPlanForm.durationDays + step) });
+                      }}
+                      className="w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">
+                    Optional Package Offer Expiry Date
+                    <span className="text-[10px] text-slate-400 font-normal block">Auto-pauses &amp; hides after this date (existing buyers keep their full duration)</span>
+                  </label>
+                  <input
+                    type="date"
+                    min={new Date().toISOString().split('T')[0]}
+                    value={newPlanForm.packageExpiresAt}
+                    onChange={(e) => setNewPlanForm({ ...newPlanForm, packageExpiresAt: e.target.value })}
+                    className="w-full p-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">
+                    Allowed Promo Codes (Optional)
+                    <span className="text-[10px] text-slate-400 font-normal block">Leave unchecked to allow all eligible promos</span>
+                  </label>
+                  <div className="max-h-24 overflow-y-auto p-2 bg-slate-900 border border-slate-700 rounded-xl space-y-1">
+                    {(dbPromos.length > 0 ? dbPromos : promoCodes).map((pr: any) => {
+                      const codeStr = String(pr.code || '').toUpperCase();
+                      const checked = newPlanForm.allowedPromoCodes.includes(codeStr);
+                      return (
+                        <label key={pr.id || codeStr} className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...newPlanForm.allowedPromoCodes, codeStr]
+                                : newPlanForm.allowedPromoCodes.filter((c) => c !== codeStr);
+                              setNewPlanForm({ ...newPlanForm, allowedPromoCodes: next });
+                            }}
+                          />
+                          <span className="font-mono font-bold text-amber-300">{codeStr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -8185,15 +8397,147 @@ export default function SuperAdminDashboardPage() {
             </div>
 
             <form onSubmit={handleSavePlanEdit} className="space-y-3">
-              <div>
-                <label className="font-bold text-slate-300 block mb-1">Package Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editingPlan.name}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
-                  className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">Package Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingPlan.name}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">Service Category</label>
+                  <select
+                    value={editingPlan.targetRole || 'CAR_RENTAL'}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, targetRole: e.target.value })}
+                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
+                  >
+                    <option value="CAR_RENTAL">Car Rental</option>
+                    <option value="DRIVER">Drivers</option>
+                    <option value="PICK_AND_DROP">Pick &amp; Drop</option>
+                    <option value="SHIFTING">Movers &amp; Cargo</option>
+                    <option value="CITY_TO_CITY">City to City</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Duration Picker in Edit Modal: 1d / 7d / 15d / 1m + Stepper */}
+              {(() => {
+                const editDays = Math.max(1, Number((editingPlan as any).durationDays || 30));
+                const editUnit = (editingPlan as any).durationStepUnit || (editDays >= 30 && editDays % 30 === 0 ? 'MONTHS' : 'DAYS');
+                return (
+                  <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="font-bold text-emerald-300 text-xs">⏱️ Package Duration</label>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold text-[11px]">
+                        {editDays >= 30 && editDays % 30 === 0
+                          ? `${editDays / 30} Month${editDays / 30 > 1 ? 's' : ''} (${editDays} Days)`
+                          : `${editDays} Day${editDays > 1 ? 's' : ''}`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: '1 Day', days: 1, unit: 'DAYS' },
+                        { label: '7 Days', days: 7, unit: 'DAYS' },
+                        { label: '15 Days', days: 15, unit: 'DAYS' },
+                        { label: '1 Month', days: 30, unit: 'MONTHS' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setEditingPlan({ ...editingPlan, durationDays: opt.days, durationStepUnit: opt.unit })}
+                          className={`h-8 rounded-xl font-bold text-xs border transition cursor-pointer ${
+                            editDays === opt.days
+                              ? 'bg-emerald-600 text-white border-emerald-500'
+                              : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400">
+                        {editUnit === 'MONTHS' ? '+/- 1 Month (30d)' : '+/- 1 Day'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const step = editUnit === 'MONTHS' ? 30 : 1;
+                            setEditingPlan({ ...editingPlan, durationDays: Math.max(1, editDays - step), durationStepUnit: editUnit });
+                          }}
+                          className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-black text-sm cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={3650}
+                          value={editDays}
+                          onChange={(e) => setEditingPlan({ ...editingPlan, durationDays: Math.max(1, Number(e.target.value) || 1) })}
+                          className="w-20 h-8 text-center rounded-lg bg-slate-950 border border-slate-700 text-white font-bold text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const step = editUnit === 'MONTHS' ? 30 : 1;
+                            setEditingPlan({ ...editingPlan, durationDays: Math.min(3650, editDays + step), durationStepUnit: editUnit });
+                          }}
+                          className="w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">
+                    Offer Expiry Date (Optional)
+                    <span className="text-[10px] text-slate-400 font-normal block">Hides package after date; active buyers keep full time</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={(editingPlan as any).packageExpiresAt || ''}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, packageExpiresAt: e.target.value })}
+                    className="w-full p-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-300 block mb-1">
+                    Allowed Promos on This Package
+                  </label>
+                  <div className="max-h-24 overflow-y-auto p-2 bg-slate-900 border border-slate-700 rounded-xl space-y-1">
+                    {(dbPromos.length > 0 ? dbPromos : promoCodes).map((pr: any) => {
+                      const codeStr = String(pr.code || '').toUpperCase();
+                      const currentArr: string[] = Array.isArray((editingPlan as any).allowedPromoCodes) ? (editingPlan as any).allowedPromoCodes : [];
+                      const checked = currentArr.includes(codeStr);
+                      return (
+                        <label key={pr.id || codeStr} className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...currentArr, codeStr]
+                                : currentArr.filter((c) => c !== codeStr);
+                              setEditingPlan({ ...editingPlan, allowedPromoCodes: next });
+                            }}
+                          />
+                          <span className="font-mono font-bold text-amber-300">{codeStr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -8423,6 +8767,33 @@ export default function SuperAdminDashboardPage() {
                   />
                 </div>
                 <div>
+                  <label className="font-bold text-slate-300 block mb-1">
+                    Active for Specific Packages (Optional)
+                    <span className="text-[10px] text-slate-400 font-normal block">Leave unchecked to work on all eligible packages</span>
+                  </label>
+                  <div className="max-h-28 overflow-y-auto p-2.5 bg-slate-900 border border-slate-700 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {plans.map((pl: any) => {
+                      const checked = newPromoForm.allowedPlanIds.includes(String(pl.id));
+                      return (
+                        <label key={pl.id} className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...newPromoForm.allowedPlanIds, String(pl.id)]
+                                : newPromoForm.allowedPlanIds.filter((id) => id !== String(pl.id));
+                              setNewPromoForm({ ...newPromoForm, allowedPlanIds: next });
+                            }}
+                          />
+                          <span className="truncate">{pl.name} ({pl.targetRole})</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
                   <label className="font-bold text-slate-300 block mb-1">Description</label>
                   <input
                     type="text"
@@ -8581,6 +8952,34 @@ export default function SuperAdminDashboardPage() {
                     }}
                     className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-300 block mb-1">
+                  Active for Specific Packages (Optional)
+                  <span className="text-[10px] text-slate-400 font-normal block">Select which packages this promo code can be applied to</span>
+                </label>
+                <div className="max-h-28 overflow-y-auto p-2.5 bg-slate-900 border border-slate-700 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {plans.map((pl: any) => {
+                    const currentArr: string[] = Array.isArray((editingPromo as any).allowedPlanIds) ? (editingPromo as any).allowedPlanIds : [];
+                    const checked = currentArr.includes(String(pl.id));
+                    return (
+                      <label key={pl.id} className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...currentArr, String(pl.id)]
+                              : currentArr.filter((id) => id !== String(pl.id));
+                            setEditingPromo({ ...editingPromo, allowedPlanIds: next } as any);
+                          }}
+                        />
+                        <span className="truncate">{pl.name} ({pl.targetRole})</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

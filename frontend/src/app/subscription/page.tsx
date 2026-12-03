@@ -39,6 +39,8 @@ interface PlanDefinition {
   was: number;
   now: number;
   popular?: boolean;
+  durationDays?: number;
+  durationLabel?: string;
 }
 
 const FLEET_PLANS: PlanDefinition[] = [
@@ -359,17 +361,58 @@ export default function SubscriptionPage() {
 
   const getPlansForAudience = (): PlanDefinition[] => {
     const targetRole = audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER';
-    const matching = dbPlans.filter((pl) => String(pl.target_role || '').toUpperCase() === targetRole);
+    const userSubtype = String(activeUser?.providerSubtype || '').toUpperCase();
+    const nowTime = Date.now();
+
+    const activeDbPlans = dbPlans.filter((pl) => {
+      if (pl.is_active === false) return false;
+      if (pl.package_expires_at && new Date(pl.package_expires_at).getTime() <= nowTime) return false;
+      return true;
+    });
+
+    let matching = activeDbPlans.filter((pl) => String(pl.target_role || '').toUpperCase() === targetRole);
+
+    if (audience === 'provider' && userSubtype) {
+      const exactSubtypeMatches = matching.filter((pl) => {
+        const svc = String(pl.service_category || '').toUpperCase();
+        if (svc) {
+          if (userSubtype === 'COMMERCIAL_CARGO') return svc === 'COMMERCIAL_CARGO' || svc === 'SHIFTING';
+          if (userSubtype === 'CITY_TO_CITY') return svc === 'CITY_TO_CITY';
+          if (userSubtype === 'PICK_AND_DROP') return svc === 'PICK_AND_DROP';
+        }
+        const nm = String(pl.plan_name || '').toLowerCase();
+        if (userSubtype === 'COMMERCIAL_CARGO') return nm.includes('shift') || nm.includes('cargo') || nm.includes('mover');
+        if (userSubtype === 'CITY_TO_CITY') return nm.includes('city');
+        if (userSubtype === 'PICK_AND_DROP') return nm.includes('pick') || nm.includes('shuttle') || nm.includes('drop');
+        return false;
+      });
+      if (exactSubtypeMatches.length > 0) {
+        matching = exactSubtypeMatches;
+      }
+    }
+
     if (matching.length > 0) {
       return matching.map((pl, idx) => {
         const quota = Number(pl.max_listings_quota || 1);
         const wasVal = Number(pl.was_price_pkr || pl.price_pkr || 0);
         const nowVal = Number(pl.price_pkr || 0);
+        const dDays = Number(pl.duration_days) > 0
+          ? Number(pl.duration_days)
+          : String(pl.billing_cycle || '').toUpperCase() === 'ANNUAL'
+          ? 365
+          : 30;
+        const dLabel = pl.duration_label
+          ? String(pl.duration_label)
+          : dDays >= 30 && dDays % 30 === 0
+          ? `${dDays / 30} Month${dDays / 30 > 1 ? 's' : ''}`
+          : `${dDays} Day${dDays > 1 ? 's' : ''}`;
         return {
           id: String(pl.id || pl.plan_slug || `db-${idx}`),
           name: String(pl.plan_name || 'Subscription Plan'),
           audience,
           quota,
+          durationDays: dDays,
+          durationLabel: dLabel,
           cars:
             audience === 'driver'
               ? `${quota} Driver Profile Listing${quota > 1 ? 's' : ''}`
@@ -529,8 +572,9 @@ export default function SubscriptionPage() {
     setValidationError('');
     setIsSubmitting(true);
 
+    const basePlanDays = currentPlan?.durationDays || 30;
     const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + (appliedPromo?.extraDurationDays ? 30 + appliedPromo.extraDurationDays : 30));
+    expiryDate.setDate(expiryDate.getDate() + basePlanDays + (appliedPromo?.extraDurationDays || 0));
     const renewsDateStr = expiryDate.toLocaleDateString('en-GB', {
       day: 'numeric',
       month: 'short',
@@ -1003,7 +1047,7 @@ export default function SubscriptionPage() {
                       <span className="font-heading font-black text-2xl sm:text-3xl text-[#101828]">
                         {formatPKR(p.now)}
                       </span>
-                      <span className="text-xs text-[#667085] font-semibold">/month</span>
+                      <span className="text-xs text-[#667085] font-semibold">/{p.durationLabel || 'month'}</span>
                     </div>
                     <span className="text-xs font-bold text-[#0B6B4F] mt-0.5">
                       Save {formatPKR(savings)} every month

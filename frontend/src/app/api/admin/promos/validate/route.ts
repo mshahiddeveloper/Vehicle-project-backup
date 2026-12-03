@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const promoRows = await sql`
-      SELECT id, code, discount_type, discount_value, max_uses, used_count, target_role, expires_at, is_active, extra_duration_days, applies_on
+      SELECT id, code, discount_type, discount_value, max_uses, used_count, target_role, expires_at, is_active, extra_duration_days, applies_on, COALESCE(allowed_plan_ids, '{}') as allowed_plan_ids
       FROM promo_codes
       WHERE UPPER(code) = ${cleanCode}
       LIMIT 1;
@@ -66,11 +66,26 @@ export async function POST(req: NextRequest) {
       return jsonError(`This promo code is restricted to ${promo.target_role} accounts.`, 400);
     }
 
+    if (Array.isArray(promo.allowed_plan_ids) && promo.allowed_plan_ids.length > 0 && planId) {
+      if (!promo.allowed_plan_ids.includes(String(planId))) {
+        return jsonError(`Promo code ${promo.code} is not active for this selected package.`, 400);
+      }
+    }
+
     let baseAmount = parseNonNegativeNumber(amountPkr, 10_000_000) ?? 0;
     if (isValidUuid(planId)) {
-      const planRows = await sql`SELECT price_pkr FROM subscription_plans WHERE id = ${planId}::uuid LIMIT 1;`;
+      const planRows = await sql`
+        SELECT plan_name, price_pkr, COALESCE(allowed_promo_codes, '{}') as allowed_promo_codes
+        FROM subscription_plans
+        WHERE id = ${planId}::uuid
+        LIMIT 1;
+      `;
       if (planRows.length > 0) {
-        baseAmount = Number(planRows[0].price_pkr || 0);
+        const pl = planRows[0];
+        if (Array.isArray(pl.allowed_promo_codes) && pl.allowed_promo_codes.length > 0 && !pl.allowed_promo_codes.includes(promo.code)) {
+          return jsonError(`Promo code ${promo.code} is not enabled for ${pl.plan_name}.`, 400);
+        }
+        baseAmount = Number(pl.price_pkr || 0);
       }
     }
 

@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
       extraDurationDays = 0,
       appliesOn = 'ON_PAY',
       isActive = true,
+      allowedPlanIds = [],
     } = body as Record<string, unknown>;
 
     const cleanCode = sanitizePlainText(code, 50).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -95,10 +96,19 @@ export async function POST(req: NextRequest) {
       return jsonError('Invalid expiresAt date format.', 400);
     }
 
+    await sql`
+      ALTER TABLE promo_codes
+      ADD COLUMN IF NOT EXISTS allowed_plan_ids TEXT[] DEFAULT '{}';
+    `.catch(() => {});
+
+    const cleanAllowedPlanIds = Array.isArray(allowedPlanIds)
+      ? allowedPlanIds.map((pid) => sanitizePlainText(pid, 60)).filter(Boolean)
+      : [];
+
     const inserted = await sql`
       INSERT INTO promo_codes (
         code, discount_type, discount_value, max_uses, used_count,
-        target_role, expires_at, is_active, extra_duration_days, applies_on
+        target_role, expires_at, is_active, extra_duration_days, applies_on, allowed_plan_ids
       ) VALUES (
         ${cleanCode},
         ${cleanType},
@@ -109,7 +119,8 @@ export async function POST(req: NextRequest) {
         ${cleanExpires ? new Date(cleanExpires).toISOString() : null}::timestamptz,
         ${Boolean(isActive)},
         ${parsedExtraDays},
-        ${cleanAppliesOn}
+        ${cleanAppliesOn},
+        ${cleanAllowedPlanIds}
       )
       RETURNING *;
     `;
@@ -150,7 +161,7 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { id, isActive, discountType, discountValue, maxUses, targetRole, expiresAt, extraDurationDays, appliesOn } =
+    const { id, isActive, discountType, discountValue, maxUses, targetRole, expiresAt, extraDurationDays, appliesOn, allowedPlanIds } =
       body as Record<string, unknown>;
 
     if (!isValidUuid(id)) {
@@ -159,6 +170,15 @@ export async function PATCH(req: NextRequest) {
 
     const cleanType = discountType ? parseEnum(discountType, VALID_DISCOUNT_TYPES) : null;
     if (discountType && !cleanType) return jsonError('Invalid discountType.', 400);
+
+    await sql`
+      ALTER TABLE promo_codes
+      ADD COLUMN IF NOT EXISTS allowed_plan_ids TEXT[] DEFAULT '{}';
+    `.catch(() => {});
+
+    const cleanAllowedPlanIds = Array.isArray(allowedPlanIds)
+      ? allowedPlanIds.map((pid) => sanitizePlainText(pid, 60)).filter(Boolean)
+      : null;
 
     const updated = await sql`
       UPDATE promo_codes
@@ -170,7 +190,8 @@ export async function PATCH(req: NextRequest) {
         target_role = COALESCE(${targetRole ? sanitizePlainText(targetRole, 30).toUpperCase() : null}, target_role),
         expires_at = COALESCE(${expiresAt ? parseIsoDate(expiresAt) : null}::timestamptz, expires_at),
         extra_duration_days = COALESCE(${extraDurationDays !== undefined ? parseIntInRange(extraDurationDays, 0, 3650) : null}, extra_duration_days),
-        applies_on = COALESCE(${appliesOn ? parseEnum(appliesOn, VALID_APPLIES_ON) : null}, applies_on)
+        applies_on = COALESCE(${appliesOn ? parseEnum(appliesOn, VALID_APPLIES_ON) : null}, applies_on),
+        allowed_plan_ids = COALESCE(${cleanAllowedPlanIds}, allowed_plan_ids)
       WHERE id = ${id}::uuid
       RETURNING *;
     `;
