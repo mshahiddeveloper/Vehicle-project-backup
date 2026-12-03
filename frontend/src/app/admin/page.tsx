@@ -205,6 +205,10 @@ export default function SuperAdminDashboardPage() {
       if (tabParam) {
         setActiveTab(tabParam as any);
       }
+      const subTabParam = params.get('subtab');
+      if (subTabParam && ['subscriptions', 'listings', 'approved_subs', 'approved_listings', 'rejected_listings'].includes(subTabParam)) {
+        setApprovalsSubTab(subTabParam as any);
+      }
       const roleParam = params.get('role');
       if (roleParam) {
         setDirectoryCategoryFilter(roleParam);
@@ -2495,7 +2499,17 @@ export default function SuperAdminDashboardPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id as any)}
+                  onClick={() => {
+                    if (item.id === 'approvals') {
+                      if (dbPendingSubs.length === 0 && dbPendingListings.length > 0) {
+                        setApprovalsSubTab('listings');
+                      }
+                      loadDbPendingSubs();
+                      loadDbPendingListings();
+                      loadDbApprovalHistory();
+                    }
+                    setActiveTab(item.id as any);
+                  }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition cursor-pointer text-left ${active
                     ? 'bg-[#0B6B4F] text-white font-bold shadow-xs'
                     : 'text-slate-400 hover:text-white hover:bg-white/5'
@@ -2689,7 +2703,15 @@ export default function SuperAdminDashboardPage() {
                         )}
                         <button
                           type="button"
-                          onClick={() => setActiveTab('approvals')}
+                          onClick={() => {
+                            if (dbPendingSubs.length === 0 && dbPendingListings.length > 0) {
+                              setApprovalsSubTab('listings');
+                            }
+                            setActiveTab('approvals' as any);
+                            loadDbPendingSubs();
+                            loadDbPendingListings();
+                            loadDbApprovalHistory();
+                          }}
                           className="text-xs font-bold text-[#0B6B4F] hover:underline cursor-pointer"
                         >
                           Open Pending Approvals →
