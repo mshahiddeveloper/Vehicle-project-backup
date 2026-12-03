@@ -60,6 +60,47 @@ export async function GET(req: NextRequest) {
 
     if (session && isValidUuid(session.id)) {
       const isStaff = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
+
+      if (!isStaff) {
+        await sql`
+          ALTER TABLE user_subscriptions
+          ADD COLUMN IF NOT EXISTS has_been_extended BOOLEAN DEFAULT false,
+          ADD COLUMN IF NOT EXISTS extended_days_total INTEGER DEFAULT 0;
+        `.catch(() => {});
+
+        // 1. Auto-expire subscriptions whose expires_at has passed & pause all partner listings/profiles
+        const expiredNow = await sql`
+          UPDATE user_subscriptions
+          SET status = 'EXPIRED'::subscription_status_enum, updated_at = NOW()
+          WHERE user_id = ${session.id}::uuid
+            AND status = 'ACTIVE'::subscription_status_enum
+            AND expires_at IS NOT NULL
+            AND expires_at <= NOW()
+          RETURNING id, plan_name;
+        `.catch(() => []);
+
+        if (expiredNow.length > 0) {
+          await Promise.all([
+            sql`UPDATE vehicle_listings SET is_paused = true, pause_reason = 'Subscription Expired — Renew to Reactivate', updated_at = NOW() WHERE owner_id = ${session.id}::uuid AND is_paused = false;`.catch(() => {}),
+            sql`UPDATE chauffeur_profiles SET is_paused = true, updated_at = NOW() WHERE user_id = ${session.id}::uuid AND COALESCE(is_paused, false) = false;`.catch(() => {}),
+            sql`UPDATE shuttle_routes SET is_active = false, updated_at = NOW() WHERE provider_id = ${session.id}::uuid AND is_active = true;`.catch(() => {}),
+            sql`UPDATE mover_listings SET is_paused = true, updated_at = NOW() WHERE provider_id = ${session.id}::uuid AND COALESCE(is_paused, false) = false;`.catch(() => {}),
+            sql`UPDATE intercity_trips SET is_paused = true, updated_at = NOW() WHERE provider_id = ${session.id}::uuid AND COALESCE(is_paused, false) = false;`.catch(() => {}),
+            sql`
+              INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+              VALUES (
+                ${session.id}::uuid,
+                'SUBSCRIPTION_EXPIRING',
+                'Subscription Expired — Listings & Profile Paused ⚠️',
+                ${`Your "${expiredNow[0].plan_name || 'Partner'}" plan has expired. Your listings and profile have been paused until you renew.`},
+                '/subscription',
+                FALSE
+              );
+            `.catch(() => {}),
+          ]);
+        }
+      }
+
       subscriptions = isStaff
         ? await sql`
             SELECT s.*, u.full_name, u.phone, u.role, p.plan_name as catalog_plan_name, p.price_pkr
@@ -78,8 +119,44 @@ export async function GET(req: NextRequest) {
             LIMIT 20;
           `;
       freeTrialUsed = subscriptions.some((s: any) => s.promo_code === 'FREE_TRIAL_7D');
+
+      // 2. 2-day expiry warning notification (sent at most once per 24 hours)
+      if (!isStaff) {
+        const activeSub = subscriptions.find((s: any) => s.status === 'ACTIVE' && s.expires_at);
+        if (activeSub) {
+          const msLeft = new Date(activeSub.expires_at).getTime() - Date.now();
+          if (msLeft > 0 && msLeft <= 2 * 86_400_000) {
+            const recentWarn = await sql`
+              SELECT id FROM notifications
+              WHERE user_id = ${session.id}::uuid
+                AND type = 'SUBSCRIPTION_EXPIRING'
+                AND created_at >= NOW() - INTERVAL '24 hours'
+              LIMIT 1;
+            `.catch(() => []);
+            if (recentWarn.length === 0) {
+              const expFormatted = new Date(activeSub.expires_at).toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              });
+              await sql`
+                INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+                VALUES (
+                  ${session.id}::uuid,
+                  'SUBSCRIPTION_EXPIRING',
+                  '⚠️ Plan Expiring in Less Than 2 Days',
+                  ${`Your subscription (${activeSub.plan_name}) expires on ${expFormatted}. Renew before expiry so your listings & profile stay live!`},
+                  '/subscription',
+                  FALSE
+                );
+              `.catch(() => {});
+            }
+          }
+        }
+      }
     }
 
+    const activeSubForMeta = subscriptions.find((s: any) => s.status === 'ACTIVE');
     return NextResponse.json(
       {
         success: true,
@@ -88,6 +165,7 @@ export async function GET(req: NextRequest) {
         subscriptions,
         freeTrialPolicy,
         freeTrialUsed,
+        hasBeenExtended: Boolean(activeSubForMeta?.has_been_extended),
       },
       { headers: NO_STORE_HEADERS }
     );
@@ -531,10 +609,24 @@ export async function PATCH(req: NextRequest) {
     } else if (cleanAction === 'EXTEND') {
       const days = parseIntInRange(extendDays, 1, 1095);
       if (days === null) return jsonError('extendDays must be between 1 and 1095.', 400);
+      await sql`
+        ALTER TABLE user_subscriptions
+        ADD COLUMN IF NOT EXISTS has_been_extended BOOLEAN DEFAULT false,
+        ADD COLUMN IF NOT EXISTS extended_days_total INTEGER DEFAULT 0;
+      `.catch(() => {});
+      const extCheck = await sql`
+        SELECT COALESCE(has_been_extended, false) as has_been_extended
+        FROM user_subscriptions WHERE id = ${id}::uuid LIMIT 1;
+      `;
+      if (extCheck[0]?.has_been_extended) {
+        return jsonError('This subscription has already been extended once. No double extension allowed until next purchase.', 400);
+      }
       updated = await sql`
         UPDATE user_subscriptions
         SET status = 'ACTIVE'::subscription_status_enum,
             expires_at = COALESCE(GREATEST(expires_at, NOW()), NOW()) + (${days} * INTERVAL '1 day'),
+            has_been_extended = true,
+            extended_days_total = COALESCE(extended_days_total, 0) + ${days},
             updated_at = NOW()
         WHERE id = ${id}::uuid
         RETURNING *;

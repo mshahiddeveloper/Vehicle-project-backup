@@ -430,11 +430,24 @@ export async function PATCH(req: NextRequest) {
         return jsonError('Cannot extend subscription for a CUSTOMER account.', 400);
       }
       const cleanReason = sanitizePlainText(extendReason || 'Super Admin Quick Extension', 200);
+      await sql`
+        ALTER TABLE user_subscriptions
+        ADD COLUMN IF NOT EXISTS has_been_extended BOOLEAN DEFAULT false,
+        ADD COLUMN IF NOT EXISTS extended_days_total INTEGER DEFAULT 0;
+      `.catch(() => { });
+
       const existingSub = await sql`
-        SELECT id, plan_name FROM user_subscriptions
+        SELECT id, plan_name, status, COALESCE(has_been_extended, false) as has_been_extended
+        FROM user_subscriptions
         WHERE user_id = ${targetId}::uuid
         ORDER BY created_at DESC LIMIT 1;
       `;
+      if (existingSub.length > 0 && existingSub[0].has_been_extended && existingSub[0].status === 'ACTIVE') {
+        return jsonError(
+          'This subscription has already received an extension. No double extension is allowed until the partner purchases a new subscription.',
+          400
+        );
+      }
       if (existingSub.length > 0) {
         const subRows = await sql`
           UPDATE user_subscriptions
@@ -443,6 +456,8 @@ export async function PATCH(req: NextRequest) {
             expires_at = COALESCE(GREATEST(expires_at, NOW()), NOW()) + (${days} * INTERVAL '1 day'),
             started_at = COALESCE(started_at, NOW()),
             approved_by = COALESCE(approved_by, ${isValidUuid(session.id) ? session.id : null}::uuid),
+            has_been_extended = true,
+            extended_days_total = COALESCE(extended_days_total, 0) + ${days},
             updated_at = NOW()
           WHERE id = ${existingSub[0].id}::uuid
           RETURNING *;
@@ -457,7 +472,7 @@ export async function PATCH(req: NextRequest) {
         const subRows = await sql`
           INSERT INTO user_subscriptions (
             user_id, plan_id, plan_name, max_quota, current_used_quota, amount_paid_pkr, payment_mode,
-            payment_reference, status, started_at, expires_at, approved_by
+            payment_reference, status, started_at, expires_at, approved_by, has_been_extended, extended_days_total
           ) VALUES (
             ${targetId}::uuid,
             ${fallbackPlanId}::uuid,
@@ -470,7 +485,9 @@ export async function PATCH(req: NextRequest) {
             'ACTIVE'::subscription_status_enum,
             NOW(),
             NOW() + (${days} * INTERVAL '1 day'),
-            ${isValidUuid(session.id) ? session.id : null}::uuid
+            ${isValidUuid(session.id) ? session.id : null}::uuid,
+            true,
+            ${days}
           )
           RETURNING *;
         `;

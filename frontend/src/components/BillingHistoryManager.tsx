@@ -192,10 +192,17 @@ export function BillingHistoryManager({
   const isSubscriptionActive =
     currentUser?.subscription?.status === 'ACTIVE' && lastPayment?.status !== 'PENDING';
 
-  // Calculate next renewal date
+  // Calculate next renewal / expiry date (ALWAYS prefer live Neon DB expires_at!)
   const nextRenewalDate = useMemo(() => {
-    if (currentUser?.subscription?.renewsOn) {
-      return currentUser.subscription.renewsOn;
+    const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
+    const latestDb = activeDb || dbSubs[0];
+    if (latestDb?.expires_at) {
+      const d = new Date(latestDb.expires_at);
+      if (!isNaN(d.getTime())) {
+        const formatted = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const isTrialDb = latestDb.promo_code === 'FREE_TRIAL_7D' && !latestDb.has_been_extended;
+        return isTrialDb ? `${formatted} (Trial)` : formatted;
+      }
     }
     if (currentUser?.subscription?.validUntil) {
       const d = new Date(currentUser.subscription.validUntil);
@@ -203,10 +210,13 @@ export function BillingHistoryManager({
         return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
       }
     }
+    if (currentUser?.subscription?.renewsOn) {
+      return currentUser.subscription.renewsOn;
+    }
     const d = new Date();
     d.setDate(d.getDate() + 28);
     return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  }, [currentUser]);
+  }, [currentUser, dbSubs]);
 
   const isAnnual = useMemo(() => {
     if (currentUser?.subscription?.billingCycle === 'ANNUAL') return true;
@@ -220,9 +230,13 @@ export function BillingHistoryManager({
 
   const billingLabel = isAnnual ? 'Annual Subscription Payment' : 'Monthly Subscription Payment';
   const cycleLabel = isAnnual ? 'Billed Annually' : 'Billed Monthly';
-  const quotaCount = currentUser?.subscription?.quota ?? (role === 'DRIVER' ? 1 : 15);
+  const activeDbSubForQuota = dbSubs.find((s: any) => s.status === 'ACTIVE');
+  const quotaCount = activeDbSubForQuota?.max_quota ?? currentUser?.subscription?.quota ?? (role === 'DRIVER' ? 1 : 15);
   const quotaDisplay = `${quotaCount} ${quotaCount === 1 ? 'Listing' : 'Listings'}`;
-  const isPausedOrExpired = currentUser?.subscription?.status === 'PAUSED' || currentUser?.subscription?.status === 'EXPIRED';
+  const isPausedOrExpired =
+    (dbSubs.length > 0 && !activeDbSubForQuota && (dbSubs[0]?.status === 'PAUSED' || dbSubs[0]?.status === 'EXPIRED')) ||
+    currentUser?.subscription?.status === 'PAUSED' ||
+    currentUser?.subscription?.status === 'EXPIRED';
 
   // Filtered invoices
   const filteredPayments = useMemo(() => {

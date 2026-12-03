@@ -129,10 +129,12 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { notificationId, markAllAsRead } = body as Record<string, unknown>;
+    const { notificationId, id, markAllAsRead, markAll } = body as Record<string, unknown>;
+    const targetNotifId = notificationId ?? id;
+    const shouldMarkAll = Boolean(markAllAsRead ?? markAll);
     const sql = getNeonSqlClient();
 
-    if (markAllAsRead) {
+    if (shouldMarkAll) {
       await sql`
         UPDATE notifications
         SET is_read = TRUE
@@ -141,14 +143,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: true, message: 'All notifications marked as read.' }, { headers: NO_STORE_HEADERS });
     }
 
-    if (!isValidUuid(notificationId)) {
+    if (!isValidUuid(targetNotifId)) {
       return jsonError('Valid notificationId UUID is required.', 400);
     }
 
     const updated = await sql`
       UPDATE notifications
       SET is_read = TRUE
-      WHERE id = ${notificationId}::uuid AND user_id = ${session.id}::uuid
+      WHERE id = ${targetNotifId}::uuid AND user_id = ${session.id}::uuid
       RETURNING id;
     `;
 

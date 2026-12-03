@@ -7,12 +7,18 @@ export function SubscriptionExtensionCelebration() {
   const [notif, setNotif] = useState<any | null>(null);
 
   useEffect(() => {
+    let dismissedIds: string[] = [];
+    try {
+      const raw = localStorage.getItem('safarpk_dismissed_ext_notifs');
+      if (raw) dismissedIds = JSON.parse(raw);
+    } catch {}
+
     fetch(`/api/notifications?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.success && Array.isArray(data.notifications)) {
           const ext = data.notifications.find(
-            (n: any) => !n.is_read && n.type === 'SUBSCRIPTION_EXTENDED'
+            (n: any) => !n.is_read && n.type === 'SUBSCRIPTION_EXTENDED' && !dismissedIds.includes(String(n.id))
           );
           if (ext) setNotif(ext);
         }
@@ -23,13 +29,20 @@ export function SubscriptionExtensionCelebration() {
   if (!notif) return null;
 
   const dismissCelebration = () => {
-    const id = notif.id;
+    const id = String(notif.id);
     setNotif(null);
+    try {
+      const raw = localStorage.getItem('safarpk_dismissed_ext_notifs');
+      const prev: string[] = raw ? JSON.parse(raw) : [];
+      if (!prev.includes(id)) {
+        localStorage.setItem('safarpk_dismissed_ext_notifs', JSON.stringify([...prev, id].slice(-30)));
+      }
+    } catch {}
     fetch('/api/notifications', {
       method: 'PATCH',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ notificationId: id }),
     }).catch(() => {});
   };
 
