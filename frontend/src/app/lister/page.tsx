@@ -1332,7 +1332,7 @@ export default function ListerDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('subscription')}
+                onClick={() => router.push('/subscription')}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md transition cursor-pointer shrink-0"
               >
                 ⚡ Choose Package & Unlock Quota
