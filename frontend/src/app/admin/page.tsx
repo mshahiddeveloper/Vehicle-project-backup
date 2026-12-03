@@ -4183,8 +4183,8 @@ export default function SuperAdminDashboardPage() {
                                 ✓ Approve &amp; Publish
                               </button>
                             ) : (
-                              <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
-                                🔒 Approve/Renew Subscription First
+                              <span className="px-3 py-2 rounded-xl bg-slate-800 border border-amber-600/50 text-amber-300 text-[11px] font-bold">
+                                🔒 Subscription Pending
                               </span>
                             )}
                             <button
@@ -4423,8 +4423,8 @@ export default function SuperAdminDashboardPage() {
                               ✓ Re-Approve &amp; Publish
                             </button>
                           ) : (
-                            <span className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold">
-                              🔒 Active Subscription Required
+                            <span className="px-3 py-2 rounded-xl bg-slate-800 border border-amber-600/50 text-amber-300 text-[11px] font-bold">
+                              🔒 Subscription Pending
                             </span>
                           )}
                           <button
@@ -9619,8 +9619,8 @@ export default function SuperAdminDashboardPage() {
                     </button>
                   )
                 ) : (
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-amber-300 font-bold text-[11px]">
-                    🔒 Active Subscription Required to Approve
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-800 border border-amber-600/50 text-amber-300 font-bold text-[11px]">
+                    🔒 Subscription Pending
                   </span>
                 )}
               </div>

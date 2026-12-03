@@ -1930,7 +1930,7 @@ export default function AgentDashboardPage() {
                                 </button>
                               ) : (
                                 <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold">
-                                  🔒 Active Subscription Required
+                                  🔒 Subscription Pending
                                 </span>
                               )}
                               <button
@@ -2110,7 +2110,7 @@ export default function AgentDashboardPage() {
                           </button>
                         ) : (
                           <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold shrink-0">
-                            🔒 Active Subscription Required
+                            🔒 Subscription Pending
                           </span>
                         )}
                       </div>
@@ -2390,7 +2390,7 @@ export default function AgentDashboardPage() {
                           </button>
                         ) : (
                           <span className="px-3 py-2 bg-slate-100 text-amber-700 border border-amber-200 rounded-xl text-[11px] font-bold shrink-0">
-                            🔒 Active Subscription Required
+                            🔒 Subscription Pending
                           </span>
                         )}
                       </div>

@@ -131,8 +131,8 @@ export async function PATCH(
 
     const cleanModStatus =
       isAdmin &&
-      typeof moderationStatus === 'string' &&
-      ['APPROVED', 'PENDING_APPROVAL', 'SUSPICIOUS', 'REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(moderationStatus)
+        typeof moderationStatus === 'string' &&
+        ['APPROVED', 'PENDING_APPROVAL', 'SUSPICIOUS', 'REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(moderationStatus)
         ? moderationStatus
         : null;
     const cleanAdTier =
@@ -155,7 +155,7 @@ export async function PATCH(
         description ? String(description) : '',
       ]);
       if (editSafety.flagged) {
-        await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => {});
+        await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS safety_warning_note TEXT;`.catch(() => { });
         const warningMsg = `Attempted prohibited word(s) on edit: ${editSafety.matchedWords.join(', ')} (${editSafety.reason}) on ${new Date().toISOString().slice(0, 10)}`;
         await sql`
           UPDATE users
@@ -163,7 +163,7 @@ export async function PATCH(
               safety_warning_note = ${warningMsg},
               updated_at = NOW()
           WHERE id = ${session.id}::uuid;
-        `.catch(() => {});
+        `.catch(() => { });
         return jsonError(
           `⚠️ Harmful or prohibited word(s) detected: "${editSafety.matchedWords.join(', ')}". Please remove these words before saving.`,
           400
@@ -184,13 +184,13 @@ export async function PATCH(
       ADD COLUMN IF NOT EXISTS approved_by_role TEXT,
       ADD COLUMN IF NOT EXISTS approval_source TEXT,
       ADD COLUMN IF NOT EXISTS ad_tier TEXT DEFAULT 'NORMAL';
-    `.catch(() => {});
+    `.catch(() => { });
 
     const whereAuthorized = isAdmin
       ? sql`id = ${params.id}::uuid`
       : safeStaffId
-      ? sql`id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid`
-      : null;
+        ? sql`id = ${params.id}::uuid AND owner_id = ${safeStaffId}::uuid`
+        : null;
 
     if (!whereAuthorized) {
       return jsonError('Unauthorized.', 403);
@@ -199,6 +199,34 @@ export async function PATCH(
     let updated: any[] = [];
 
     if (cleanModStatus === 'APPROVED') {
+      const ownerSubCheck = await sql`
+        SELECT u.role, s.status, s.expires_at
+        FROM vehicle_listings v
+        JOIN users u ON u.id = v.owner_id
+        LEFT JOIN LATERAL (
+          SELECT status, expires_at
+          FROM user_subscriptions
+          WHERE user_id = v.owner_id
+          ORDER BY created_at DESC
+          LIMIT 1
+        ) s ON true
+        WHERE v.id = ${params.id}::uuid
+        LIMIT 1;
+      `;
+      if (ownerSubCheck.length > 0) {
+        const ow = ownerSubCheck[0];
+        const isStaffOwner = ow.role === 'SUPER_ADMIN' || ow.role === 'AGENT';
+        const hasActiveSub =
+          ow.status === 'ACTIVE' &&
+          (!ow.expires_at || new Date(ow.expires_at) > new Date());
+        if (!isStaffOwner && !hasActiveSub) {
+          return jsonError(
+            `Cannot approve listing: Partner subscription is ${ow.status || 'PENDING'} (not ACTIVE).`,
+            403
+          );
+        }
+      }
+
       updated = isAdmin
         ? await sql`
             UPDATE vehicle_listings
@@ -239,11 +267,11 @@ export async function PATCH(
               approved_by_role = ${approverRole},
               approval_source = ${appSource}
           WHERE id = ${params.id}::uuid;
-        `.catch(() => {});
+        `.catch(() => { });
         if (safeStaffId) {
           await sql`
             UPDATE vehicle_listings SET approved_by_id = ${safeStaffId} WHERE id = ${params.id}::uuid;
-          `.catch(() => {});
+          `.catch(() => { });
         }
       }
     } else if (cleanModStatus === 'REJECTED') {
@@ -267,23 +295,23 @@ export async function PATCH(
               approved_by_name = ${approverName},
               approved_by_role = ${session.role}
           WHERE id = ${params.id}::uuid;
-        `.catch(() => {});
+        `.catch(() => { });
       }
     } else {
       const nextPaused =
         typeof isPaused === 'boolean'
           ? isPaused
           : cleanModStatus && ['CHANGES_REQUESTED', 'SUSPENDED'].includes(cleanModStatus)
-          ? true
-          : isPartnerContentEdit
-          ? true
-          : null;
+            ? true
+            : isPartnerContentEdit
+              ? true
+              : null;
       const nextPauseReason =
         pauseReason !== undefined
           ? sanitizePlainText(pauseReason, 100)
           : isPartnerContentEdit
-          ? 'Edited — Pending Re-Approval'
-          : null;
+            ? 'Edited — Pending Re-Approval'
+            : null;
       const nextModStatus = cleanModStatus || (isPartnerContentEdit ? 'PENDING_APPROVAL' : null);
       const nextDaily = dailyRatePkr !== undefined ? parsePositiveNumber(dailyRatePkr, 2_000_000) : null;
       const nextTitle = title ? sanitizePlainText(title, 150) : null;
@@ -351,11 +379,15 @@ export async function PATCH(
           'LISTING',
           false
         );
-      `.catch(() => {});
+      `.catch(() => { });
     }
 
     return NextResponse.json({ success: true, listing: updated[0] }, { headers: NO_STORE_HEADERS });
-  } catch (error) {
+  } catch (error: any) {
+    if (session.role === 'SUPER_ADMIN' || session.role === 'AGENT') {
+      const detail = error?.message ? String(error.message).slice(0, 220) : 'Unknown DB error';
+      return jsonError(`Failed to update listing: ${detail}`, 500);
+    }
     return safeApiError(error, 'Failed to update listing.');
   }
 }
