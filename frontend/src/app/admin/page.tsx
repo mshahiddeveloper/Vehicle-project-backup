@@ -363,6 +363,26 @@ export default function SuperAdminDashboardPage() {
   const [autoApproveOnSub, setAutoApproveOnSub] = useState<Record<string, boolean>>({});
   const [rejectReasonBySubId, setRejectReasonBySubId] = useState<Record<string, string>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
+  const [freeTrialPolicy, setFreeTrialPolicy] = useState<{
+    enabled: boolean;
+    mode: 'ALL_PARTNERS' | 'AFTER_DAYS_UNSUBSCRIBED' | 'SPECIFIC_PARTNERS';
+    afterDays: number;
+    allowedUserIds: string[];
+  }>({ enabled: false, mode: 'ALL_PARTNERS', afterDays: 3, allowedUserIds: [] });
+  const [savingTrialPolicy, setSavingTrialPolicy] = useState(false);
+
+  const saveFreeTrialPolicy = async (nextPolicy = freeTrialPolicy) => {
+    setSavingTrialPolicy(true);
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'free_trial_policy', value: nextPolicy }),
+      });
+    } catch {}
+    setSavingTrialPolicy(false);
+  };
   const [notifPermission, setNotifPermission] = useState<string>('default');
   const seenPendingSubIdsRef = useRef<Set<string> | null>(null);
 
@@ -399,6 +419,9 @@ export default function SuperAdminDashboardPage() {
     fetch('/api/subscriptions', { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
+        if (data?.freeTrialPolicy) {
+          setFreeTrialPolicy((prev) => ({ ...prev, ...data.freeTrialPolicy }));
+        }
         if (data?.success && Array.isArray(data.subscriptions)) {
           const pendingOnly = data.subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL');
           const nextIds = new Set<string>(pendingOnly.map((s: any) => String(s.id)));
@@ -3721,6 +3744,108 @@ export default function SuperAdminDashboardPage() {
                     <span>➕ Add New Subscription Plan</span>
                   </button>
                 </div>
+              </div>
+
+              {/* 7-Day Free Trial Super Admin Master Control */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <span>🎁 7-Day Free Trial Control</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${freeTrialPolicy.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}>
+                        {freeTrialPolicy.enabled ? 'ENABLED' : 'HIDDEN BY DEFAULT'}
+                      </span>
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Control who sees the 7-Day Free Trial option on /subscription (one-time per partner).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...freeTrialPolicy, enabled: !freeTrialPolicy.enabled };
+                      setFreeTrialPolicy(next);
+                      saveFreeTrialPolicy(next);
+                    }}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      freeTrialPolicy.enabled
+                        ? 'bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-700'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    }`}
+                  >
+                    {freeTrialPolicy.enabled ? 'Disable 7-Day Trial' : 'Enable 7-Day Trial'}
+                  </button>
+                </div>
+
+                {freeTrialPolicy.enabled && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-800/80 text-xs">
+                    <div>
+                      <label className="text-slate-400 font-bold block mb-1">Visibility Mode</label>
+                      <select
+                        value={freeTrialPolicy.mode}
+                        onChange={(e) => setFreeTrialPolicy((p) => ({ ...p, mode: e.target.value as any }))}
+                        className="w-full p-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-semibold"
+                      >
+                        <option value="ALL_PARTNERS">All Eligible Partners</option>
+                        <option value="AFTER_DAYS_UNSUBSCRIBED">Auto-Show After N Days Unsubscribed</option>
+                        <option value="SPECIFIC_PARTNERS">Specific Selected Partners Only</option>
+                      </select>
+                    </div>
+
+                    {freeTrialPolicy.mode === 'AFTER_DAYS_UNSUBSCRIBED' && (
+                      <div>
+                        <label className="text-slate-400 font-bold block mb-1">Days After Registration</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={90}
+                          value={freeTrialPolicy.afterDays}
+                          onChange={(e) => setFreeTrialPolicy((p) => ({ ...p, afterDays: Math.max(1, Number(e.target.value) || 1) }))}
+                          className="w-full p-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold"
+                        />
+                      </div>
+                    )}
+
+                    {freeTrialPolicy.mode === 'SPECIFIC_PARTNERS' && (
+                      <div className="md:col-span-2">
+                        <label className="text-slate-400 font-bold block mb-1">Select Specific Partners ({freeTrialPolicy.allowedUserIds.length} selected)</label>
+                        <div className="max-h-28 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl p-2 space-y-1">
+                          {registeredUsersList
+                            .filter((u) => u.role !== 'CUSTOMER' && u.role !== 'SUPER_ADMIN')
+                            .map((u) => {
+                              const checked = freeTrialPolicy.allowedUserIds.includes(u.id);
+                              return (
+                                <label key={u.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const ids = e.target.checked
+                                        ? [...freeTrialPolicy.allowedUserIds, u.id]
+                                        : freeTrialPolicy.allowedUserIds.filter((x) => x !== u.id);
+                                      setFreeTrialPolicy((p) => ({ ...p, allowedUserIds: ids }));
+                                    }}
+                                  />
+                                  <span>{u.name} ({u.role})</span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        disabled={savingTrialPolicy}
+                        onClick={() => saveFreeTrialPolicy(freeTrialPolicy)}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingTrialPolicy ? 'Saving...' : 'Save Trial Policy'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 0. CATEGORY PROMOTIONAL FREE REGISTRATION POLICIES (LAUNCH WAIVERS) */}

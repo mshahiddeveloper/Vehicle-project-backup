@@ -46,6 +46,18 @@ export async function GET(req: NextRequest) {
     ]);
 
     let subscriptions: any[] = [];
+    let freeTrialPolicy: any = { enabled: false, mode: 'DISABLED', afterDays: 3, allowedUserIds: [] };
+    let freeTrialUsed = false;
+
+    try {
+      const policyRows = await sql`
+        SELECT value FROM system_settings WHERE key = 'free_trial_policy' LIMIT 1;
+      `;
+      if (policyRows.length > 0 && policyRows[0].value) {
+        freeTrialPolicy = policyRows[0].value;
+      }
+    } catch {}
+
     if (session && isValidUuid(session.id)) {
       const isStaff = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
       subscriptions = isStaff
@@ -65,6 +77,7 @@ export async function GET(req: NextRequest) {
             ORDER BY s.created_at DESC
             LIMIT 20;
           `;
+      freeTrialUsed = subscriptions.some((s: any) => s.promo_code === 'FREE_TRIAL_7D');
     }
 
     return NextResponse.json(
@@ -73,6 +86,8 @@ export async function GET(req: NextRequest) {
         plans,
         paymentMethods,
         subscriptions,
+        freeTrialPolicy,
+        freeTrialUsed,
       },
       { headers: NO_STORE_HEADERS }
     );
@@ -98,10 +113,28 @@ export async function POST(req: NextRequest) {
       return jsonError('Invalid JSON payload.', 400);
     }
 
-    const { planId, planName, promoCode, paymentMode, paymentReference, paymentRef, paymentSlipUrl, slipUrl } =
+    const { planId, planName, planPricePkr, planQuota, isFreeTrial, promoCode, paymentMode, paymentReference, paymentRef, paymentSlipUrl, slipUrl } =
       body as Record<string, unknown>;
 
     const sql = getNeonSqlClient();
+
+    if (isFreeTrial === true) {
+      const alreadyTrial = await sql`
+        SELECT id FROM user_subscriptions
+        WHERE user_id = ${session.id}::uuid AND promo_code = 'FREE_TRIAL_7D'
+        LIMIT 1;
+      `;
+      if (alreadyTrial.length > 0) {
+        return jsonError('You have already availed your one-time 7-Day Free Trial.', 403);
+      }
+      const policyRows = await sql`
+        SELECT value FROM system_settings WHERE key = 'free_trial_policy' LIMIT 1;
+      `.catch(() => []);
+      const policy = policyRows[0]?.value || { enabled: false };
+      if (!policy.enabled) {
+        return jsonError('7-Day Free Trial is currently disabled by Super Admin.', 403);
+      }
+    }
     const cleanPlanName = typeof planName === 'string' ? sanitizePlainText(planName, 120) : '';
     let planRows = isValidUuid(planId)
       ? await sql`
@@ -144,9 +177,19 @@ export async function POST(req: NextRequest) {
     }
 
     const plan = planRows[0];
-    let finalAmount = Number(plan.price_pkr || 0);
+    const requestedPrice = Number(planPricePkr);
+    const requestedQuota = Number(planQuota);
+    const effectivePlanName = cleanPlanName || plan.plan_name;
+    const effectiveQuota = Number.isFinite(requestedQuota) && requestedQuota > 0
+      ? requestedQuota
+      : Number(plan.max_listings_quota || 1);
+    let finalAmount = isFreeTrial === true
+      ? 0
+      : !isValidUuid(planId) && Number.isFinite(requestedPrice) && requestedPrice > 0
+      ? requestedPrice
+      : Number(plan.price_pkr || 0);
     let extraDays = 0;
-    let appliedPromo: string | null = null;
+    let appliedPromo: string | null = isFreeTrial === true ? 'FREE_TRIAL_7D' : null;
     let promoIdToIncrement: string | null = null;
 
     if (promoCode && typeof promoCode === 'string' && promoCode.trim()) {
@@ -209,7 +252,8 @@ export async function POST(req: NextRequest) {
     }
 
     const startedAtVal = isFreeWaiver ? new Date().toISOString() : null;
-    const expiresAtVal = isFreeWaiver ? new Date(Date.now() + totalDays * 86_400_000).toISOString() : null;
+    const effectiveTotalDays = isFreeTrial === true ? 7 : totalDays;
+    const expiresAtVal = isFreeWaiver ? new Date(Date.now() + effectiveTotalDays * 86_400_000).toISOString() : null;
 
     const insertedSub = await sql`
       INSERT INTO user_subscriptions (
@@ -219,14 +263,14 @@ export async function POST(req: NextRequest) {
       ) VALUES (
         ${session.id}::uuid,
         ${plan.id}::uuid,
-        ${plan.plan_name},
+        ${effectivePlanName},
         ${subStatus}::subscription_status_enum,
-        ${Number(plan.max_listings_quota || 1)},
+        ${effectiveQuota},
         0,
         ${finalAmount},
         ${appliedPromo},
-        ${cleanMode},
-        ${cleanRef},
+        ${isFreeTrial === true ? '7-Day Free Trial' : cleanMode},
+        ${isFreeTrial === true ? 'TRIAL-7D-FREE' : cleanRef},
         ${cleanSlip},
         ${startedAtVal}::timestamptz,
         ${expiresAtVal}::timestamptz

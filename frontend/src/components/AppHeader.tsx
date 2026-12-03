@@ -108,6 +108,7 @@ export function AppHeader({
     subId: string;
   } | null>(null);
   const [showExpiryPopup, setShowExpiryPopup] = useState(false);
+  const [showTrialOfferConfetti, setShowTrialOfferConfetti] = useState(false);
   const [claimingFree7Days, setClaimingFree7Days] = useState(false);
 
   useEffect(() => {
@@ -121,6 +122,21 @@ export function AppHeader({
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.success || !Array.isArray(data.subscriptions)) return;
+        const policy = data.freeTrialPolicy;
+        const used = Boolean(data.freeTrialUsed);
+        if (policy?.enabled && !used && typeof window !== 'undefined') {
+          const seenKey = `safarpk_trial_offer_seen_${activeUser.id}`;
+          const eligible =
+            policy.mode === 'ALL_PARTNERS' ||
+            (policy.mode === 'SPECIFIC_PARTNERS' && Array.isArray(policy.allowedUserIds) && policy.allowedUserIds.includes(activeUser.id)) ||
+            (policy.mode === 'AFTER_DAYS_UNSUBSCRIBED' &&
+              !data.subscriptions.some((s: any) => s.status === 'ACTIVE') &&
+              (Date.now() - (activeUser.registeredAt ? new Date(activeUser.registeredAt).getTime() : Date.now())) / 86400000 >= Number(policy.afterDays || 3));
+          if (eligible && !localStorage.getItem(seenKey)) {
+            localStorage.setItem(seenKey, '1');
+            setShowTrialOfferConfetti(true);
+          }
+        }
         const latest = data.subscriptions.find(
           (s: any) => (s.status === 'ACTIVE' || s.status === 'EXPIRED') && s.expires_at
         );
@@ -778,6 +794,37 @@ export function AppHeader({
         </div>
       )}
     </header>
+
+    {/* First-Time Partner 7-Day Free Trial Congratulations Popup with Confetti */}
+    {showTrialOfferConfetti && (
+      <div className="fixed inset-0 z-[10001] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-emerald-400 space-y-4 text-center relative overflow-hidden">
+          <div className="text-4xl animate-bounce">🎊🎉✨</div>
+          <h3 className="font-heading font-black text-xl text-slate-900">
+            Congratulations! You Got 7 Days Free!
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            You have unlocked a complimentary <strong>7-Day Free Trial</strong> on SafarPK. Activate it now on the subscription page to start publishing your listings for Rs. 0!
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <Link
+              href="/subscription"
+              onClick={() => setShowTrialOfferConfetti(false)}
+              className="flex-1 h-11 rounded-xl bg-[#0B6B4F] hover:bg-[#08513C] text-white font-bold text-xs flex items-center justify-center"
+            >
+              🎁 Claim 7-Day Free Trial
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowTrialOfferConfetti(false)}
+              className="h-11 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
 
     {/* Partner-Only Expiry / 7-Day Free Bonus Popup on Page Refresh */}
     {partnerExpiryAlert && showExpiryPopup && (

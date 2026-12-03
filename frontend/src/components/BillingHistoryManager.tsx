@@ -579,9 +579,19 @@ export function BillingHistoryManager({
               ) : (
                 <div>
                   <span className="text-base sm:text-lg font-black text-emerald-400 block mt-0.5">
-                    Rs. {((lastPayment?.amountPaid || currentUser?.subscription?.amountPaid || (role === 'DRIVER' ? 2000 : 12000))).toLocaleString()}
+                    {(() => {
+                      const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
+                      const amt = activeDb !== undefined
+                        ? Number(activeDb.amount_paid_pkr ?? activeDb.price_pkr ?? 0)
+                        : (lastPayment?.amountPaid ?? currentUser?.subscription?.amountPaid ?? 0);
+                      return `Rs. ${amt.toLocaleString()}`;
+                    })()}
                   </span>
-                  <span className="text-[10px] text-slate-400 block">{cycleLabel}</span>
+                  <span className="text-[10px] text-slate-400 block">
+                    {dbSubs.find((s: any) => s.status === 'ACTIVE')?.promo_code === 'FREE_TRIAL_7D'
+                      ? '7-Day Free Trial (No Charge)'
+                      : cycleLabel}
+                  </span>
                 </div>
               )}
             </div>
@@ -604,9 +614,16 @@ export function BillingHistoryManager({
             <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
               <span className="text-[11px] text-slate-400 block font-medium">Payment Channel</span>
               <span className="text-base sm:text-lg font-black text-white block mt-0.5 truncate">
-                {currentUser?.subscription?.isFreePromo ? '100% Promo Waiver' : (lastPayment?.paymentMode || 'Raast Instant')}
+                {(() => {
+                  const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
+                  if (activeDb?.promo_code === 'FREE_TRIAL_7D') return '7-Day Free Trial';
+                  if (currentUser?.subscription?.isFreePromo) return '100% Promo Waiver';
+                  return activeDb?.payment_mode || lastPayment?.paymentMode || 'Bank / Wallet Transfer';
+                })()}
               </span>
-              <span className="text-[10px] text-slate-400 block truncate">Ref: {currentUser?.subscription?.paymentRef || lastPayment?.paymentRef || 'ACTIVE'}</span>
+              <span className="text-[10px] text-slate-400 block truncate">
+                Ref: {dbSubs.find((s: any) => s.status === 'ACTIVE')?.payment_reference || currentUser?.subscription?.paymentRef || lastPayment?.paymentRef || 'ACTIVE'}
+              </span>
             </div>
           </div>
         </div>

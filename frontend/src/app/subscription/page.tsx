@@ -201,6 +201,8 @@ export default function SubscriptionPage() {
   const [successType, setSuccessType] = useState<'trial' | 'paid' | 'pending'>('trial');
   const [validationError, setValidationError] = useState('');
   const [dbSubscriptions, setDbSubscriptions] = useState<any[]>([]);
+  const [freeTrialPolicy, setFreeTrialPolicy] = useState<any>({ enabled: false, mode: 'DISABLED', afterDays: 3, allowedUserIds: [] });
+  const [freeTrialUsed, setFreeTrialUsed] = useState(false);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [subBusyId, setSubBusyId] = useState<string | null>(null);
 
@@ -210,6 +212,8 @@ export default function SubscriptionPage() {
       .then((data) => {
         if (data?.success && Array.isArray(data.subscriptions)) {
           setDbSubscriptions(data.subscriptions);
+          if (data.freeTrialPolicy) setFreeTrialPolicy(data.freeTrialPolicy);
+          if (typeof data.freeTrialUsed === 'boolean') setFreeTrialUsed(data.freeTrialUsed);
           if (typeof window !== 'undefined') {
             const editParam = new URLSearchParams(window.location.search).get('editId');
             if (editParam) {
@@ -226,6 +230,23 @@ export default function SubscriptionPage() {
       })
       .catch(() => {});
   };
+
+  const isTrialEligible = (() => {
+    if (!freeTrialPolicy?.enabled || freeTrialUsed || !activeUser) return false;
+    const mode = freeTrialPolicy.mode || 'ALL_PARTNERS';
+    if (mode === 'ALL_PARTNERS') return true;
+    if (mode === 'SPECIFIC_PARTNERS') {
+      const ids: string[] = Array.isArray(freeTrialPolicy.allowedUserIds) ? freeTrialPolicy.allowedUserIds : [];
+      return ids.includes(activeUser.id);
+    }
+    if (mode === 'AFTER_DAYS_UNSUBSCRIBED') {
+      if (dbSubscriptions.some((s: any) => s.status === 'ACTIVE')) return false;
+      const regAt = activeUser.registeredAt ? new Date(activeUser.registeredAt).getTime() : Date.now();
+      const daysSince = (Date.now() - regAt) / (1000 * 60 * 60 * 24);
+      return daysSince >= Number(freeTrialPolicy.afterDays || 3);
+    }
+    return false;
+  })();
 
   const handleDeletePendingSub = async (id: string) => {
     setSubBusyId(id);
@@ -321,8 +342,8 @@ export default function SubscriptionPage() {
     }
   };
 
-  // 1-Click Instant 7-Day Free Trial Activation
-  const handleActivateTrial = (planToActivate?: PlanDefinition) => {
+  // 1-Click Instant 7-Day Free Trial Activation (Only when enabled & eligible per Super Admin)
+  const handleActivateTrial = async (planToActivate?: PlanDefinition) => {
     const p = planToActivate || currentPlan;
     const u = getActiveUser();
 
@@ -330,6 +351,36 @@ export default function SubscriptionPage() {
       window.location.href = '/login?redirect=/subscription';
       return;
     }
+
+    setValidationError('');
+    setIsSubmitting(true);
+    try {
+      const apiRes = await fetch('/api/subscriptions', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: p.id,
+          planName: `${p.name} (7-Day Free Trial)`,
+          planPricePkr: 0,
+          planQuota: p.quota,
+          isFreeTrial: true,
+        }),
+      });
+      const apiData = await apiRes.json().catch(() => null);
+      if (!apiRes.ok || !apiData?.success) {
+        setValidationError(apiData?.error || 'Could not activate 7-Day Free Trial.');
+        setIsSubmitting(false);
+        return;
+      }
+      setFreeTrialUsed(true);
+      loadMySubscriptions();
+    } catch {
+      setValidationError('Network error while activating 7-Day Free Trial.');
+      setIsSubmitting(false);
+      return;
+    }
+    setIsSubmitting(false);
 
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + 7);
@@ -421,6 +472,8 @@ export default function SubscriptionPage() {
             : {
                 planId: currentPlan.id,
                 planName: currentPlan.name,
+                planPricePkr: finalTotal,
+                planQuota: currentPlan.quota,
                 promoCode: appliedPromo?.code || undefined,
                 paymentMode: modeLabel,
                 paymentReference: refToSave,
@@ -1194,14 +1247,17 @@ export default function SubscriptionPage() {
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleActivateTrial()}
-                className="w-full h-11 px-4 rounded-xl bg-white border border-[#0B6B4F] text-[#0B6B4F] font-black text-xs flex items-center justify-center gap-1.5 hover:bg-[#E9F3EE] transition cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5 fill-[#0B6B4F]" />
-                <span>Or Start 7-Day Free Trial</span>
-              </button>
+              {isTrialEligible && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handleActivateTrial()}
+                  className="w-full h-11 px-4 rounded-xl bg-white border border-[#0B6B4F] text-[#0B6B4F] font-black text-xs flex items-center justify-center gap-1.5 hover:bg-[#E9F3EE] transition cursor-pointer disabled:opacity-60"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-[#0B6B4F]" />
+                  <span>Or Start 7-Day Free Trial</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>
