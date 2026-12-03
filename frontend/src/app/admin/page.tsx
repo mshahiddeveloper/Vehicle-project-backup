@@ -145,7 +145,7 @@ import {
 
 export default function SuperAdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding'
+    'overview' | 'system' | 'services' | 'listings' | 'plans' | 'promocodes' | 'promotions' | 'featured' | 'doc_rules' | 'directory' | 'analytics' | 'leads' | 'bookings' | 'tickets' | 'subscription_leads' | 'agents' | 'stealthAudit' | 'legal' | 'countries' | 'branding'
   >('overview');
 
   const hasSyncedAdminTabRef = useRef(false);
@@ -360,6 +360,50 @@ export default function SuperAdminDashboardPage() {
   const [dbDirectoryUsers, setDbDirectoryUsers] = useState<any[]>([]);
   const [isRefreshingDirectory, setIsRefreshingDirectory] = useState(false);
   const [expandedListingDetailId, setExpandedListingDetailId] = useState<string | null>(null);
+  const [dbBookings, setDbBookings] = useState<any[]>([]);
+  const [dbTickets, setDbTickets] = useState<any[]>([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [loadingTickets, setLoadingTickets] = useState(false);
+
+  const loadDbBookings = async () => {
+    setLoadingBookings(true);
+    try {
+      const res = await fetch(`/api/bookings?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.bookings)) {
+        setDbBookings(data.bookings);
+      }
+    } catch {}
+    setLoadingBookings(false);
+  };
+
+  const loadDbTickets = async () => {
+    setLoadingTickets(true);
+    try {
+      const res = await fetch(`/api/tickets?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.tickets)) {
+        setDbTickets(data.tickets);
+      }
+    } catch {}
+    setLoadingTickets(false);
+  };
+
+  const handleUpdateTicketStatus = async (ticketId: string, status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED') => {
+    try {
+      const res = await fetch('/api/tickets', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticketId, status }),
+      });
+      if (res.ok) {
+        setDbTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status } : t)));
+        setAdminNotice(`✅ Ticket status updated to ${status}`);
+        setTimeout(() => setAdminNotice(null), 3000);
+      }
+    } catch {}
+  };
 
   const loadDbDirectoryUsers = async () => {
     setIsRefreshingDirectory(true);
@@ -533,6 +577,8 @@ export default function SuperAdminDashboardPage() {
     loadDbPendingListings();
     loadDbApprovalHistory();
     loadDbDirectoryUsers();
+    loadDbBookings();
+    loadDbTickets();
     const timer = setInterval(() => {
       loadDbPendingSubs();
       loadDbPendingListings();
@@ -2309,6 +2355,18 @@ export default function SuperAdminDashboardPage() {
                 label: 'Leads & click activity',
                 icon: BarChart3,
                 badge: leadsList.length,
+              },
+              {
+                id: 'bookings',
+                label: 'Booking requests',
+                icon: Calendar,
+                badge: dbBookings.length,
+              },
+              {
+                id: 'tickets',
+                label: 'Complaints & tickets',
+                icon: AlertCircle,
+                badge: dbTickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length,
               },
               {
                 id: 'subscription_leads',
@@ -5664,6 +5722,148 @@ export default function SuperAdminDashboardPage() {
                     </div>
                   ))}
               </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB: BOOKING REQUESTS (LIVE NEON DB)                                      */}
+          {/* ========================================================================= */}
+          {activeTab === 'bookings' && (
+            <div className="bg-slate-900/80 rounded-3xl border border-slate-800 p-6 space-y-5 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                <div>
+                  <h3 className="font-extrabold text-base text-white">Booking Requests ({dbBookings.length})</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Real-time rental &amp; service booking requests stored in Neon DB.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={loadingBookings}
+                  onClick={loadDbBookings}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  {loadingBookings ? '↻ Refreshing...' : '↻ Refresh Bookings'}
+                </button>
+              </div>
+
+              {dbBookings.length === 0 ? (
+                <div className="p-8 text-center bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                  No booking requests recorded in Neon DB yet.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {dbBookings.map((b: any) => (
+                    <div key={b.id} className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-amber-300">{b.booking_reference || b.id?.slice(0, 8)}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300">
+                            {b.service_type || 'RENTAL'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            b.booking_status === 'CONFIRMED' || b.booking_status === 'COMPLETED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : b.booking_status === 'CANCELLED'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                          }`}>
+                            {b.booking_status || 'PENDING'}
+                          </span>
+                        </div>
+                        <p className="text-slate-300">
+                          Pickup: <strong className="text-white">{b.pickup_location || 'N/A'}</strong> · Amount:{' '}
+                          <strong className="text-emerald-400">PKR {Number(b.total_amount_pkr || 0).toLocaleString()}</strong>
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          Created: {b.created_at ? new Date(b.created_at).toLocaleString() : 'N/A'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB: COMPLAINTS & SUPPORT TICKETS (LIVE NEON DB)                          */}
+          {/* ========================================================================= */}
+          {activeTab === 'tickets' && (
+            <div className="bg-slate-900/80 rounded-3xl border border-slate-800 p-6 space-y-5 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                <div>
+                  <h3 className="font-extrabold text-base text-white">Complaints &amp; Support Tickets ({dbTickets.length})</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Customer &amp; partner complaints, disputes, and support tickets from Neon DB.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={loadingTickets}
+                  onClick={loadDbTickets}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  {loadingTickets ? '↻ Refreshing...' : '↻ Refresh Tickets'}
+                </button>
+              </div>
+
+              {dbTickets.length === 0 ? (
+                <div className="p-8 text-center bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                  No support tickets or complaints in Neon DB right now.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {dbTickets.map((t: any) => (
+                    <div key={t.id} className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-sm text-white">{t.subject || 'Support Ticket'}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            t.status === 'RESOLVED' || t.status === 'CLOSED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : t.status === 'IN_PROGRESS'
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                          }`}>
+                            {t.status || 'OPEN'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300">
+                            {t.priority || 'MEDIUM'} · {t.category || 'GENERAL'}
+                          </span>
+                        </div>
+                        <p className="text-slate-300">
+                          From: <strong className="text-white">{t.user_name || t.reporter_name || 'User'}</strong> ({t.user_phone || t.reporter_phone || 'N/A'})
+                        </p>
+                        {t.description && <p className="text-slate-400">{t.description}</p>}
+                        <p className="text-[11px] text-slate-500">
+                          Created: {t.created_at ? new Date(t.created_at).toLocaleString() : 'N/A'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {t.status !== 'IN_PROGRESS' && t.status !== 'RESOLVED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateTicketStatus(t.id, 'IN_PROGRESS')}
+                            className="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold cursor-pointer"
+                          >
+                            Mark In Progress
+                          </button>
+                        )}
+                        {t.status !== 'RESOLVED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateTicketStatus(t.id, 'RESOLVED')}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                          >
+                            ✓ Mark Resolved
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

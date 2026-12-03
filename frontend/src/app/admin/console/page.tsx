@@ -75,34 +75,61 @@ export default function AdminConsolePage() {
     }
   }, []);
 
-  // Live dynamic counts
-  const users = useMemo(() => {
-    try {
-      return getAllRegisteredUsers();
-    } catch (e) {
-      return [];
-    }
+  // Live dynamic data from Neon DB
+  const [overviewData, setOverviewData] = useState<any>(null);
+  const [ticketsList, setTicketsList] = useState<any[]>([]);
+  const [agentsList, setAgentsList] = useState<any[]>([]);
+  const [loadingConsole, setLoadingConsole] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch(`/api/admin/overview?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`/api/tickets?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch(`/api/admin/agents?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([ov, tk, ag]) => {
+      if (!active) return;
+      if (ov?.success) setOverviewData(ov);
+      if (tk?.success && Array.isArray(tk.tickets)) setTicketsList(tk.tickets);
+      if (ag?.success && Array.isArray(ag.agents)) setAgentsList(ag.agents);
+      setLoadingConsole(false);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const users = useMemo(() => (Array.isArray(overviewData?.users) ? overviewData.users : []), [overviewData]);
+  const vehicles = useMemo(() => (Array.isArray(overviewData?.vehicles) ? overviewData.vehicles : []), [overviewData]);
+  const drivers = useMemo(() => (Array.isArray(overviewData?.drivers) ? overviewData.drivers : []), [overviewData]);
+  const shuttles = useMemo(() => (Array.isArray(overviewData?.shuttles) ? overviewData.shuttles : []), [overviewData]);
+  const movers = useMemo(() => (Array.isArray(overviewData?.movers) ? overviewData.movers : []), [overviewData]);
+  const bookings = useMemo(() => (Array.isArray(overviewData?.bookings) ? overviewData.bookings : []), [overviewData]);
+  const leads = useMemo(() => (Array.isArray(overviewData?.leads) ? overviewData.leads : []), [overviewData]);
+  const promoCodes = useMemo(() => (Array.isArray(overviewData?.promoCodes) ? overviewData.promoCodes : []), [overviewData]);
+  const subscriptions = useMemo(() => (Array.isArray(overviewData?.subscriptions) ? overviewData.subscriptions : []), [overviewData]);
 
   const pendingPayments = useMemo(() => {
-    return users.filter((u) => u.subscription?.status === 'PENDING_APPROVAL').length;
-  }, [users]);
+    return subscriptions.filter((s: any) => s.status === 'PENDING_APPROVAL').length;
+  }, [subscriptions]);
 
-  const leads = useMemo(() => {
-    try {
-      return getAllLeads();
-    } catch (e) {
-      return [];
-    }
-  }, []);
+  const pendingListingsCount = useMemo(() => {
+    return vehicles.filter((v: any) => (v.approval_status || v.moderation_status) === 'PENDING_APPROVAL').length;
+  }, [vehicles]);
 
-  const promoCodes = useMemo(() => {
-    try {
-      return getStoredPromoCodes();
-    } catch (e) {
-      return [];
-    }
-  }, []);
+  const openTicketsCount = useMemo(() => {
+    return ticketsList.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
+  }, [ticketsList]);
+
+  const activeAgentsCount = useMemo(() => {
+    return agentsList.filter((a: any) => a.is_active !== false).length;
+  }, [agentsList]);
 
   const groups: ConsoleGroup[] = useMemo(() => [
     {
@@ -137,7 +164,7 @@ export default function AdminConsolePage() {
           desc: 'All registered and guest customer profiles, trip history, and active bookings',
           href: '/admin?tab=directory&role=CUSTOMER',
           icon: Users,
-          badge: `${users.filter((u) => u.role === 'CUSTOMER').length || 612}`,
+          badge: loadingConsole ? '...' : `${users.filter((u: any) => u.role === 'CUSTOMER').length}`,
           badgeColor: 'blue',
         },
         {
@@ -146,7 +173,7 @@ export default function AdminConsolePage() {
           desc: 'Fleet owners, private hosts, drivers, shuttles and movers with plan extension',
           href: '/admin?tab=directory&role=LISTER',
           icon: Building,
-          badge: `${users.filter((u) => u.role !== 'CUSTOMER' && u.role !== 'AGENT' && u.role !== 'SUPER_ADMIN').length || 230}`,
+          badge: loadingConsole ? '...' : `${users.filter((u: any) => ['LISTER', 'DRIVER', 'PROVIDER'].includes(u.role)).length}`,
           badgeColor: 'emerald',
         },
         {
@@ -155,14 +182,14 @@ export default function AdminConsolePage() {
           desc: 'Support agents, daily activity log, before/after diffs, and desk access toggles',
           href: '/admin/agents',
           icon: Headphones,
-          badge: '3 Active',
+          badge: loadingConsole ? '...' : `${activeAgentsCount} Active`,
           badgeColor: 'amber',
         },
         {
           id: 'roles',
           label: 'Roles & permissions',
           desc: 'Master permission matrix and granular capability assignments per staff agent',
-          href: '/admin?tab=agents',
+          href: '/admin/agents',
           icon: ShieldCheck,
         },
       ],
@@ -174,11 +201,11 @@ export default function AdminConsolePage() {
         {
           id: 'verification',
           label: 'Verification queue',
-          desc: 'Approve or reject CNIC, driving licence, vehicle registration, and business NTN',
-          href: '/admin?tab=directory&filter=verification',
+          desc: 'Approve or reject CNIC, driving licence, vehicle registration, and pending listings',
+          href: '/admin?tab=approvals',
           icon: FileCheck,
-          badge: `${users.filter((u) => u.subscription?.status === 'PENDING_APPROVAL' || !u.phoneVerified).length || 7} waiting`,
-          badgeColor: 'red',
+          badge: loadingConsole ? '...' : `${pendingListingsCount + pendingPayments} waiting`,
+          badgeColor: pendingListingsCount + pendingPayments > 0 ? 'red' : 'emerald',
         },
         {
           id: 'listings',
@@ -186,29 +213,35 @@ export default function AdminConsolePage() {
           desc: 'Inspect, verify, edit rates, pause, or remove live car rental advertisements',
           href: '/admin?tab=listings',
           icon: Car,
-          badge: 'Live',
+          badge: loadingConsole ? 'Live' : `${vehicles.length} total`,
           badgeColor: 'emerald',
         },
         {
           id: 'drivers',
           label: 'Driver profiles',
           desc: 'Commercial captain profiles, background checks, police certificate status and duty rates',
-          href: '/admin?tab=listings&cat=driver',
+          href: '/admin?tab=directory&role=DRIVER',
           icon: Users,
+          badge: loadingConsole ? undefined : `${users.filter((u: any) => u.role === 'DRIVER').length + drivers.length}`,
+          badgeColor: 'blue',
         },
         {
           id: 'shuttles',
           label: 'Pick & drop routes',
           desc: 'Commuter corridors, corridor stops, seat allocation progress, and monthly vanpools',
-          href: '/admin?tab=listings&cat=shuttle',
+          href: '/admin?tab=directory&role=PICK_AND_DROP',
           icon: Navigation,
+          badge: loadingConsole ? undefined : `${users.filter((u: any) => u.role === 'PROVIDER' && u.provider_subtype === 'PICK_AND_DROP').length + shuttles.length}`,
+          badgeColor: 'blue',
         },
         {
           id: 'movers',
           label: 'Moving companies',
           desc: 'Shehzore, Mazda, and container fleets, helper pricing, and cargo relocation inquiries',
-          href: '/admin?tab=listings&cat=mover',
+          href: '/admin?tab=directory&role=SHIFTING',
           icon: Truck,
+          badge: loadingConsole ? undefined : `${users.filter((u: any) => u.role === 'PROVIDER' && u.provider_subtype === 'COMMERCIAL_CARGO').length + movers.length}`,
+          badgeColor: 'blue',
         },
       ],
     },
@@ -229,24 +262,26 @@ export default function AdminConsolePage() {
           desc: 'Real-time stream of customer clicks, dialed calls, and WhatsApp requests with proof',
           href: '/admin?tab=leads',
           icon: Radio,
-          badge: `${leads.length || 1840} logged`,
+          badge: loadingConsole ? '...' : `${leads.length} logged`,
           badgeColor: 'blue',
         },
         {
           id: 'bookings',
           label: 'Booking requests',
           desc: 'Inbound booking requests, WhatsApp delivery confirmation, and rental status',
-          href: '/admin?tab=leads&type=REQUEST',
+          href: '/admin?tab=bookings',
           icon: Calendar,
+          badge: loadingConsole ? undefined : `${bookings.length}`,
+          badgeColor: 'blue',
         },
         {
           id: 'complaints',
           label: 'Complaints & tickets',
           desc: 'Customer and lister dispute tickets, resolution notes, and agent thread',
-          href: '/admin?tab=subscription_leads',
+          href: '/admin?tab=tickets',
           icon: AlertCircle,
-          badge: '4 open',
-          badgeColor: 'amber',
+          badge: loadingConsole ? '...' : `${openTicketsCount} open`,
+          badgeColor: openTicketsCount > 0 ? 'amber' : 'emerald',
         },
         {
           id: 'promotions',
@@ -272,10 +307,10 @@ export default function AdminConsolePage() {
           id: 'payments',
           label: 'Payments to approve',
           desc: 'Verify manual bank transfers, EasyPaisa, JazzCash transaction IDs, and receipts',
-          href: '/admin?tab=plans&filter=PENDING',
+          href: '/admin?tab=approvals',
           icon: CreditCard,
-          badge: pendingPayments > 0 ? `${pendingPayments} waiting` : '18 waiting',
-          badgeColor: 'red',
+          badge: loadingConsole ? '...' : `${pendingPayments} waiting`,
+          badgeColor: pendingPayments > 0 ? 'red' : 'emerald',
         },
         {
           id: 'promocodes',
@@ -283,7 +318,7 @@ export default function AdminConsolePage() {
           desc: 'Create and manage % off, Rs. off, and Extra Time codes with live preview',
           href: '/admin?tab=promocodes',
           icon: Tag,
-          badge: `${promoCodes.length || 7} active`,
+          badge: loadingConsole ? '...' : `${promoCodes.filter((p: any) => p.is_active !== false).length} active`,
           badgeColor: 'emerald',
         },
         {
@@ -379,7 +414,7 @@ export default function AdminConsolePage() {
         },
       ],
     },
-  ], [users, pendingPayments, leads, promoCodes]);
+  ], [users, vehicles, drivers, shuttles, movers, bookings, leads, promoCodes, pendingPayments, pendingListingsCount, openTicketsCount, activeAgentsCount, loadingConsole]);
 
   const filteredGroups = useMemo(() => {
     if (!searchQuery.trim()) return groups;
@@ -450,7 +485,7 @@ export default function AdminConsolePage() {
               <Users className="w-4 h-4 text-blue-400" />
               <span>Users</span>
             </div>
-            <span className="text-[10px] text-slate-400">{users.length || 842}</span>
+            <span className="text-[10px] text-slate-400">{loadingConsole ? '...' : users.length}</span>
           </Link>
 
           <Link
@@ -461,11 +496,11 @@ export default function AdminConsolePage() {
               <Radio className="w-4 h-4 text-purple-400" />
               <span>Leads & clicks</span>
             </div>
-            <span className="text-[10px] text-slate-400">{leads.length || 1840}</span>
+            <span className="text-[10px] text-slate-400">{loadingConsole ? '...' : leads.length}</span>
           </Link>
 
           <Link
-            href="/admin?tab=plans"
+            href="/admin?tab=approvals"
             className="w-full flex items-center justify-between h-9 px-3 rounded-xl font-medium text-xs text-slate-300 hover:text-white hover:bg-white/6 transition"
           >
             <div className="flex items-center gap-2.5">
@@ -487,7 +522,7 @@ export default function AdminConsolePage() {
               <Tag className="w-4 h-4 text-emerald-400" />
               <span>Promo codes</span>
             </div>
-            <span className="text-[10px] text-slate-400">{promoCodes.length || 7}</span>
+            <span className="text-[10px] text-slate-400">{loadingConsole ? '...' : promoCodes.length}</span>
           </Link>
 
           <Link
@@ -498,7 +533,7 @@ export default function AdminConsolePage() {
               <Headphones className="w-4 h-4 text-rose-400" />
               <span>Staff agents</span>
             </div>
-            <span className="text-[10px] text-slate-400">3</span>
+            <span className="text-[10px] text-slate-400">{loadingConsole ? '...' : agentsList.length}</span>
           </Link>
 
           <Link
