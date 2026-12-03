@@ -12,7 +12,7 @@ import {
   PauseCircle,
   Check,
 } from 'lucide-react';
-import { RegisteredUser } from '@/data/userAuth';
+import { RegisteredUser, getActiveUser } from '@/data/userAuth';
 import {
   AppNotification,
   syncDynamicProfileNotifications,
@@ -23,14 +23,21 @@ import {
 } from '@/data/notifications';
 
 interface NotificationBellButtonProps {
-  activeUser: RegisteredUser | null;
+  activeUser?: RegisteredUser | null;
 }
 
-export function NotificationBellButton({ activeUser }: NotificationBellButtonProps) {
+export function NotificationBellButton({ activeUser: propUser }: NotificationBellButtonProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [resolvedUser, setResolvedUser] = useState<RegisteredUser | null>(propUser ?? null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setResolvedUser(propUser ?? getActiveUser());
+  }, [propUser]);
+
+  const activeUser = propUser ?? resolvedUser;
 
   const refreshNotifications = () => {
     if (!activeUser) {
@@ -102,30 +109,50 @@ export function NotificationBellButton({ activeUser }: NotificationBellButtonPro
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  const markAllReadEverywhere = () => {
+    if (!activeUser) return;
+    markAllNotificationsRead(activeUser.id);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    fetch('/api/notifications', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true }),
+    }).catch(() => {});
+  };
+
   const handleToggle = () => {
     if (!activeUser) {
       router.push('/login');
       return;
     }
-    if (!open) {
-      setNotifications(syncDynamicProfileNotifications(activeUser));
+    const nextOpen = !open;
+    setOpen(nextOpen);
+    if (nextOpen) {
+      // Mark all viewed notifications as read immediately so unread badge clears and only NEW notifications appear unread next time
+      markAllReadEverywhere();
     }
-    setOpen((prev) => !prev);
   };
 
   const handleItemClick = (n: AppNotification) => {
     if (activeUser) {
       markNotificationRead(activeUser.id, n.id);
-      setNotifications(getUserNotifications(activeUser.id));
+      setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item)));
+      if (/^[0-9a-f-]{36}$/i.test(String(n.id))) {
+        fetch('/api/notifications', {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: n.id }),
+        }).catch(() => {});
+      }
     }
     setOpen(false);
     router.push(n.linkUrl || '/');
   };
 
   const handleMarkAll = () => {
-    if (!activeUser) return;
-    markAllNotificationsRead(activeUser.id);
-    setNotifications(getUserNotifications(activeUser.id));
+    markAllReadEverywhere();
   };
 
   const getIcon = (type: AppNotification['type']) => {

@@ -439,9 +439,10 @@ export async function PATCH(req: NextRequest) {
         const subRows = await sql`
           UPDATE user_subscriptions
           SET
-            status = 'ACTIVE',
+            status = 'ACTIVE'::subscription_status_enum,
             expires_at = COALESCE(GREATEST(expires_at, NOW()), NOW()) + (${days} * INTERVAL '1 day'),
-            approved_at = COALESCE(approved_at, NOW()),
+            started_at = COALESCE(started_at, NOW()),
+            approved_by = COALESCE(approved_by, ${isValidUuid(session.id) ? session.id : null}::uuid),
             updated_at = NOW()
           WHERE id = ${existingSub[0].id}::uuid
           RETURNING *;
@@ -449,21 +450,27 @@ export async function PATCH(req: NextRequest) {
         extendedSubscription = subRows[0] || null;
       } else {
         const defaultQuota = updated[0].role === 'DRIVER' ? 2 : 10;
+        const fallbackPlanRows = await sql`
+          SELECT id FROM subscription_plans ORDER BY price_pkr ASC LIMIT 1;
+        `.catch(() => []);
+        const fallbackPlanId = fallbackPlanRows[0]?.id || null;
         const subRows = await sql`
           INSERT INTO user_subscriptions (
-            user_id, plan_name, max_quota, amount_paid_pkr, payment_mode,
-            payment_reference, status, started_at, expires_at, approved_at
+            user_id, plan_id, plan_name, max_quota, current_used_quota, amount_paid_pkr, payment_mode,
+            payment_reference, status, started_at, expires_at, approved_by
           ) VALUES (
             ${targetId}::uuid,
+            ${fallbackPlanId}::uuid,
             'Complimentary Extended Pass',
             ${defaultQuota},
             0,
+            0,
             'Super Admin Extension',
             ${`EXT-${Date.now().toString().slice(-6)}`},
-            'ACTIVE',
+            'ACTIVE'::subscription_status_enum,
             NOW(),
             NOW() + (${days} * INTERVAL '1 day'),
-            NOW()
+            ${isValidUuid(session.id) ? session.id : null}::uuid
           )
           RETURNING *;
         `;
@@ -471,13 +478,14 @@ export async function PATCH(req: NextRequest) {
       }
 
       await sql`
-        INSERT INTO notifications (user_id, type, title, message, link_url)
+        INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
         VALUES (
           ${targetId}::uuid,
           'SUBSCRIPTION_EXTENDED',
-          ${`Subscription Extended (+${days} Days)`},
-          ${`Your SafarPK partner plan has been extended by ${days} days (${cleanReason}).`},
-          '/subscription'
+          ${`🎉 Congratulations! +${days} Free Days Extended`},
+          ${`Great news! Super Admin extended your SafarPK plan by +${days} days (${cleanReason}). Enjoy uninterrupted listings!`},
+          '/subscription',
+          FALSE
         );
       `.catch(() => { });
     }
@@ -493,7 +501,10 @@ export async function PATCH(req: NextRequest) {
     }).catch(() => { });
 
     return NextResponse.json({ success: true, user: updated[0], subscription: extendedSubscription }, { headers: NO_STORE_HEADERS });
-  } catch (error) {
+  } catch (error: any) {
+    if (session.role === 'SUPER_ADMIN') {
+      return jsonError(`Failed to update user: ${error?.message ? String(error.message).slice(0, 200) : 'DB error'}`, 500);
+    }
     return safeApiError(error, 'Failed to update user.');
   }
 }

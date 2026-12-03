@@ -56,6 +56,7 @@ import {
   DriverBooking,
 } from '@/data/driverBookings';
 import { MobileNavBar } from '@/components/MobileNavBar';
+import { SubscriptionExtensionCelebration } from '@/components/SubscriptionExtensionCelebration';
 import { DashboardStoreWidget } from '@/components/DashboardStoreWidget';
 import { isDocActiveForRole, isDocMandatoryForRole } from '@/data/docRules';
 import {
@@ -874,6 +875,7 @@ function DriverDashboardContent() {
 
         {/* Canvas */}
         <main className="lg:col-span-3 space-y-6">
+          <SubscriptionExtensionCelebration />
           {/* DRIVER SUBSCRIPTION PROMOTIONAL BANNER */}
           {currentUser && (!currentUser.subscription || currentUser.subscription.status === 'UNSUBSCRIBED') && (
             <div className="p-4 bg-gradient-to-r from-amber-500/10 via-sky-500/10 to-amber-500/10 border-2 border-sky-600/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">

@@ -41,6 +41,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { MobileNavBar } from '@/components/MobileNavBar';
+import { SubscriptionExtensionCelebration } from '@/components/SubscriptionExtensionCelebration';
 import { MobilePullToRefresh } from '@/components/MobilePullToRefresh';
 import { OfflineStatusBanner } from '@/components/OfflineStatusBanner';
 import { API_BASE, formatPKR, maskCnic, maskLicense, maskPhone } from '@/lib/api';
@@ -1506,6 +1507,7 @@ export default function ListerDashboardPage() {
 
         {/* Tab Canvas */}
         <main className="lg:col-span-3 space-y-6">
+          <SubscriptionExtensionCelebration />
           {/* SUBSCRIPTION GATEWAY & PROMOTIONAL BANNER */}
           {currentUser && (!currentUser.subscription || currentUser.subscription.status === 'UNSUBSCRIBED') && (
             <div className="p-4 bg-gradient-to-r from-amber-500/10 via-emerald-500/10 to-amber-500/10 border-2 border-emerald-600/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">

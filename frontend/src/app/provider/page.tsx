@@ -54,6 +54,7 @@ import {
   syncSubscriptionExpiries,
 } from '@/data/userAuth';
 import { MobileNavBar } from '@/components/MobileNavBar';
+import { SubscriptionExtensionCelebration } from '@/components/SubscriptionExtensionCelebration';
 import { MobilePullToRefresh } from '@/components/MobilePullToRefresh';
 import { OfflineStatusBanner } from '@/components/OfflineStatusBanner';
 import { DashboardStoreWidget } from '@/components/DashboardStoreWidget';
@@ -1475,6 +1476,7 @@ export default function ServiceProviderDashboardPage() {
 
         {/* Canvas */}
         <main className="lg:col-span-3 space-y-6">
+          <SubscriptionExtensionCelebration />
           {saveNotice && (
             <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-900 text-xs font-bold flex items-center justify-between shadow-2xs">
               <span>{saveNotice}</span>

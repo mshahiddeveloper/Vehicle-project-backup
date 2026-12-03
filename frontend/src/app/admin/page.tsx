@@ -253,6 +253,7 @@ export default function SuperAdminDashboardPage() {
   const [quickExtendSearch, setQuickExtendSearch] = useState('');
   const [overviewPartnerSearch, setOverviewPartnerSearch] = useState('');
   const [extendBusy, setExtendBusy] = useState(false);
+  const [extendFeedback, setExtendFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Live Neon DB Agents & Promos
   const [dbAgents, setDbAgents] = useState<any[]>([]);
@@ -320,6 +321,7 @@ export default function SuperAdminDashboardPage() {
 
   const handleExtendPlan = async (user: any, days: number, reason: string) => {
     setExtendBusy(true);
+    setExtendFeedback(null);
     try {
       const res = await fetch('/api/admin/users', {
         method: 'PATCH',
@@ -333,15 +335,19 @@ export default function SuperAdminDashboardPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
-        setAdminNotice(`⚠️ ${data?.error || 'Failed to extend subscription in Neon DB.'}`);
-        setTimeout(() => setAdminNotice(null), 4000);
+        const errMsg = data?.error || 'Failed to extend subscription in Neon DB.';
+        setExtendFeedback({ type: 'err', text: `⚠️ ${errMsg}` });
+        setAdminNotice(`⚠️ ${errMsg}`);
+        setTimeout(() => setAdminNotice(null), 5000);
         setExtendBusy(false);
         return;
       }
       await loadDbDirectoryUsers();
       await loadDbPendingSubs();
       const displayName = user.business_name || user.businessName || user.full_name || user.name || 'Partner';
-      setAdminNotice(`✅ Plan extended by ${days} days for ${displayName} in Neon DB!`);
+      const okMsg = `✅ Extended ${displayName}'s plan by +${days} days in Neon DB & sent celebration notification!`;
+      setExtendFeedback({ type: 'ok', text: okMsg });
+      setAdminNotice(okMsg);
       if (extendNotifyWhatsApp && user.phone) {
         const text = encodeURIComponent(
           `Assalam-o-Alaikum ${user.full_name || user.name},\nYour SafarPK subscription plan has been extended by ${days} days (${reason}). Thank you for partnering with SafarPK!`
@@ -352,7 +358,9 @@ export default function SuperAdminDashboardPage() {
       }
       setExtendModalUser(null);
       setTimeout(() => setAdminNotice(null), 5000);
+      setTimeout(() => setExtendFeedback(null), 6000);
     } catch {
+      setExtendFeedback({ type: 'err', text: '⚠️ Network error while extending subscription.' });
       setAdminNotice('⚠️ Network error while extending subscription.');
       setTimeout(() => setAdminNotice(null), 4000);
     }
@@ -3043,15 +3051,19 @@ export default function SuperAdminDashboardPage() {
         {/* Main Canvas */}
         <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full">
           {adminNotice && (
-            <div className="p-4 bg-[#E9F3EE] border border-[#0B6B4F]/40 text-[#08513C] rounded-2xl text-xs font-bold flex items-center justify-between shadow-xs">
+            <div className={`fixed top-4 right-4 z-[9999] max-w-md p-4 rounded-2xl text-xs font-bold flex items-center justify-between gap-3 shadow-2xl border ${
+              adminNotice.includes('⚠️') || adminNotice.toLowerCase().includes('failed')
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : 'bg-[#E9F3EE] border-[#0B6B4F]/50 text-[#08513C]'
+            }`}>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-black">✓</span>
+                <span className="text-sm font-black">{adminNotice.includes('⚠️') ? '⚠️' : '✓'}</span>
                 <span>{adminNotice}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setAdminNotice(null)}
-                className="text-[#0B6B4F] hover:text-[#08513C] cursor-pointer font-bold"
+                className="opacity-70 hover:opacity-100 cursor-pointer font-bold shrink-0"
               >
                 ✕
               </button>
@@ -3490,6 +3502,15 @@ export default function SuperAdminDashboardPage() {
                       {extendBusy ? 'Extending...' : 'Extend Plan Now'}
                     </button>
                   </div>
+                  {extendFeedback && (
+                    <div className={`p-2.5 rounded-xl text-xs font-bold ${
+                      extendFeedback.type === 'err'
+                        ? 'bg-rose-500/20 border border-rose-300/50 text-rose-100'
+                        : 'bg-white/20 border border-emerald-200/50 text-white'
+                    }`}>
+                      {extendFeedback.text}
+                    </div>
+                  )}
                 </div>
 
                 {/* Page 42: Needs Your Attention Approvals Queue (Live Neon DB) */}
