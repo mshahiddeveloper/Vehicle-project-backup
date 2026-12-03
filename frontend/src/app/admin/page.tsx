@@ -357,9 +357,28 @@ export default function SuperAdminDashboardPage() {
   });
 
   // Country Specific Verification & Document Upload Rules
+  const [dbDirectoryUsers, setDbDirectoryUsers] = useState<any[]>([]);
+  const [isRefreshingDirectory, setIsRefreshingDirectory] = useState(false);
+  const [expandedListingDetailId, setExpandedListingDetailId] = useState<string | null>(null);
+
+  const loadDbDirectoryUsers = async () => {
+    setIsRefreshingDirectory(true);
+    try {
+      const res = await fetch(`/api/admin/users?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.users)) {
+        setDbDirectoryUsers(data.users);
+      }
+    } catch {}
+    setIsRefreshingDirectory(false);
+  };
+
   const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
+  const [dbApprovedSubs, setDbApprovedSubs] = useState<any[]>([]);
   const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
-  const [approvalsSubTab, setApprovalsSubTab] = useState<'subscriptions' | 'listings'>('subscriptions');
+  const [dbApprovedListings, setDbApprovedListings] = useState<any[]>([]);
+  const [dbRejectedListings, setDbRejectedListings] = useState<any[]>([]);
+  const [approvalsSubTab, setApprovalsSubTab] = useState<'subscriptions' | 'listings' | 'approved_subs' | 'approved_listings' | 'rejected_listings'>('subscriptions');
   const [autoApproveOnSub, setAutoApproveOnSub] = useState<Record<string, boolean>>({});
   const [rejectReasonBySubId, setRejectReasonBySubId] = useState<Record<string, string>>({});
   const [subActionBusyId, setSubActionBusyId] = useState<string | null>(null);
@@ -444,6 +463,7 @@ export default function SuperAdminDashboardPage() {
           }
           seenPendingSubIdsRef.current = nextIds;
           setDbPendingSubs(pendingOnly);
+          setDbApprovedSubs(data.subscriptions.filter((s: any) => s.status === 'ACTIVE'));
         }
       })
       .catch(() => { });
@@ -474,10 +494,29 @@ export default function SuperAdminDashboardPage() {
       .catch(() => { });
   };
 
+  const loadDbApprovalHistory = () => {
+    return Promise.all([
+      fetch(`/api/listings?includePaused=true&status=APPROVED&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+          setDbApprovedListings(list);
+        })
+        .catch(() => {}),
+      fetch(`/api/listings?includePaused=true&status=REJECTED&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+          setDbRejectedListings(list);
+        })
+        .catch(() => {}),
+    ]);
+  };
+
   const handleManualRefreshQueue = async () => {
     setIsRefreshingQueue(true);
     try {
-      await Promise.all([loadDbPendingSubs(), loadDbPendingListings()]);
+      await Promise.all([loadDbPendingSubs(), loadDbPendingListings(), loadDbApprovalHistory()]);
     } finally {
       setIsRefreshingQueue(false);
     }
@@ -492,6 +531,8 @@ export default function SuperAdminDashboardPage() {
     }
     loadDbPendingSubs();
     loadDbPendingListings();
+    loadDbApprovalHistory();
+    loadDbDirectoryUsers();
     const timer = setInterval(() => {
       loadDbPendingSubs();
       loadDbPendingListings();
@@ -543,6 +584,10 @@ export default function SuperAdminDashboardPage() {
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
+        if (action === 'APPROVE') {
+          setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
+        }
+        loadDbApprovalHistory();
       }
     } catch { }
     setSubActionBusyId(null);
@@ -558,6 +603,10 @@ export default function SuperAdminDashboardPage() {
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
+        if (action === 'APPROVE') {
+          setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
+        }
+        loadDbApprovalHistory();
       }
     } catch { }
     setSubActionBusyId(null);
@@ -761,26 +810,18 @@ export default function SuperAdminDashboardPage() {
 
   const handleOpenAccountListingsModal = async (user: any) => {
     setAccountListingsModalUser(user);
+    setExpandedListingDetailId(null);
     setAccountListingsLoading(true);
-    const localFleet: any[] = [];
     try {
-      const raw = localStorage.getItem(`safarpk_fleet_${user.id}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) localFleet.push(...parsed);
-      }
-    } catch { }
-    try {
-      const res = await fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}&includePaused=true`, {
+      const res = await fetch(`/api/listings?ownerId=${encodeURIComponent(user.id)}&includePaused=true&t=${Date.now()}`, {
         cache: 'no-store',
         credentials: 'include',
       });
       const data = await res.json().catch(() => null);
       const dbRows = res.ok && data?.success && Array.isArray(data.listings) ? data.listings : [];
-      const seen = new Set(dbRows.map((d: any) => String(d.id)));
-      setAccountListingsData([...dbRows, ...localFleet.filter((l) => !seen.has(String(l.id)))]);
+      setAccountListingsData(dbRows);
     } catch {
-      setAccountListingsData(localFleet);
+      setAccountListingsData([]);
     } finally {
       setAccountListingsLoading(false);
     }
@@ -1566,54 +1607,92 @@ export default function SuperAdminDashboardPage() {
     },
   ];
 
-  const allMergedDirectoryUsers = [
-    ...registeredUsersList.map((ru) => ({
-      id: ru.id,
-      name: ru.businessName || ru.name,
-      contactPerson: ru.name,
-      phone: ru.phone,
-      email: ru.email || 'N/A',
-      cnic: ru.nationalId || '35201-9988123-5',
-      city: ru.city,
-      country: ru.countryCode,
-      role: ru.role === 'CUSTOMER'
+  const allMergedDirectoryUsers = dbDirectoryUsers.map((u: any) => {
+    const mappedRole =
+      u.role === 'CUSTOMER'
         ? 'CUSTOMER'
-        : ru.role === 'DRIVER'
+        : u.role === 'DRIVER'
           ? 'DRIVER'
-          : ru.role === 'LISTER'
+          : u.role === 'LISTER'
             ? 'CAR_RENTAL'
-            : ru.role === 'SUPER_ADMIN'
+            : u.role === 'SUPER_ADMIN'
               ? 'SUPER_ADMIN'
-              : ru.role === 'AGENT'
+              : u.role === 'AGENT'
                 ? 'AGENT'
-                : ru.providerSubtype === 'COMMERCIAL_CARGO'
+                : u.provider_subtype === 'COMMERCIAL_CARGO'
                   ? 'SHIFTING'
-                  : ru.providerSubtype === 'CITY_TO_CITY'
+                  : u.provider_subtype === 'CITY_TO_CITY'
                     ? 'CITY_TO_CITY'
-                    : 'PICK_AND_DROP',
-      activeListingsCount: ru.subscription?.usedQuota || 0,
+                    : 'PICK_AND_DROP';
+    const subStatus = u.subscription_status || 'UNSUBSCRIBED';
+    return {
+      id: String(u.id),
+      name: u.business_name || u.full_name || 'User',
+      contactPerson: u.full_name || u.business_name || 'User',
+      phone: u.phone || 'N/A',
+      email: u.email || 'N/A',
+      cnic: 'Verified in DB',
+      city: u.city || 'Pakistan',
+      country: u.country_code || 'PK',
+      role: mappedRole,
+      rawRole: u.role,
+      providerSubtype: u.provider_subtype,
+      activeListingsCount: Number(u.listing_count || 0),
       activeBookingsCount: 0,
-      quotaLimit: ru.subscription?.quota || 0,
-      plan: ru.subscription?.planName || (ru.subscription?.status === 'ACTIVE' ? 'Active Subscription' : ru.subscription?.status === 'PENDING_APPROVAL' ? 'Pending Approval' : 'Unsubscribed'),
-      subscriptionStatus: ru.subscription?.status || 'UNSUBSCRIBED',
-      amountPaid: ru.subscription?.amountPaid,
-      currency: ru.subscription?.currency,
-      paymentRef: ru.subscription?.paymentRef,
-      assignedAgentId: ru.assignedAgentId,
-      assignedAgentName: ru.assignedAgentName || 'Unassigned',
-      viewCount: ru.metrics?.viewCount || 0,
-      leadsCount: ru.metrics?.leadsCount || 0,
-      clickCount: ru.metrics?.clickCount || 0,
-      lastActive: ru.metrics?.lastActive || ru.registeredAt,
-      activities: ru.activities || [],
-      kycStatus: ru.subscription?.status === 'ACTIVE' ? 'VERIFIED' : ru.subscription?.status === 'PENDING_APPROVAL' ? 'PENDING' : 'UNVERIFIED',
-      status: ru.subscription?.status === 'ACTIVE' ? 'ACTIVE' : ru.subscription?.status === 'PENDING_APPROVAL' ? 'PENDING' : 'INACTIVE',
+      quotaLimit: Number(u.subscription_quota || 0),
+      plan:
+        u.subscription_plan_name ||
+        (subStatus === 'ACTIVE' ? 'Active Subscription' : subStatus === 'PENDING_APPROVAL' ? 'Pending Approval' : 'Unsubscribed'),
+      subscriptionStatus: subStatus,
+      amountPaid: u.subscription_amount_pkr !== undefined && u.subscription_amount_pkr !== null ? Number(u.subscription_amount_pkr) : undefined,
+      paymentMode: u.subscription_payment_mode || undefined,
+      paymentRef: u.subscription_payment_reference || undefined,
+      paymentSlipUrl: u.subscription_payment_slip_url || undefined,
+      subscriptionExpiresAt: u.subscription_expires_at || undefined,
+      assignedAgentId: u.assigned_agent_id,
+      assignedAgentName: u.assigned_agent_name || 'Unassigned',
+      listingApprovalMode: u.listing_approval_mode || 'GLOBAL',
+      viewCount: 0,
+      leadsCount: 0,
+      clickCount: 0,
+      lastActive: u.updated_at || u.created_at,
+      createdAt: u.created_at,
+      activities: [],
+      kycStatus: u.kyc_status || (subStatus === 'ACTIVE' ? 'VERIFIED' : subStatus === 'PENDING_APPROVAL' ? 'PENDING' : 'UNVERIFIED'),
+      status: u.is_deactivated ? 'DEACTIVATED' : u.is_blocked ? 'BLOCKED' : subStatus === 'ACTIVE' ? 'ACTIVE' : subStatus === 'PENDING_APPROVAL' ? 'PENDING' : 'INACTIVE',
+      isDeactivated: Boolean(u.is_deactivated),
+      isBlocked: Boolean(u.is_blocked),
       smartCardScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-      rawUser: ru,
-      approvedServices: getApprovedServicesForUser(ru),
-    })),
-    ...mockDirectoryUsers,
-  ];
+      rawUser: {
+        ...u,
+        isDeactivated: Boolean(u.is_deactivated),
+        subscription: {
+          id: u.subscription_id,
+          status: subStatus,
+          planName: u.subscription_plan_name,
+          quota: u.subscription_quota,
+          expiresAt: u.subscription_expires_at,
+          amountPaid: u.subscription_amount_pkr,
+          paymentMode: u.subscription_payment_mode,
+          paymentRef: u.subscription_payment_reference,
+          paymentSlipUrl: u.subscription_payment_slip_url,
+        },
+      },
+      approvedServices: Array.isArray(u.approved_services) && u.approved_services.length > 0
+        ? u.approved_services
+        : mappedRole === 'CAR_RENTAL'
+          ? ['CAR_RENTAL']
+          : mappedRole === 'DRIVER'
+            ? ['HIRE_DRIVER']
+            : mappedRole === 'CITY_TO_CITY'
+              ? ['CITY_TO_CITY']
+              : mappedRole === 'PICK_AND_DROP'
+                ? ['PICK_AND_DROP']
+                : mappedRole === 'SHIFTING'
+                  ? ['HOME_SHIFTING']
+                  : [],
+    };
+  });
 
   const filteredDirectory = allMergedDirectoryUsers.filter((u) => {
     let matchesCat = true;
@@ -3615,21 +3694,21 @@ export default function SuperAdminDashboardPage() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
                 <button
                   type="button"
                   onClick={() => setApprovalsSubTab('subscriptions')}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'subscriptions'
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'subscriptions'
                       ? 'bg-[#0B6B4F] text-white'
                       : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
                     }`}
                 >
-                  Partner Subscriptions ({dbPendingSubs.length})
+                  Pending Subscriptions ({dbPendingSubs.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setApprovalsSubTab('listings')}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 ${approvalsSubTab === 'listings'
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 ${approvalsSubTab === 'listings'
                       ? 'bg-[#0B6B4F] text-white'
                       : dbPendingListings.length > 0
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 animate-pulse hover:bg-amber-500/30'
@@ -3640,6 +3719,36 @@ export default function SuperAdminDashboardPage() {
                   {dbPendingListings.length > 0 && (
                     <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalsSubTab('approved_subs')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'approved_subs'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-slate-900 text-emerald-300 hover:bg-slate-800 border border-slate-800'
+                    }`}
+                >
+                  ✓ Approved Subscriptions ({dbApprovedSubs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalsSubTab('approved_listings')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'approved_listings'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-slate-900 text-emerald-300 hover:bg-slate-800 border border-slate-800'
+                    }`}
+                >
+                  ✓ Approved Listings ({dbApprovedListings.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovalsSubTab('rejected_listings')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${approvalsSubTab === 'rejected_listings'
+                      ? 'bg-rose-700 text-white'
+                      : 'bg-slate-900 text-rose-300 hover:bg-slate-800 border border-slate-800'
+                    }`}
+                >
+                  ✕ Rejected History ({dbRejectedListings.length})
                 </button>
               </div>
 
@@ -3810,6 +3919,151 @@ export default function SuperAdminDashboardPage() {
                       </div>
                       );
                     })
+                  )}
+                </div>
+              )}
+
+              {approvalsSubTab === 'approved_subs' && (
+                <div className="space-y-3">
+                  {dbApprovedSubs.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                      No approved subscriptions recorded yet.
+                    </div>
+                  ) : (
+                    dbApprovedSubs.map((s: any, idx: number) => (
+                      <div key={s.id} className="bg-slate-900 border border-emerald-900/50 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-mono text-slate-400">#{idx + 1}</span>
+                            <span className="font-extrabold text-sm text-white">{s.full_name || 'Partner'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              ACTIVE
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300">
+                              {s.plan_name || s.catalog_plan_name}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Phone: <span className="text-white font-semibold">{s.phone || 'N/A'}</span> · Paid:{' '}
+                            <span className="text-emerald-400 font-bold">PKR {Number(s.amount_paid_pkr || s.price_pkr || 0).toLocaleString()}</span> · Method:{' '}
+                            <span className="text-slate-200">{s.payment_mode || 'Manual / Trial'}</span> · Ref:{' '}
+                            <span className="font-mono text-amber-300">{s.payment_reference || 'N/A'}</span>
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Created: {s.created_at ? new Date(s.created_at).toLocaleString() : 'N/A'} · Expires:{' '}
+                            {s.expires_at ? new Date(s.expires_at).toLocaleDateString() : 'N/A'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInspectingSubModal(s)}
+                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-bold cursor-pointer self-start lg:self-auto"
+                        >
+                          👁️ View Slip &amp; Details
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {approvalsSubTab === 'approved_listings' && (
+                <div className="space-y-3">
+                  {dbApprovedListings.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                      No approved listings found.
+                    </div>
+                  ) : (
+                    dbApprovedListings.map((l: any, idx: number) => (
+                      <div key={l.id} className="bg-slate-900 border border-emerald-900/50 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-mono text-slate-400">#{idx + 1}</span>
+                            <span className="font-extrabold text-sm text-white">{l.title || 'Listing'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              APPROVED {l.is_paused ? '(PAUSED)' : '(LIVE)'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300">
+                              {l.category || 'VEHICLE'} · {l.city || 'Pakistan'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Partner: <span className="text-white font-semibold">{l.owner_name || l.business_name || 'Partner'}</span> ({l.owner_phone || 'N/A'}) · Rate:{' '}
+                            <span className="text-emerald-400 font-bold">PKR {Number(l.daily_rate_pkr || 0).toLocaleString()}/day</span>
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Updated: {l.updated_at ? new Date(l.updated_at).toLocaleString() : 'N/A'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={subActionBusyId === l.id}
+                          onClick={() => {
+                            setRejectListingReason('');
+                            setRejectingListingModal(l);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-800 text-xs font-bold cursor-pointer self-start lg:self-auto"
+                        >
+                          ✕ Reject / Cancel
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {approvalsSubTab === 'rejected_listings' && (
+                <div className="space-y-3">
+                  {dbRejectedListings.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                      No rejected listings in history.
+                    </div>
+                  ) : (
+                    dbRejectedListings.map((l: any, idx: number) => (
+                      <div key={l.id} className="bg-slate-900 border border-rose-900/60 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-mono text-slate-400">#{idx + 1}</span>
+                            <span className="font-extrabold text-sm text-white">{l.title || 'Listing'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                              REJECTED / CANCELLED
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300">
+                              {l.category || 'VEHICLE'} · {l.city || 'Pakistan'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Partner: <span className="text-white font-semibold">{l.owner_name || l.business_name || 'Partner'}</span> ({l.owner_phone || 'N/A'}) · Rate:{' '}
+                            <span className="text-emerald-400 font-bold">PKR {Number(l.daily_rate_pkr || 0).toLocaleString()}/day</span>
+                          </p>
+                          <p className="text-xs text-rose-300">
+                            <strong>Reason:</strong> {l.moderation_note || l.pause_reason || 'No reason recorded'}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Rejected: {l.updated_at ? new Date(l.updated_at).toLocaleString() : 'N/A'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === l.id}
+                            onClick={() => handleDbListingAction(l.id, 'APPROVE')}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            ✓ Re-Approve &amp; Publish
+                          </button>
+                          <button
+                            type="button"
+                            disabled={subActionBusyId === l.id}
+                            onClick={() => handleDeleteDbListing(l.id)}
+                            title="Delete Permanently"
+                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-200 border border-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            🗑
+                          </button>
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
               )}
@@ -4894,18 +5148,54 @@ export default function SuperAdminDashboardPage() {
             <div className="bg-slate-900/80 rounded-3xl border border-slate-800 p-6 space-y-5 shadow-xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-extrabold text-base text-white">User, Lister & Driver Directory ({filteredDirectory.length})</h3>
+                  <h3 className="font-extrabold text-base text-white">User, Lister &amp; Driver Directory ({filteredDirectory.length})</h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Deep search any customer, private fleet owner, commuter operator, or captain by Name, Phone, CNIC, or City to troubleshoot inquiries and resolve complaints.
+                    Live Neon DB directory of real customers, car rental listers, drivers, city-to-city, pick &amp; drop, and movers &amp; logistics accounts.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleOpenGrantFreeModal()}
-                  className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black shadow-md flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                >
-                  <span>🎁 Grant 100% Free Subscription</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRefreshingDirectory}
+                    onClick={loadDbDirectoryUsers}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isRefreshingDirectory ? '↻ Syncing...' : '↻ Refresh DB'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGrantFreeModal()}
+                    className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black shadow-md flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <span>🎁 Grant 100% Free Subscription</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Dynamic Service Category Tabs */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+                {[
+                  { key: 'ALL', label: 'All Users', count: allMergedDirectoryUsers.length },
+                  { key: 'CUSTOMER', label: '👤 Customers', count: allMergedDirectoryUsers.filter((u) => u.role === 'CUSTOMER').length },
+                  { key: 'CAR_RENTAL', label: '🚗 Car Rental', count: allMergedDirectoryUsers.filter((u) => u.role === 'CAR_RENTAL').length },
+                  { key: 'DRIVER', label: '👨‍✈️ Drivers', count: allMergedDirectoryUsers.filter((u) => u.role === 'DRIVER').length },
+                  { key: 'CITY_TO_CITY', label: '🛣️ City to City', count: allMergedDirectoryUsers.filter((u) => u.role === 'CITY_TO_CITY').length },
+                  { key: 'PICK_AND_DROP', label: '🚌 Pick & Drop', count: allMergedDirectoryUsers.filter((u) => u.role === 'PICK_AND_DROP').length },
+                  { key: 'SHIFTING', label: '📦 Movers & Logistics', count: allMergedDirectoryUsers.filter((u) => u.role === 'SHIFTING').length },
+                ].map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setDirectoryCategoryFilter(t.key)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      directoryCategoryFilter === t.key
+                        ? 'bg-[#0B6B4F] text-white shadow-xs'
+                        : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
+                    }`}
+                  >
+                    {t.label} ({t.count})
+                  </button>
+                ))}
               </div>
 
               {/* Search & Filter Bar */}
@@ -4960,7 +5250,13 @@ export default function SuperAdminDashboardPage() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="font-extrabold text-sm text-white">{user.name}</h4>
+                          <button
+                            type="button"
+                            onClick={() => setInspectingUser(user)}
+                            className="font-extrabold text-sm text-white hover:text-emerald-300 text-left cursor-pointer transition"
+                          >
+                            {user.name}
+                          </button>
                           <span
                             className={`px-2 py-0.2 rounded text-[10px] font-bold ${user.subscriptionStatus === 'ACTIVE' || user.kycStatus === 'VERIFIED'
                               ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
@@ -6913,6 +7209,56 @@ export default function SuperAdminDashboardPage() {
                   <span className="text-slate-400 block">Subscription Tier:</span>
                   <strong className="text-amber-300">{inspectingUser.plan}</strong>
                 </div>
+                <div>
+                  <span className="text-slate-400 block">Email:</span>
+                  <strong className="text-white">{inspectingUser.email || 'N/A'}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Payment Method / Ref:</span>
+                  <strong className="text-slate-200">{inspectingUser.paymentMode || 'N/A'} · {inspectingUser.paymentRef || 'N/A'}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Listings Posted:</span>
+                  <strong className="text-emerald-400">{inspectingUser.activeListingsCount || 0} Vehicles / Ads</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Joined:</span>
+                  <strong className="text-slate-200">{inspectingUser.createdAt ? new Date(inspectingUser.createdAt).toLocaleDateString() : 'N/A'}</strong>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectingUser;
+                    setInspectingUser(null);
+                    handleOpenAccountListingsModal(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  📋 View All Account Listings &amp; Details ({inspectingUser.activeListingsCount || 0})
+                </button>
+                {inspectingUser.paymentSlipUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInspectingSubModal({
+                        full_name: inspectingUser.contactPerson,
+                        phone: inspectingUser.phone,
+                        plan_name: inspectingUser.plan,
+                        amount_paid_pkr: inspectingUser.amountPaid || 0,
+                        payment_mode: inspectingUser.paymentMode,
+                        payment_reference: inspectingUser.paymentRef,
+                        payment_slip_url: inspectingUser.paymentSlipUrl,
+                        status: inspectingUser.subscriptionStatus,
+                      })
+                    }
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    🧾 View Subscription Slip
+                  </button>
+                )}
               </div>
 
               {/* Document Scans */}
@@ -8696,6 +9042,15 @@ export default function SuperAdminDashboardPage() {
                             <button
                               type="button"
                               onClick={() =>
+                                setExpandedListingDetailId((prev) => (prev === String(item.id) ? null : String(item.id)))
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-sky-900/70 hover:bg-sky-800 text-sky-200 border border-sky-700 font-bold cursor-pointer text-[11px]"
+                            >
+                              {expandedListingDetailId === String(item.id) ? '▲ Hide Details' : '👁️ Full Details'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
                                 handleAccountListingAction(String(item.id), {
                                   moderationStatus: 'REJECTED',
                                   isPaused: true,
@@ -8707,6 +9062,50 @@ export default function SuperAdminDashboardPage() {
                             </button>
                           </div>
                         </div>
+
+                        {expandedListingDetailId === String(item.id) && (
+                          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5 text-[11px] text-slate-300">
+                            {Array.isArray(item.image_gallery) && item.image_gallery.length > 0 && (
+                              <div className="flex flex-wrap gap-2">
+                                {item.image_gallery.map((imgUrl: string, i: number) => (
+                                  <img
+                                    key={i}
+                                    src={imgUrl}
+                                    alt={`${item.title || 'Vehicle'} ${i + 1}`}
+                                    className="w-24 h-16 object-cover rounded-lg border border-slate-700"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              <div><span className="text-slate-400">Brand / Model:</span> <strong className="text-white">{item.brand || 'N/A'} {item.model || ''} ({item.model_year || 'N/A'})</strong></div>
+                              <div><span className="text-slate-400">Reg #:</span> <strong className="font-mono text-amber-300">{item.registration_number || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400">City:</span> <strong className="text-white">{item.city || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400">Daily / Weekly / Monthly:</span> <strong className="text-emerald-300">PKR {Number(item.daily_rate_pkr || 0).toLocaleString()} / {Number(item.weekly_rate_pkr || 0).toLocaleString()} / {Number(item.monthly_rate_pkr || 0).toLocaleString()}</strong></div>
+                              <div><span className="text-slate-400">Transmission / Fuel:</span> <strong className="text-white">{item.transmission || 'N/A'} · {item.fuel_type || 'N/A'}</strong></div>
+                              <div><span className="text-slate-400">Seats / Driver:</span> <strong className="text-white">{item.seats || 5} Seats · {item.with_driver ? 'With Driver' : 'Self Drive'}</strong></div>
+                            </div>
+                            {item.pickup_address && (
+                              <div><span className="text-slate-400">Pickup Address:</span> <strong className="text-white">{item.pickup_address}</strong></div>
+                            )}
+                            {item.description && (
+                              <div><span className="text-slate-400">Description:</span> <span className="text-slate-200">{item.description}</span></div>
+                            )}
+                            {item.youtube_url && (
+                              <div>
+                                <span className="text-slate-400">YouTube Video:</span>{' '}
+                                <a href={item.youtube_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-bold">
+                                  {item.youtube_url}
+                                </a>
+                              </div>
+                            )}
+                            {(item.moderation_note || item.pause_reason) && (
+                              <div className="text-rose-300">
+                                <strong>Moderation / Rejection Note:</strong> {item.moderation_note || item.pause_reason}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {isSusp && (
                           <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-200 text-[11px]">

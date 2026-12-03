@@ -729,6 +729,8 @@ export default function AgentDashboardPage() {
   const pendingPayments = subscriptionLedger.filter((p) => p.status === 'PENDING');
   const [dbPendingSubs, setDbPendingSubs] = useState<any[]>([]);
   const [dbPendingListings, setDbPendingListings] = useState<any[]>([]);
+  const [dbRejectedListings, setDbRejectedListings] = useState<any[]>([]);
+  const [dbApprovedListings, setDbApprovedListings] = useState<any[]>([]);
   const seenAgentSubIdsRef = React.useRef<Set<string> | null>(null);
   const seenAgentListingIdsRef = React.useRef<Set<string> | null>(null);
 
@@ -802,6 +804,22 @@ export default function AgentDashboardPage() {
           }
           seenAgentListingIdsRef.current = nextIds;
           setDbPendingListings(pendingOnly);
+        })
+        .catch(() => {});
+
+      fetch(`/api/listings?includePaused=true&status=REJECTED&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+          setDbRejectedListings(list);
+        })
+        .catch(() => {});
+
+      fetch(`/api/listings?includePaused=true&status=APPROVED&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const list = Array.isArray(data?.listings) ? data.listings : Array.isArray(data) ? data : [];
+          setDbApprovedListings(list);
         })
         .catch(() => {});
     };
@@ -920,6 +938,7 @@ export default function AgentDashboardPage() {
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
+        setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
         setActionNotice(`✅ Vehicle Listing "${title || id}" APPROVED & Published LIVE on SafarPK.`);
         setTimeout(() => setActionNotice(null), 4000);
       }
@@ -1982,6 +2001,61 @@ export default function AgentDashboardPage() {
                 )}
               </div>
 
+              {/* SECTION A2: REJECTED / CANCELLED LISTINGS HISTORY & RE-APPROVAL */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="font-extrabold text-base text-slate-900">
+                      Rejected / Cancelled Listings History ({dbRejectedListings.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Review rejected listings and reasons. If any listing was rejected by mistake, you can re-approve it here.
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+                    {dbApprovedListings.length} Approved Live
+                  </span>
+                </div>
+
+                {dbRejectedListings.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400 text-xs">
+                    No rejected listings in history right now.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {dbRejectedListings.map((l: any) => (
+                      <div key={l.id} className="p-4 rounded-2xl border border-rose-200 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-slate-900">{l.title || 'Vehicle Listing'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                              REJECTED / CANCELLED
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {l.category || 'VEHICLE'} · {l.city || 'Pakistan'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            Partner: <strong>{l.owner_name || l.business_name || 'Partner'}</strong> ({l.owner_phone || 'N/A'}) · PKR {formatPKR(Number(l.daily_rate_pkr || 0))}/day
+                          </p>
+                          <p className="text-xs text-rose-700">
+                            <strong>Reason:</strong> {l.moderation_note || l.pause_reason || 'No reason recorded'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleApproveDbListing(l.id, l.title)}
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>✓ Re-Approve &amp; Make LIVE</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* SECTION B: ALL MARKETPLACE LISTINGS & PAUSE / RESUME MODERATION */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
@@ -2190,6 +2264,61 @@ export default function AgentDashboardPage() {
                             Reject
                           </button>
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION A2: REJECTED / CANCELLED LISTINGS HISTORY & RE-APPROVAL */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="font-extrabold text-base text-slate-900">
+                      Rejected / Cancelled Listings History ({dbRejectedListings.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Review rejected listings and reasons. If any listing was rejected by mistake, you can re-approve it here.
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+                    {dbApprovedListings.length} Approved Live
+                  </span>
+                </div>
+
+                {dbRejectedListings.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400 text-xs">
+                    No rejected listings in history right now.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {dbRejectedListings.map((l: any) => (
+                      <div key={l.id} className="p-4 rounded-2xl border border-rose-200 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-slate-900">{l.title || 'Vehicle Listing'}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                              REJECTED / CANCELLED
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {l.category || 'VEHICLE'} · {l.city || 'Pakistan'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            Partner: <strong>{l.owner_name || l.business_name || 'Partner'}</strong> ({l.owner_phone || 'N/A'}) · PKR {formatPKR(Number(l.daily_rate_pkr || 0))}/day
+                          </p>
+                          <p className="text-xs text-rose-700">
+                            <strong>Reason:</strong> {l.moderation_note || l.pause_reason || 'No reason recorded'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleApproveDbListing(l.id, l.title)}
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>✓ Re-Approve &amp; Make LIVE</span>
+                        </button>
                       </div>
                     ))}
                   </div>

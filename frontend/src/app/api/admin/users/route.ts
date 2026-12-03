@@ -54,11 +54,13 @@ export async function GET(req: NextRequest) {
             u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
             u.created_at, u.updated_at,
             (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
-            s.status as subscription_status, s.plan_name as subscription_plan_name,
-            s.max_quota as subscription_quota, s.expires_at as subscription_expires_at
+            s.id as subscription_id, s.status as subscription_status, s.plan_name as subscription_plan_name,
+            s.max_quota as subscription_quota, s.expires_at as subscription_expires_at,
+            s.amount_paid_pkr as subscription_amount_pkr, s.payment_mode as subscription_payment_mode,
+            s.payment_reference as subscription_payment_reference, s.payment_slip_url as subscription_payment_slip_url
           FROM users u
           LEFT JOIN LATERAL (
-            SELECT status, plan_name, max_quota, expires_at
+            SELECT id, status, plan_name, max_quota, expires_at, amount_paid_pkr, payment_mode, payment_reference, payment_slip_url
             FROM user_subscriptions
             WHERE user_id = u.id
             ORDER BY created_at DESC
@@ -76,11 +78,13 @@ export async function GET(req: NextRequest) {
             u.approved_services, COALESCE(u.listing_approval_mode, 'GLOBAL') as listing_approval_mode,
             u.created_at, u.updated_at,
             (SELECT COUNT(*)::int FROM vehicle_listings v WHERE v.owner_id = u.id) as listing_count,
-            s.status as subscription_status, s.plan_name as subscription_plan_name,
-            s.max_quota as subscription_quota, s.expires_at as subscription_expires_at
+            s.id as subscription_id, s.status as subscription_status, s.plan_name as subscription_plan_name,
+            s.max_quota as subscription_quota, s.expires_at as subscription_expires_at,
+            s.amount_paid_pkr as subscription_amount_pkr, s.payment_mode as subscription_payment_mode,
+            s.payment_reference as subscription_payment_reference, s.payment_slip_url as subscription_payment_slip_url
           FROM users u
           LEFT JOIN LATERAL (
-            SELECT status, plan_name, max_quota, expires_at
+            SELECT id, status, plan_name, max_quota, expires_at, amount_paid_pkr, payment_mode, payment_reference, payment_slip_url
             FROM user_subscriptions
             WHERE user_id = u.id
             ORDER BY created_at DESC
