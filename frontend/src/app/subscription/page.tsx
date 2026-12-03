@@ -206,7 +206,7 @@ export default function SubscriptionPage() {
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [subBusyId, setSubBusyId] = useState<string | null>(null);
 
-  const loadMySubscriptions = () => {
+  const loadMySubscriptions = (autoShowPendingScreen = false) => {
     fetch('/api/subscriptions', { credentials: 'include', cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -222,8 +222,14 @@ export default function SubscriptionPage() {
               );
               if (target) {
                 setEditingSubId(target.id);
+                setIsSuccess(false);
                 if (target.payment_reference) setTransactionRef(target.payment_reference);
+                return;
               }
+            }
+            if (autoShowPendingScreen && data.subscriptions.some((s: any) => s.status === 'PENDING_APPROVAL')) {
+              setSuccessType('pending');
+              setIsSuccess(true);
             }
           }
         }
@@ -272,7 +278,7 @@ export default function SubscriptionPage() {
   useEffect(() => {
     const u = getActiveUser();
     setActiveUserState(u);
-    loadMySubscriptions();
+    loadMySubscriptions(true);
 
     if (u) {
       if (u.role === 'DRIVER') {
@@ -488,7 +494,13 @@ export default function SubscriptionPage() {
         return;
       }
       setEditingSubId(null);
-      loadMySubscriptions();
+      if (apiData.subscription) {
+        setDbSubscriptions((prev) => {
+          const filtered = prev.filter((s: any) => s.id !== apiData.subscription.id);
+          return [apiData.subscription, ...filtered];
+        });
+      }
+      loadMySubscriptions(false);
     } catch (err: any) {
       setValidationError(err?.message || 'Network error while submitting subscription. Please try again.');
       setIsSubmitting(false);

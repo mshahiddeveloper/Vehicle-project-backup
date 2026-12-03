@@ -581,16 +581,27 @@ export function BillingHistoryManager({
                   <span className="text-base sm:text-lg font-black text-emerald-400 block mt-0.5">
                     {(() => {
                       const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
-                      const amt = activeDb !== undefined
+                      const isTrialLocal =
+                        currentUser?.subscription?.promoCodeApplied === '7_DAYS_TRIAL' ||
+                        currentUser?.subscription?.paymentRef === 'TRIAL-ACTIVATION-FREE' ||
+                        currentUser?.subscription?.nowPrice === 0;
+                      const amt = isTrialLocal && !activeDb
+                        ? 0
+                        : activeDb !== undefined
                         ? Number(activeDb.amount_paid_pkr ?? activeDb.price_pkr ?? 0)
                         : (lastPayment?.amountPaid ?? currentUser?.subscription?.amountPaid ?? 0);
                       return `Rs. ${amt.toLocaleString()}`;
                     })()}
                   </span>
                   <span className="text-[10px] text-slate-400 block">
-                    {dbSubs.find((s: any) => s.status === 'ACTIVE')?.promo_code === 'FREE_TRIAL_7D'
-                      ? '7-Day Free Trial (No Charge)'
-                      : cycleLabel}
+                    {(() => {
+                      const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
+                      const isTrial =
+                        activeDb?.promo_code === 'FREE_TRIAL_7D' ||
+                        Number(activeDb?.amount_paid_pkr ?? -1) === 0 ||
+                        currentUser?.subscription?.promoCodeApplied === '7_DAYS_TRIAL';
+                      return isTrial ? 'Free Trial (No Charge)' : cycleLabel;
+                    })()}
                   </span>
                 </div>
               )}
@@ -616,9 +627,14 @@ export function BillingHistoryManager({
               <span className="text-base sm:text-lg font-black text-white block mt-0.5 truncate">
                 {(() => {
                   const activeDb = dbSubs.find((s: any) => s.status === 'ACTIVE');
-                  if (activeDb?.promo_code === 'FREE_TRIAL_7D') return '7-Day Free Trial';
+                  const isTrial =
+                    activeDb?.promo_code === 'FREE_TRIAL_7D' ||
+                    Number(activeDb?.amount_paid_pkr ?? -1) === 0 ||
+                    currentUser?.subscription?.promoCodeApplied === '7_DAYS_TRIAL' ||
+                    currentUser?.subscription?.paymentRef === 'TRIAL-ACTIVATION-FREE';
+                  if (isTrial) return 'None (Free Trial)';
                   if (currentUser?.subscription?.isFreePromo) return '100% Promo Waiver';
-                  return activeDb?.payment_mode || lastPayment?.paymentMode || 'Bank / Wallet Transfer';
+                  return activeDb?.payment_mode || lastPayment?.paymentMode || 'None';
                 })()}
               </span>
               <span className="text-[10px] text-slate-400 block truncate">
