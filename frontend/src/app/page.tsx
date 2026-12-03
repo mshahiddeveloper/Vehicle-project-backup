@@ -296,6 +296,7 @@ export default function HomePage() {
 
   // Live Neon DB Car Listings + Featured Ads State
   const [dbCars, setDbCars] = useState<any[]>([]);
+  const [loadingDbCars, setLoadingDbCars] = useState<boolean>(true);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -334,7 +335,8 @@ export default function HomePage() {
             setDbCars(mapped);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setLoadingDbCars(false));
     };
 
     loadLiveListings();
@@ -796,9 +798,9 @@ export default function HomePage() {
     return 0;
   };
 
-  // 1. Real-time cars filter (100% live Neon DB when available; newest approved/featured first)
+  // 1. Real-time cars filter (100% live Neon DB — NO dummy fallback)
   const filteredCars = useMemo(() => {
-    const sourceCars: any[] = dbCars.length > 0 ? dbCars : CARS_DATA;
+    const sourceCars: any[] = dbCars;
     return sourceCars
       .filter((car) => {
         if (selectedCategory !== 'All cars') {
@@ -2167,7 +2169,27 @@ export default function HomePage() {
 
           {/* SERVICE 0: CAR RENTALS */}
           {activeService === 0 && (
-            filteredCars.length > 0 ? (
+            loadingDbCars ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, sIdx) => (
+                  <div key={sIdx} className="flex flex-col gap-3 bg-white rounded-3xl p-2.5 border border-slate-100 shadow-2xs animate-pulse">
+                    <div className="aspect-[4/3] rounded-2xl bg-slate-200" />
+                    <div className="space-y-2 px-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="h-4 w-2/3 bg-slate-200 rounded-md" />
+                        <div className="h-4 w-1/4 bg-slate-200 rounded-md" />
+                      </div>
+                      <div className="h-3 w-1/2 bg-slate-100 rounded-md" />
+                      <div className="grid grid-cols-3 gap-2 pt-2">
+                        <div className="h-8 bg-slate-100 rounded-xl" />
+                        <div className="h-8 bg-slate-100 rounded-xl" />
+                        <div className="h-8 bg-slate-100 rounded-xl" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : filteredCars.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredCars.slice(0, visibleCount).map((car) => {
                   const isSaved = savedIds.includes(car.id);

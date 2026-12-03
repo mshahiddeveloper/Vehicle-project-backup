@@ -75,6 +75,7 @@ function CarsDirectoryContent() {
   const [sortBy, setSortBy] = useState<'recommended' | 'price_low' | 'price_high' | 'rating'>('recommended');
   const [savedCarIds, setSavedCarIds] = useState<string[]>([]);
   const [dbCars, setDbCars] = useState<VehicleCardItem[]>([]);
+  const [loadingDbCars, setLoadingDbCars] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
 
@@ -129,7 +130,8 @@ function CarsDirectoryContent() {
           setDbCars(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingDbCars(false));
 
     return () => {
       window.removeEventListener('safarpk_saved_updated', syncSaved);
@@ -186,10 +188,9 @@ function CarsDirectoryContent() {
     }
   };
 
-  // Filtered & Sorted Cars (Neon DB + Catalog)
+  // Live Neon DB Cars only (NO dummy fallback)
   const allCars = useMemo(() => {
-    const seen = new Set(dbCars.map((c) => c.id));
-    return [...dbCars, ...CARS_DATA.filter((c) => !seen.has(c.id))];
+    return dbCars;
   }, [dbCars]);
 
   const filteredCars = useMemo(() => {
@@ -413,7 +414,24 @@ function CarsDirectoryContent() {
         </div>
 
         {/* CARS GRID / LISTING CARDS */}
-        {filteredCars.length === 0 ? (
+        {loadingDbCars ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {Array.from({ length: 6 }).map((_, sIdx) => (
+              <div key={sIdx} className="flex flex-col gap-3 bg-white rounded-3xl p-3 border border-slate-200 shadow-2xs animate-pulse">
+                <div className="aspect-[4/3] rounded-2xl bg-slate-200" />
+                <div className="space-y-2">
+                  <div className="h-4 w-2/3 bg-slate-200 rounded-md" />
+                  <div className="h-3 w-1/2 bg-slate-100 rounded-md" />
+                  <div className="grid grid-cols-3 gap-2 pt-2">
+                    <div className="h-8 bg-slate-100 rounded-xl" />
+                    <div className="h-8 bg-slate-100 rounded-xl" />
+                    <div className="h-8 bg-slate-100 rounded-xl" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filteredCars.length === 0 ? (
           <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 shadow-2xs space-y-4 my-8">
             <div className="w-16 h-16 rounded-3xl bg-slate-100 flex items-center justify-center text-3xl mx-auto">
               🚗
