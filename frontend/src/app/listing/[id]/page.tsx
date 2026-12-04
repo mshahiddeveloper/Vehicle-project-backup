@@ -475,6 +475,7 @@ export default function ListingDetailPage() {
   const [car, setCar] = useState<VehicleDetail | null>(() => resolveCatalogItem(listingId));
   const [isResolving, setIsResolving] = useState<boolean>(() => !resolveCatalogItem(listingId));
   const [showVideo, setShowVideo] = useState(false);
+  const [showAllPhotos, setShowAllPhotos] = useState(false);
 
   // Dynamically resolve listing from catalog, custom lister fleet, or Neon DB
   useEffect(() => {
@@ -1396,7 +1397,11 @@ export default function ListingDetailPage() {
 
         {/* Gallery Grid */}
         <div className="grid grid-cols-1 md:grid-cols-4 md:grid-rows-2 gap-2.5 rounded-3xl overflow-hidden h-72 sm:h-96">
-          <div className="md:col-span-2 md:row-span-2 relative bg-slate-100 flex items-center justify-center overflow-hidden">
+          <div
+            className={`relative bg-slate-100 flex items-center justify-center overflow-hidden ${
+              car.images.length > 1 ? 'md:col-span-2 md:row-span-2' : 'md:col-span-4 md:row-span-2'
+            }`}
+          >
             {showVideo && getYouTubeCleanLoopEmbedUrl((car as any).youtubeUrl) ? (
               <iframe
                 src={getYouTubeCleanLoopEmbedUrl((car as any).youtubeUrl)!}
@@ -1411,6 +1416,17 @@ export default function ListingDetailPage() {
                 alt={car.title}
                 className="w-full h-full object-cover"
               />
+            )}
+
+            {car.images.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllPhotos(true)}
+                aria-label={`View all ${car.images.length} vehicle photos`}
+                className="absolute right-4 bottom-12 z-20 px-3 py-1.5 rounded-full bg-white/95 hover:bg-white text-slate-900 text-xs font-extrabold shadow-md cursor-pointer transition"
+              >
+                View all {car.images.length} photos
+              </button>
             )}
 
             {/* Watch Video / Photos Toggle (Only if Lister provided a YouTube link) */}
@@ -1465,33 +1481,87 @@ export default function ListingDetailPage() {
             )}
 
             <span className="absolute left-4 bottom-4 text-xs font-bold text-[#667085] bg-white/95 px-3 py-1 rounded-md shadow-xs">
-              Exterior Photo
+              Photo 1
             </span>
 
-            {/* Photo counter chip 1/8 */}
             <span className="absolute right-4 bottom-4 z-20 bg-black/60 backdrop-blur-sm text-white text-xs font-semibold px-2.5 py-1 rounded-full">
-              1 / 8
+              1 / {car.images.length}
             </span>
           </div>
-          <div className="hidden md:flex bg-slate-100 items-end p-3 text-xs font-semibold text-[#667085]">
-            Front Cabin & Console
-          </div>
-          <div className="hidden md:flex bg-slate-100 items-end p-3 text-xs font-semibold text-[#667085]">
-            Rear Passenger Seats
-          </div>
-          <div className="hidden md:flex bg-slate-100 items-end p-3 text-xs font-semibold text-[#667085]">
-            Dashboard & Steering
-          </div>
-          <div className="hidden md:flex bg-slate-100 items-end justify-between p-3 text-xs font-semibold text-[#667085]">
-            Luggage Boot
-            <button
-              type="button"
-              className="px-2.5 py-1 rounded-lg border border-[#101828] bg-white text-[#101828] font-bold text-xs"
-            >
-              All photos
-            </button>
-          </div>
+          {car.images.slice(1, 5).map((image, index) => {
+            const tileSizeClass =
+              car.images.length === 2
+                ? 'md:col-span-2 md:row-span-2'
+                : car.images.length === 3
+                  ? 'md:row-span-2'
+                  : car.images.length === 4 && index === 2
+                    ? 'md:row-span-2'
+                    : '';
+
+            return (
+              <button
+                key={`${image}-${index}`}
+                type="button"
+                onClick={() => setShowAllPhotos(true)}
+                aria-label={`View all vehicle photos, starting at photo ${index + 2}`}
+                className={`hidden md:flex relative overflow-hidden bg-slate-100 text-left ${tileSizeClass}`}
+              >
+                <img
+                  src={image}
+                  alt={`${car.title} photo ${index + 2}`}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute left-2 bottom-2 bg-white/90 text-slate-700 px-2 py-1 rounded-md text-[10px] font-bold">
+                  Photo {index + 2}
+                </span>
+              </button>
+            );
+          })}
         </div>
+
+        {showAllPhotos && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`All ${car.images.length} vehicle photos`}
+            className="fixed inset-0 z-[70] bg-slate-950/95 backdrop-blur-sm p-4 sm:p-8"
+          >
+            <div className="max-w-6xl h-full mx-auto flex flex-col">
+              <div className="flex items-center justify-between gap-4 py-2 sm:py-4">
+                <div className="min-w-0">
+                  <h2 className="text-white font-extrabold text-lg sm:text-xl">All photos</h2>
+                  <p className="text-slate-300 text-xs sm:text-sm truncate">
+                    {car.title} · {car.images.length} {car.images.length === 1 ? 'photo' : 'photos'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAllPhotos(false)}
+                  aria-label="Close photo gallery"
+                  className="shrink-0 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 py-3">
+                {car.images.map((image, index) => (
+                  <figure key={`${image}-${index}`} className="overflow-hidden rounded-xl bg-white/5">
+                    <img
+                      src={image}
+                      alt={`${car.title} photo ${index + 1}`}
+                      loading={index > 2 ? 'lazy' : 'eager'}
+                      className="w-full aspect-[4/3] object-cover"
+                    />
+                    <figcaption className="px-3 py-2 text-xs font-semibold text-white">
+                      Photo {index + 1}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Main 2-Column Content */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-10 items-start pt-2">

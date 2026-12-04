@@ -543,24 +543,9 @@ export default function ListerDashboardPage() {
   const [carPhotoSlots, setCarPhotoSlots] = useState<
     Array<{ id: number; label: string; file: File | null; url: string | null }>
   >([
-    {
-      id: 1,
-      label: 'Front View',
-      file: null,
-      url: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 2,
-      label: 'Rear Angle',
-      file: null,
-      url: 'https://images.unsplash.com/photo-1590362891988-f77804703088?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 3,
-      label: 'Dashboard / Interior',
-      file: null,
-      url: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=600&auto=format&fit=crop&q=80',
-    },
+    { id: 1, label: 'Front View', file: null, url: null },
+    { id: 2, label: 'Rear Angle', file: null, url: null },
+    { id: 3, label: 'Dashboard / Interior', file: null, url: null },
     { id: 4, label: 'Passenger Seats', file: null, url: null },
     { id: 5, label: 'Trunk / Boot Space', file: null, url: null },
     { id: 6, label: 'Side Profile', file: null, url: null },
@@ -633,11 +618,6 @@ export default function ListerDashboardPage() {
     'Reliable, clean, and inspected fleet in Islamabad & Rawalpindi. On-time doorstep delivery with Chilled AC and 24/7 road assistance.'
   );
   const [listerLogoName, setListerLogoName] = useState<string | null>('salman_rentals_logo.png');
-  const [uploadedPhotos, setUploadedPhotos] = useState<any[]>([
-    { id: 1, label: 'Front Exterior', url: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80' },
-    { id: 2, label: 'Rear Exterior', url: 'https://images.unsplash.com/photo-1590362891988-f77804703088?w=600&auto=format&fit=crop&q=80' },
-    { id: 3, label: 'Interior Cockpit', url: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=600&auto=format&fit=crop&q=80' },
-  ]);
 
   // Wizard Navigation
   const [wizardStep, setWizardStep] = useState(1);
@@ -973,47 +953,6 @@ export default function ListerDashboardPage() {
     setCarPhotoSlots(updated);
   };
 
-  const handleFillDemoPhotos = () => {
-    setCarPhotoSlots([
-      {
-        id: 1,
-        label: 'Front View',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 2,
-        label: 'Rear Angle',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1590362891988-f77804703088?w=600&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 3,
-        label: 'Dashboard / Interior',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=600&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 4,
-        label: 'Passenger Seats',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=600&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 5,
-        label: 'Trunk / Boot Space',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=600&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 6,
-        label: 'Side Profile',
-        file: null,
-        url: 'https://images.unsplash.com/photo-1583121274602-3e2820c69888?w=600&auto=format&fit=crop&q=80',
-      },
-    ]);
-  };
-
   // Geolocation Trigger
   const handleUseCurrentLocation = () => {
     setIsLocating(true);
@@ -1116,7 +1055,11 @@ export default function ListerDashboardPage() {
       if (d.carSeats !== undefined) setCarSeats(d.carSeats);
       if (Array.isArray(d.photoUrls)) {
         setCarPhotoSlots((prev) =>
-          prev.map((slot, idx) => ({ ...slot, url: d.photoUrls[idx] || slot.url }))
+          prev.map((slot, idx) => {
+            const savedUrl = typeof d.photoUrls[idx] === 'string' ? d.photoUrls[idx] : null;
+            const isOldDemoPhoto = savedUrl?.startsWith('https://images.unsplash.com/');
+            return { ...slot, url: isOldDemoPhoto ? null : savedUrl };
+          })
         );
       }
       setDraftRestoredNotice(true);
@@ -1181,6 +1124,11 @@ export default function ListerDashboardPage() {
       alert('One or more photos could not be uploaded. Please remove and upload them again before posting.');
       return;
     }
+    if (!carPhotoSlots.some((photo) => photo.url && !/^(data|blob):/i.test(photo.url))) {
+      alert('Please upload at least one vehicle photo before saving the listing.');
+      setWizardStep(2);
+      return;
+    }
 
     clearListingDraft();
     if (!isDraft) {
@@ -1203,10 +1151,7 @@ export default function ListerDashboardPage() {
       const hasActiveSub = currentUser?.subscription?.status === 'ACTIVE';
       // If user has no active subscription or chooses draft, strictly save as DRAFT/PAUSED
       const vehicleStatus = (!hasActiveSub || isDraft) ? 'DRAFT' : 'PENDING_APPROVAL';
-      const vehicleImg =
-        carPhotoSlots.find((p) => p.url)?.url ||
-        uploadedPhotos[0]?.url ||
-        'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80';
+      const vehicleImg = carPhotoSlots.find((p) => p.url && !/^(data|blob):/i.test(p.url))?.url || '';
 
       const newVehicle = {
         id: `f-${Date.now()}`,
@@ -1295,9 +1240,7 @@ export default function ListerDashboardPage() {
             seats: Number(carSeats) || 5,
             description: carDescription || undefined,
             imageGallery:
-              allGalleryUrls.length > 0
-                ? allGalleryUrls
-                : (newVehicle.img && !/^(data|blob):/i.test(newVehicle.img) ? [newVehicle.img] : []),
+              allGalleryUrls,
             youtubeUrl: newVehicle.youtubeUrl || null,
             isDraft: Boolean(isDraft || !hasActiveSub),
           }),
@@ -3230,16 +3173,9 @@ export default function ListerDashboardPage() {
                     <div>
                       <h4 className="font-bold text-sm text-slate-900">Upload Photos</h4>
                       <p className="text-[11px] text-slate-500">
-                        Upload clear photos of your {carBrand} {carModel}. 6 angles maximize renter trust.
+                        Upload at least one clear photo of your {carBrand} {carModel}. You can add up to 6 photos.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleFillDemoPhotos}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl font-bold text-xs border border-emerald-200 flex items-center gap-1.5 transition self-start sm:self-auto cursor-pointer"
-                    >
-                      <span>⚡ Auto-Fill Demo Photos</span>
-                    </button>
                   </div>
 
                   {/* 6 Photo Slots (Matching 6 'No file chosen' slots from prompt) */}

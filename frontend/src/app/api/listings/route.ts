@@ -308,6 +308,9 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+    if (images.length === 0) {
+      return jsonError('At least one vehicle image is required.', 400);
+    }
     let cleanSmartCardUrl: string | null = null;
     if (smartCardDocUrl !== undefined && smartCardDocUrl !== null && String(smartCardDocUrl).trim() !== '') {
       cleanSmartCardUrl = sanitizeSafeUrl(smartCardDocUrl, 500);
