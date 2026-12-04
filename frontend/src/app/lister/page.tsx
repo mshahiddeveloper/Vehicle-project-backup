@@ -642,6 +642,7 @@ export default function ListerDashboardPage() {
   // Wizard Navigation
   const [wizardStep, setWizardStep] = useState(1);
   const [wizardSubmitting, setWizardSubmitting] = useState(false);
+  const [photoUploadsPending, setPhotoUploadsPending] = useState(0);
   const [wizardSuccessMsg, setWizardSuccessMsg] = useState<string | null>(null);
 
   // Interactive Free Map Picker Modal State
@@ -927,8 +928,9 @@ export default function ListerDashboardPage() {
     setMultiCars(multiCars.filter((c) => c.id !== id));
   };
 
-  // 3-Step Photo Upload Handlers (uploads to /api/upload with data-URL fallback)
+  // Data URLs are used only for previews until the server upload completes.
   const handlePhotoUpload = (slotIdx: number, file: File) => {
+    setPhotoUploadsPending((count) => count + 1);
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : URL.createObjectURL(file);
@@ -942,14 +944,25 @@ export default function ListerDashboardPage() {
         formData.append('file', file);
         const res = await fetch('/api/upload', { method: 'POST', credentials: 'include', body: formData });
         const up = await res.json().catch(() => null);
-        if (res.ok && up?.url) {
-          setCarPhotoSlots((prev) => {
-            const updated = [...prev];
-            updated[slotIdx] = { ...updated[slotIdx], file, url: up.url };
-            return updated;
-          });
+        const uploadedUrl = up?.secureUrl || up?.url;
+        if (!res.ok || typeof uploadedUrl !== 'string') {
+          throw new Error(up?.error || 'Photo upload failed. Please try again.');
         }
-      } catch {}
+        setCarPhotoSlots((prev) => {
+          const updated = [...prev];
+          updated[slotIdx] = { ...updated[slotIdx], file, url: uploadedUrl };
+          return updated;
+        });
+      } catch (error) {
+        console.error('[Lister] Vehicle photo upload failed:', error);
+        alert(error instanceof Error ? error.message : 'Photo upload failed. Please try again.');
+      } finally {
+        setPhotoUploadsPending((count) => Math.max(0, count - 1));
+      }
+    };
+    reader.onerror = () => {
+      setPhotoUploadsPending((count) => Math.max(0, count - 1));
+      alert('Could not read the selected photo. Please choose it again.');
     };
     reader.readAsDataURL(file);
   };
@@ -1160,6 +1173,15 @@ export default function ListerDashboardPage() {
 
   // Publish Listing Handler (Supporting 3-Step Streamlined Flow & Double-Gate Approval)
   const handlePublishVehicle = (isDraft: boolean) => {
+    if (photoUploadsPending > 0) {
+      alert('Please wait for your photos to finish uploading before posting the listing.');
+      return;
+    }
+    if (carPhotoSlots.some((photo) => photo.file && /^(data|blob):/i.test(photo.url || ''))) {
+      alert('One or more photos could not be uploaded. Please remove and upload them again before posting.');
+      return;
+    }
+
     clearListingDraft();
     if (!isDraft) {
       const isListerCnicMandatory = isDocMandatoryForRole('LISTER', 'cnic', country?.code || 'PK');
@@ -1250,7 +1272,7 @@ export default function ListerDashboardPage() {
         } catch (e) {}
         const allGalleryUrls = carPhotoSlots
           .map((s) => s.url)
-          .filter((u): u is string => Boolean(u && !u.startsWith('blob:')));
+          .filter((u): u is string => Boolean(u && !/^(data|blob):/i.test(u)));
         fetch('/api/listings', {
           method: 'POST',
           credentials: 'include',
@@ -1272,7 +1294,10 @@ export default function ListerDashboardPage() {
             fuelType: 'Petrol',
             seats: Number(carSeats) || 5,
             description: carDescription || undefined,
-            imageGallery: allGalleryUrls.length > 0 ? allGalleryUrls : (newVehicle.img ? [newVehicle.img] : []),
+            imageGallery:
+              allGalleryUrls.length > 0
+                ? allGalleryUrls
+                : (newVehicle.img && !/^(data|blob):/i.test(newVehicle.img) ? [newVehicle.img] : []),
             youtubeUrl: newVehicle.youtubeUrl || null,
             isDraft: Boolean(isDraft || !hasActiveSub),
           }),
@@ -3660,11 +3685,11 @@ export default function ListerDashboardPage() {
 
                     <button
                       type="button"
-                      disabled={wizardSubmitting}
+                      disabled={wizardSubmitting || photoUploadsPending > 0}
                       onClick={() => handlePublishVehicle(false)}
                       className="flex-1 py-3 px-6 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold transition text-center shadow-md cursor-pointer disabled:bg-slate-300"
                     >
-                      {wizardSubmitting ? 'Posting...' : 'Post Now'}
+                      {wizardSubmitting ? 'Posting...' : photoUploadsPending > 0 ? 'Uploading photos...' : 'Post Now'}
                     </button>
                   </div>
 
