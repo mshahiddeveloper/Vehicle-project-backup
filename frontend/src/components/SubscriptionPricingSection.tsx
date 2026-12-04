@@ -66,7 +66,7 @@ export function SubscriptionPricingSection({
     symbol: string;
     currency: string;
     renewsOn: string;
-    status: 'UNSUBSCRIBED' | 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED';
+    status: RegisteredUser['subscription']['status'];
   }>({
     planName: initialPlanName || (role === 'DRIVER' ? 'Captain Solo Pass' : 'Professional Fleet (15 Vehicles)'),
     maxListings: role === 'DRIVER' ? 1 : 15,

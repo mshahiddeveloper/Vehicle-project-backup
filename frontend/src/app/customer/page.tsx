@@ -331,16 +331,16 @@ export default function CustomerDashboardPage() {
     if (savedWishlist.length > 0) {
       const initialWishlist = savedWishlist.map((it) => {
         const liveCar = CARS_DATA.find((c) => String(c.id) === String(it.id));
-        const liveRate = liveCar?.dailyRate || parseInt((it.rate || it.price || '10000').replace(/[^0-9]/g, '')) || 10000;
+        const liveRate = liveCar?.priceNum || parseInt((it.rate || it.price || '10000').replace(/[^0-9]/g, '')) || 10000;
         return {
           id: it.id,
           category: it.category || 'car',
           href: it.href || `/listing/${it.id}`,
-          title: liveCar?.title || it.name || it.title || 'Saved Listing',
+          title: liveCar?.name || it.name || it.title || 'Saved Listing',
           city: liveCar?.city || it.city || 'Pakistan',
           dailyRate: liveRate,
-          seats: liveCar?.seats || 4,
-          transmission: liveCar?.transmission || 'Automatic',
+          seats: 4,
+          transmission: 'Automatic',
           img:
             liveCar?.image ||
             (it as any).img ||

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { InternalServerErrorException } from '@nestjs/common';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { DocumentService } from './document.service.js';
 
 describe('DocumentService', () => {
@@ -19,6 +19,9 @@ describe('DocumentService', () => {
 
   it('throws clean InternalServerErrorException without leaking S3 credentials when PutObject fails', async () => {
     const service = new DocumentService({} as any);
+    const errorLogger = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
     // Inject a failing S3 client on the private field for deterministic offline testing
     (service as any).s3Client = {
       send: vi.fn().mockRejectedValue(
@@ -34,16 +37,19 @@ describe('DocumentService', () => {
     };
 
     await expect(service.uploadFile('user-1', payload)).rejects.toThrow(
-      InternalServerErrorException,
+      new InternalServerErrorException('Document storage unavailable'),
     );
 
-    try {
-      await service.uploadFile('user-1', payload);
-    } catch (err: any) {
-      expect(err).toBeInstanceOf(InternalServerErrorException);
-      expect(err.message).toBe('Document storage unavailable');
-      expect(err.message).not.toContain('super-secret-key-do-not-leak');
-      expect(err.message).not.toContain('test-access-key-secret');
-    }
+    const loggedOutput = errorLogger.mock.calls.flat().join(' ');
+    expect(loggedOutput).not.toContain('super-secret-key-do-not-leak');
+    expect(loggedOutput).not.toContain('test-access-key-secret');
+  });
+
+  it('does not return fabricated OCR data when no OCR provider is configured', async () => {
+    const service = new DocumentService({} as any);
+
+    await expect(
+      service.performOcr('user-1', 'CNIC', 'https://files.invalid/document.png'),
+    ).rejects.toThrow('Document OCR is not configured.');
   });
 });

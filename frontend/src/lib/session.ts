@@ -20,6 +20,24 @@ export const VALID_SESSION_ROLES = [
 
 export type SessionRole = (typeof VALID_SESSION_ROLES)[number];
 
+export function getSessionRoleForAccount(
+  userType: string,
+  providerSubtype?: string | null
+): SessionRole | null {
+  if (userType === 'INDIVIDUAL_LISTER' || userType === 'BUSINESS_LISTER') {
+    return providerSubtype ? 'PROVIDER' : 'LISTER';
+  }
+  if (
+    userType === 'CUSTOMER' ||
+    userType === 'DRIVER' ||
+    userType === 'AGENT' ||
+    userType === 'SUPER_ADMIN'
+  ) {
+    return userType;
+  }
+  return null;
+}
+
 export interface SessionUser {
   id: string;
   phone: string;
@@ -52,11 +70,8 @@ function getSecretKey(): string {
     return configured.trim();
   }
 
-  // Deterministic fallback derived from DATABASE_URL so Vercel serverless instances
-  // share the same signing key even if SESSION_SECRET / JWT_SECRET is not explicitly set.
-  const dbUrl = process.env.DATABASE_URL?.trim();
-  if (dbUrl) {
-    return `safarpk_v1_${dbUrl.slice(-32)}`;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET must be configured with at least 16 characters in production.');
   }
 
   if (!globalForSession.__safarpkDevSessionSecret) {

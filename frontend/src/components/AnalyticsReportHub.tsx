@@ -135,28 +135,46 @@ export function AnalyticsReportHub({
         const views = Number(l.views || 0);
         const whatsappClicks = Number(l.whatsappClicks || 0);
         const callClicks = Number(l.callClicks || 0);
-        const inAppChats = Number(l.inAppChats || 0);
-        const bookings = Number(l.bookingRequests || l.bookings || 0);
-        const totalLeads = whatsappClicks + callClicks + bookings;
+        const inAppChatClicks = Number(l.inAppChatClicks || l.inAppChats || 0);
+        const bookingRequests = Number(l.bookingRequests || l.bookings || 0);
+        const totalInquiriesCount = Number(l.totalInquiries || l.totalEvents || whatsappClicks + callClicks + inAppChatClicks + bookingRequests);
+        const rawCategory = String(l.category || '').toUpperCase();
+        const category: ListingActionMetrics['category'] = rawCategory.includes('DRIVER')
+          ? 'DRIVER'
+          : rawCategory.includes('SHUTTLE') || rawCategory.includes('PICK')
+            ? 'SHUTTLE'
+            : rawCategory.includes('MOVER') || rawCategory.includes('SHIFT') || rawCategory.includes('CARGO')
+              ? 'MOVER'
+              : 'CAR';
         return {
           id: String(l.listingId || l.id || ''),
           name: l.title || l.name || 'Listing',
           city: l.city || '',
-          category: l.category || 'CAR',
+          category,
           ownerName: viewerName,
           ownerPhone: viewerPhone || '',
           regOrRef: l.regOrRef || '',
-          shownCount: views,
+          impressions: Number(l.impressions || views),
           views,
           whatsappClicks,
           callClicks,
-          inAppChats,
-          bookings,
-          totalInquiries: Number(l.totalInquiries || l.totalEvents || totalLeads),
-          uniqueIps: Number(l.uniqueIps || 0),
-          conversionRate: views > 0 ? Math.round((totalLeads / views) * 1000) / 10 : 0,
-          growth: '+0%',
-        } as ListingActionMetrics;
+          inAppChatClicks,
+          bookingRequests,
+          savedCount: Number(l.savedCount || 0),
+          totalInquiriesCount,
+          uniqueVisitorIpsCount: Number(l.uniqueVisitorIpsCount || l.uniqueIps || 0),
+          conversionRate: views > 0
+            ? `${((whatsappClicks + callClicks + inAppChatClicks + bookingRequests) / views * 100).toFixed(1)}%`
+            : '0.0%',
+          delta: '+0%',
+          colorAccent: category === 'DRIVER'
+            ? '#7C3AED'
+            : category === 'SHUTTLE'
+              ? '#2563EB'
+              : category === 'MOVER'
+                ? '#D97706'
+                : '#0B6B4F',
+        };
       });
     }
 

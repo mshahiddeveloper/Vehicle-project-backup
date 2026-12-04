@@ -207,7 +207,7 @@ export default function DriversPage() {
   const isPakistan = !country || country.code === 'PK';
   const [tripType, setTripType] = useState<number>(0); // 0: City, 1: Outstation, 2: Monthly
   const [availOnly, setAvailOnly] = useState<boolean>(false);
-  const [selectedCity, setSelectedCity] = useState<string>('All Cities');
+  const [selectedCity, setSelectedCity] = useState<string>('Karachi');
   const [searchQuery, setSearchQuery] = useState('');
   const [revealedPhones, setRevealedPhones] = useState<Record<string, boolean>>({});
   const [drivers, setDrivers] = useState<DriverItem[]>([]);

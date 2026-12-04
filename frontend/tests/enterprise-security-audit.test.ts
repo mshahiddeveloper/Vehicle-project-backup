@@ -13,7 +13,6 @@ import {
 import {
   sendWhatsAppVerificationOtp,
   verifyWhatsAppOtpCode,
-  authenticateUser,
   getActiveUser,
   setActiveUser,
   DEMO_USERS,
@@ -49,8 +48,8 @@ describe('Enterprise Security & Anti-Hack Hardening Audit Suite', () => {
       expect(isInvalid).toBe(false);
     });
 
-    it('T1.3: verifyPassword maintains backward compatibility with legacy demo passwords', async () => {
-      expect(await verifyPassword('password123', 'password123')).toBe(true);
+    it('T1.3: verifyPassword rejects plaintext legacy passwords', async () => {
+      expect(await verifyPassword('password123', 'password123')).toBe(false);
       expect(await verifyPassword('wrongpassword', 'password123')).toBe(false);
     });
 
@@ -101,7 +100,7 @@ describe('Enterprise Security & Anti-Hack Hardening Audit Suite', () => {
 
       const active = getActiveUser();
       expect(active).not.toBeNull();
-      expect((active as any).password).toBeUndefined(); // Password must NEVER be exposed in memory
+      expect(active !== null && 'password' in active).toBe(false); // Password must NEVER be exposed in memory
     });
   });
 

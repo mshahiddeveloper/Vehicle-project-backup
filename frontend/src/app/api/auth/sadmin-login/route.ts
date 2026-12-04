@@ -1,13 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getNeonSqlClient } from '@/lib/db';
-import { setSessionCookie } from '@/lib/session';
+import { BackendApiError, postBackendJson } from '@/lib/backendApi';
+import { getSessionRoleForAccount, setSessionCookie } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
-import { hashPasswordV2, verifyPasswordServer } from '@/lib/passwordServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
-import { NO_STORE_HEADERS, jsonError, safeApiError, validateCsrfOrigin } from '@/lib/apiSecurity';
+import {
+  NO_STORE_HEADERS,
+  jsonError,
+  validateCsrfOrigin,
+  normalizePakistaniPhone,
+} from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+interface StaffLoginResponse {
+  success: boolean;
+  data: {
+    user: {
+      id: string;
+      phone: string;
+      email?: string | null;
+      userType: string;
+      accountStatus: string;
+      profile?: {
+        firstName?: string | null;
+        lastName?: string | null;
+        city?: string | null;
+        assignedCountries?: string | null;
+      } | null;
+    };
+  };
+}
 
 export async function POST(req: NextRequest) {
   const csrfErr = validateCsrfOrigin(req);
@@ -26,108 +49,62 @@ export async function POST(req: NextRequest) {
     }
 
     const { identifier, password } = body as { identifier?: unknown; password?: unknown };
-
-    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
-      return jsonError('Please enter staff username or email address.', 400);
+    if (typeof identifier !== 'string' || !identifier.trim()) {
+      return jsonError('Please enter staff email or phone number.', 400);
+    }
+    if (typeof password !== 'string' || password.length === 0 || password.length > 128) {
+      return jsonError('Please enter a valid staff password.', 400);
     }
 
-    if (!password || typeof password !== 'string' || password.length === 0) {
-      return jsonError('Please enter staff password.', 400);
+    const cleanIdentifier = identifier.trim();
+    const credentials = cleanIdentifier.includes('@')
+      ? { email: cleanIdentifier.toLowerCase(), password }
+      : { phone: normalizePakistaniPhone(cleanIdentifier).waStandard, password };
+
+    let result: StaffLoginResponse;
+    try {
+      result = await postBackendJson<StaffLoginResponse>('/auth/login', credentials);
+    } catch (error) {
+      if (error instanceof BackendApiError) {
+        if (error.status >= 500) {
+          return jsonError('Administrative authentication is temporarily unavailable.', 503);
+        }
+        return jsonError('Invalid administrative credentials.', error.status);
+      }
+      console.error('Administrative login backend unavailable.');
+      return jsonError('Administrative authentication is temporarily unavailable.', 503);
     }
 
-    const cleanIdentifier = identifier.trim().toLowerCase();
-    const sql = getNeonSqlClient();
-
-    const staffMembers = await sql`
-      SELECT
-        id,
-        username,
-        email,
-        phone,
-        password_hash,
-        role,
-        full_name,
-        permissions,
-        ui_permissions,
-        city,
-        is_active
-      FROM platform_staff
-      WHERE
-        LOWER(username) = ${cleanIdentifier}
-        OR (email IS NOT NULL AND LOWER(email) = ${cleanIdentifier})
-        OR phone = ${identifier.trim()}
-      LIMIT 1;
-    `;
-
-    if (staffMembers.length === 0) {
+    const staff = result.data.user;
+    const role = getSessionRoleForAccount(staff.userType);
+    if (role !== 'SUPER_ADMIN' && role !== 'AGENT') {
       return jsonError('Invalid administrative credentials.', 401);
     }
 
-    const staff = staffMembers[0];
-
-    if (staff.role !== 'SUPER_ADMIN' && staff.role !== 'AGENT') {
-      return jsonError('Forbidden: Invalid staff role.', 403);
-    }
-
-    if (!staff.is_active) {
-      return jsonError('This administrative account has been deactivated.', 403);
-    }
-
-    const check = verifyPasswordServer(password, staff.password_hash);
-    if (!check.valid) {
-      await logAuditEvent({
-        actorId: staff.id,
-        actorRole: staff.role,
-        actionType: 'STAFF_LOGIN_FAILED',
-        targetResource: 'STAFF',
-        resourceId: staff.id,
-        ipAddress: clientIp,
-        userAgent: req.headers.get('user-agent') || null,
-        stateDelta: { reason: 'INVALID_STAFF_PASSWORD' },
-      }).catch(() => {});
-
-      return jsonError('Invalid administrative credentials.', 401);
-    }
-
-    if (check.needsUpgrade) {
-      const upgradedHash = hashPasswordV2(password);
-      await sql`
-        UPDATE platform_staff
-        SET password_hash = ${upgradedHash}, last_login_at = NOW(), updated_at = NOW()
-        WHERE id = ${staff.id};
-      `;
-    } else {
-      await sql`
-        UPDATE platform_staff
-        SET last_login_at = NOW(), updated_at = NOW()
-        WHERE id = ${staff.id};
-      `;
-    }
+    const profile = staff.profile || undefined;
+    const name = [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || staff.phone;
+    const userPayload = {
+      id: staff.id,
+      email: staff.email || undefined,
+      phone: staff.phone,
+      name,
+      role,
+      permissions: role === 'SUPER_ADMIN' ? { all: true } : {},
+      uiPermissions: {},
+      city: profile?.city || 'Islamabad',
+      countryCode: 'PK',
+      isStaff: true,
+    };
 
     await logAuditEvent({
       actorId: staff.id,
-      actorRole: staff.role,
+      actorRole: role,
       actionType: 'STAFF_LOGIN_SUCCESS',
       targetResource: 'STAFF',
       resourceId: staff.id,
       ipAddress: clientIp,
       userAgent: req.headers.get('user-agent') || null,
-      stateDelta: { role: staff.role, username: staff.username },
-    }).catch(() => {});
-
-    const userPayload = {
-      id: staff.id,
-      username: staff.username,
-      email: staff.email,
-      phone: staff.phone,
-      name: staff.full_name,
-      role: staff.role as 'SUPER_ADMIN' | 'AGENT',
-      permissions: staff.permissions || { all: staff.role === 'SUPER_ADMIN' },
-      uiPermissions: staff.ui_permissions || {},
-      city: staff.city || 'Islamabad',
-      countryCode: 'PK',
-      isStaff: true,
-    };
+    });
 
     const res = NextResponse.json(
       {
@@ -139,17 +116,23 @@ export async function POST(req: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
 
-    await setSessionCookie(res, {
-      id: staff.id,
-      role: staff.role,
-      phone: staff.phone,
-      email: staff.email,
-      name: staff.full_name,
-      city: staff.city || 'Islamabad',
-    });
+    try {
+      await setSessionCookie(res, {
+        id: staff.id,
+        role,
+        phone: staff.phone,
+        email: staff.email || undefined,
+        name,
+        city: userPayload.city,
+      });
+    } catch {
+      console.error('Administrative session could not be established.');
+      return jsonError('Administrative authentication could not establish a secure session.', 503);
+    }
 
     return res;
-  } catch (error) {
-    return safeApiError(error, 'Server error occurred during administrative login.');
+  } catch {
+    console.error('Administrative authentication request failed.');
+    return jsonError('Administrative authentication failed. Please try again.', 500);
   }
 }

@@ -181,7 +181,7 @@ export async function PATCH(req: NextRequest) {
     const payment = updated[0];
     if (payment.subscription_id && (cleanStatus === 'CONFIRMED' || cleanStatus === 'REJECTED')) {
       const subStatus = cleanStatus === 'CONFIRMED' ? 'ACTIVE' : 'REJECTED';
-      await sql`
+      const subscriptionUpdates = await sql`
         UPDATE user_subscriptions
         SET status = ${subStatus}::subscription_status_enum,
             approved_by = ${session.id}::uuid,
@@ -189,8 +189,44 @@ export async function PATCH(req: NextRequest) {
             expires_at = CASE WHEN ${subStatus} = 'ACTIVE' THEN NOW() + INTERVAL '30 days' ELSE expires_at END,
             rejection_reason = ${cleanStatus === 'REJECTED' ? payment.rejection_reason : null},
             updated_at = NOW()
-        WHERE id = ${payment.subscription_id}::uuid;
-      `.catch(() => {});
+        WHERE id = ${payment.subscription_id}::uuid
+        RETURNING user_id;
+      `.catch((error: unknown) => {
+        console.error('Failed to update subscription after payment verification:', error);
+        return [];
+      });
+
+      if (subscriptionUpdates[0]?.user_id) {
+        const partnerRows = await sql`
+          SELECT role FROM users WHERE id = ${subscriptionUpdates[0].user_id}::uuid LIMIT 1;
+        `.catch((error: unknown) => {
+          console.error('Could not resolve subscription recipient role:', error);
+          return [];
+        });
+        const partnerRole = String(partnerRows[0]?.role || '').toUpperCase();
+        const linkUrl = subStatus === 'REJECTED'
+          ? '/subscription'
+          : partnerRole === 'DRIVER'
+            ? '/driver?tab=subscription'
+            : partnerRole === 'PROVIDER'
+              ? '/provider?tab=subscription'
+              : '/lister?tab=subscription';
+        await sql`
+          INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+          VALUES (
+            ${subscriptionUpdates[0].user_id}::uuid,
+            ${subStatus === 'ACTIVE' ? 'SUBSCRIPTION_APPROVED' : 'SUBSCRIPTION_EXPIRING'},
+            ${subStatus === 'ACTIVE' ? 'Subscription Approved' : 'Subscription Payment Rejected'},
+            ${subStatus === 'ACTIVE'
+              ? 'Your subscription payment was confirmed and your plan is active.'
+              : `Your subscription payment was rejected: ${payment.rejection_reason || 'Payment rejected.'}`},
+            ${linkUrl},
+            FALSE
+          );
+        `.catch((error: unknown) => {
+          console.error('Failed to create payment status notification:', error);
+        });
+      }
     }
 
     await logAuditEvent({

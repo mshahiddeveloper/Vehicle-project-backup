@@ -999,7 +999,7 @@ export default function PublicDriverProfilePage() {
         </div>
       ) : (
         <UnifiedMobileStickyBar
-          priceText={formatPrice(selectedDuty === 'monthly' ? (driver?.monthlyNum || 45000) : selectedDuty === 'outstation' ? (driver?.outNum || 3500) : (driver?.city12Num || 2500))}
+          priceText={formatPrice(selectedDuty === 'monthly' ? (driver?.monthlySalaryEstimate || 45000) : selectedDuty === 'outstation' ? (driver?.outstationDailyRate || 3500) : (driver?.dailyRate12h || 2500))}
           unitText={selectedDuty === 'monthly' ? '/mo' : '/day'}
           subText={`${driver?.name} · ${driver?.city}`}
           onCall={handleCall}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -16,6 +16,11 @@ import {
 } from '@/data/activityTracker';
 import { POST as trackClickPost, GET as trackClickGet } from '@/app/api/track-click/route';
 
+const { mockSql } = vi.hoisted(() => ({ mockSql: vi.fn() }));
+vi.mock('@/lib/db', () => ({
+  getNeonSqlClient: () => mockSql,
+}));
+
 const FRONTEND_DIR = path.resolve(__dirname, '..');
 const CAR_LISTING_PATH = path.join(FRONTEND_DIR, 'src', 'app', 'listing', '[id]', 'page.tsx');
 
@@ -24,35 +29,34 @@ describe('Vehicle Detail Buttons & Lister/Listing IP Tracking Test Suite', () =>
     localStorage.clear();
     sessionStorage.clear();
     resetActivityTrackerForTesting();
+    mockSql.mockReset();
+    mockSql.mockResolvedValue([{ id: 'event-test-id', created_at: new Date().toISOString() }]);
   });
 
   describe('1. Vehicle Detail Page Action Buttons Hierarchy & Labels', () => {
     const carPageSource = fs.readFileSync(CAR_LISTING_PATH, 'utf-8');
 
-    it('places "Book Vehicle" as the FIRST priority CTA button in the main card', () => {
-      const bookIdx = carPageSource.indexOf('<span>Book Vehicle</span>');
+    it('places the booking-and-chat action before direct contact options', () => {
+      const bookIdx = carPageSource.indexOf('<span>Book &amp; Chat with Host</span>');
       const waIdx = carPageSource.indexOf('<span>WhatsApp</span>');
-      const inAppChatIdx = carPageSource.indexOf('<span>In-App Chat</span>');
-      const phoneIdx = carPageSource.indexOf('<span>{hostPhoneRevealed ? `Call: ${car.hostPhone}` : \'Show Phone Number\'}</span>');
+      const phoneIdx = carPageSource.indexOf("'Call Host'");
 
       expect(bookIdx).toBeGreaterThan(-1);
       expect(waIdx).toBeGreaterThan(-1);
-      expect(inAppChatIdx).toBeGreaterThan(-1);
       expect(phoneIdx).toBeGreaterThan(-1);
 
-      // Book Vehicle MUST be before WhatsApp, In-App Chat, and Phone
+      // Booking through the host chat stays the primary action.
       expect(bookIdx).toBeLessThan(waIdx);
-      expect(waIdx).toBeLessThan(inAppChatIdx);
-      expect(inAppChatIdx).toBeLessThan(phoneIdx);
+      expect(waIdx).toBeLessThan(phoneIdx);
     });
 
     it('completely removes verbose "Book Vehicle & Check Rates" label', () => {
       expect(carPageSource).not.toContain('Book Vehicle & Check Rates');
     });
 
-    it('replaces "Chat with Host" with concise "In-App Chat" to prevent 2-line wrapping', () => {
+    it('labels the primary in-app booking action clearly', () => {
       expect(carPageSource).not.toContain('<span>Chat with Host</span>');
-      expect(carPageSource).toContain('<span>In-App Chat</span>');
+      expect(carPageSource).toContain('<span>Book &amp; Chat with Host</span>');
     });
 
     it('implements phone reveal on click with mobile direct tel: dialer support', () => {

@@ -85,12 +85,13 @@ export interface MarketplaceLead {
 
 export interface MarketplaceClickEvent {
   id: string;
-  clickType: 'WHATSAPP_CLICK' | 'CALL_CLICK' | 'VIEW_DETAILS' | 'BOOKING_CLICK' | 'SHARE_CLICK';
+  clickType: 'WHATSAPP_CLICK' | 'CALL_CLICK' | 'VIEW_DETAILS' | 'BOOKING_CLICK' | 'BOOKING_CONFIRMED' | 'CHAT_CLICK' | 'SHARE_CLICK';
   targetId: string;
   targetTitle: string;
   targetCategory: string;
   targetOwnerId?: string;
   targetOwnerName?: string;
+  targetOwnerPhone?: string;
   city?: string;
   countryCode?: string;
   timestamp: string;
@@ -831,7 +832,7 @@ export function recordLead(inputData: RecordLeadInput): MarketplaceLead {
         customerName: leadData.customerName,
         customerPhone: leadData.customerPhone,
         actionType: canonicalType,
-        city: leadData.city,
+        city: leadData.customerCity || '',
         notes: leadData.notes,
       }),
     }).catch(() => {});

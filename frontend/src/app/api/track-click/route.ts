@@ -9,6 +9,7 @@ import {
   validateCsrfOrigin,
   sanitizePlainText,
   parseEnum,
+  isValidUuid,
 } from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
@@ -74,10 +75,10 @@ export async function POST(req: NextRequest) {
 
     const normalizedCta: TrackedCtaType = parseEnum(rawCta || 'WHATSAPP', VALID_CTA_TYPES) || 'WHATSAPP';
     const listingId = sanitizePlainText(body.listingId || 'unknown-listing', 100) || 'unknown-listing';
-    const listingTitle = sanitizePlainText(body.listingTitle || 'Marketplace Listing', 150) || 'Marketplace Listing';
+    let listingTitle = sanitizePlainText(body.listingTitle || 'Marketplace Listing', 150) || 'Marketplace Listing';
     const listerPhone = sanitizePlainText(body.listerPhone || '', 30);
     const listerName = sanitizePlainText(body.listerName || 'Verified Host', 100) || 'Verified Host';
-    const listerId = sanitizePlainText(body.listerId || '', 100);
+    let listerId = sanitizePlainText(body.listerId || '', 100);
     const category = sanitizePlainText(body.category || 'CAR_RENTAL', 50) || 'CAR_RENTAL';
     const city = sanitizePlainText(body.city || 'Pakistan', 50) || 'Pakistan';
 
@@ -86,6 +87,22 @@ export async function POST(req: NextRequest) {
     const userRole = session?.role || 'GUEST';
 
     const sql = getNeonSqlClient();
+    let verifiedListing: { owner_id: string; title: string; owner_role: string | null } | null = null;
+    if (isValidUuid(listingId)) {
+      const listingRows = await sql`
+        SELECT v.owner_id, v.title, u.role AS owner_role
+        FROM vehicle_listings v
+        LEFT JOIN users u ON u.id = v.owner_id
+        WHERE v.id = ${listingId}::uuid
+        LIMIT 1;
+      `;
+      if (listingRows[0]) {
+        verifiedListing = listingRows[0] as { owner_id: string; title: string; owner_role: string | null };
+        listerId = verifiedListing.owner_id;
+        listingTitle = sanitizePlainText(verifiedListing.title, 150) || listingTitle;
+      }
+    }
+
     const inserted = await sql`
       INSERT INTO analytics_events (
         event_type, listing_id, listing_title, category,
@@ -107,6 +124,35 @@ export async function POST(req: NextRequest) {
       RETURNING id, created_at;
     `;
 
+    if (userRole === 'CUSTOMER' && verifiedListing?.owner_id && verifiedListing.owner_id !== userId) {
+      const dashboardPath = verifiedListing.owner_role === 'DRIVER'
+        ? '/driver'
+        : verifiedListing.owner_role === 'PROVIDER'
+          ? '/provider'
+          : '/lister';
+      const alertTitle = `Customer activity: ${listingTitle}`;
+      const activity = normalizedCta === 'VIEW' ? 'viewed this listing' : `selected ${normalizedCta.replaceAll('_', ' ').toLowerCase()}`;
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+        SELECT
+          ${verifiedListing.owner_id}::uuid,
+          'ANALYTICS_ACTIVITY',
+          ${alertTitle},
+          ${`A registered customer ${activity}. Open analytics to review listing activity.`},
+          ${`${dashboardPath}?tab=analytics&listingId=${encodeURIComponent(listingId)}`},
+          FALSE
+        WHERE NOT EXISTS (
+          SELECT 1 FROM notifications
+          WHERE user_id = ${verifiedListing.owner_id}::uuid
+            AND type = 'ANALYTICS_ACTIVITY'
+            AND title = ${alertTitle}
+            AND created_at >= NOW() - INTERVAL '1 hour'
+        );
+      `.catch((error: unknown) => {
+        console.error('Failed to create listing activity notification:', error);
+      });
+    }
+
     return NextResponse.json(
       {
         success: true,
@@ -117,6 +163,7 @@ export async function POST(req: NextRequest) {
           listingTitle,
           timestamp: inserted[0]?.created_at || new Date().toISOString(),
         },
+        clientIp,
       },
       { headers: NO_STORE_HEADERS }
     );

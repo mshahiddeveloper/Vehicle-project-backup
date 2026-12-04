@@ -1,16 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { POST as registerHandler } from '../src/app/api/auth/register/route';
 import { POST as loginHandler } from '../src/app/api/auth/login/route';
 import { NextRequest } from 'next/server';
 
-describe('Neon Database Cross-Browser Authentication E2E', () => {
-  beforeEach(() => {
-    process.env.DATABASE_URL =
-      'postgresql://neondb_owner:npg_G4uHT0rlXaoF@ep-fragrant-snow-a1l4e7yl-pooler.ap-southeast-1.aws.neon.tech/neondb?channel_binding=require&sslmode=require&pgbouncer=true';
-    process.env.DATABASE_URL_UNPOOLED =
-      'postgresql://neondb_owner:npg_G4uHT0rlXaoF@ep-fragrant-snow-a1l4e7yl.ap-southeast-1.aws.neon.tech/neondb?channel_binding=require&sslmode=require';
-  });
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
 
+describe.skipIf(!testDatabaseUrl)('Neon Database Cross-Browser Authentication E2E', () => {
   const testPhone = `+92300${Math.floor(1000000 + Math.random() * 9000000)}`;
   const testEmail = `testuser_${Date.now()}@safarpk.com`;
   const testPassword = 'Password123!';
@@ -30,7 +25,7 @@ describe('Neon Database Cross-Browser Authentication E2E', () => {
     });
 
     const res = await registerHandler(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
 
     const body = await res.json();
     expect(body.success).toBe(true);
@@ -89,7 +84,7 @@ describe('Neon Database Cross-Browser Authentication E2E', () => {
 
     const body = await res.json();
     expect(body.success).toBe(false);
-    expect(body.error).toContain('Incorrect password');
+    expect(body.error).toContain('Invalid credentials');
   });
 
   it('5. Rejects unknown non-existent user with 404', async () => {
@@ -102,7 +97,7 @@ describe('Neon Database Cross-Browser Authentication E2E', () => {
     });
 
     const res = await loginHandler(req);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
 
     const body = await res.json();
     expect(body.success).toBe(false);

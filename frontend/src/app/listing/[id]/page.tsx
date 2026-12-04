@@ -111,6 +111,7 @@ interface VehicleDetail {
   features: string[];
   description: string;
   images: string[];
+  youtubeUrl?: string;
   hostName: string;
   hostPhone: string;
   hostWhatsapp: string;

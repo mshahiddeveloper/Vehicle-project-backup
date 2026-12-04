@@ -80,8 +80,8 @@ export default function SavedItemsPage() {
         .then(([dbData, listingsData]) => {
           const livePriceMap = new Map<string, string>();
           for (const c of CARS_DATA) {
-            if (c.id && c.dailyRate) {
-              livePriceMap.set(String(c.id), `PKR ${Number(c.dailyRate).toLocaleString()} / day`);
+            if (c.id && c.priceNum) {
+              livePriceMap.set(String(c.id), `PKR ${Number(c.priceNum).toLocaleString()} / day`);
             }
           }
           if (listingsData?.success && Array.isArray(listingsData.listings)) {

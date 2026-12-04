@@ -26,7 +26,16 @@ export class AuthService {
     password?: string;
     userType: string;
     countryCode?: string;
-    profileData?: Record<string, any>;
+    profileData?: {
+      firstName?: string;
+      lastName?: string;
+      displayName?: string;
+      businessName?: string;
+      taxNumber?: string;
+      licenceNumber?: string;
+      city?: string;
+      providerSubtype?: string;
+    };
   }) {
     const { phone, phoneCountryCode, email, password, userType, countryCode, profileData } = dto;
 
@@ -74,6 +83,9 @@ export class AuthService {
     const isCustomer = userType === 'CUSTOMER';
 
     // 3. Create User
+    const isLister = userType === 'INDIVIDUAL_LISTER' || userType === 'BUSINESS_LISTER';
+    const isDriver = userType === 'DRIVER';
+
     const user = await this.prisma.user.create({
       data: {
         phone,
@@ -83,52 +95,47 @@ export class AuthService {
         userType,
         countryId: country.id,
         accountStatus: isCustomer ? 'APPROVED' : 'PENDING_APPROVAL',
-        phoneVerified: true,
+        phoneVerified: false,
+        customerProfile: isCustomer
+          ? {
+              create: {
+                firstName: profileData?.firstName || 'Customer',
+                lastName: profileData?.lastName || 'User',
+                city: profileData?.city || 'Lahore',
+              },
+            }
+          : undefined,
+        listerProfile: isLister
+          ? {
+              create: {
+                listerType: userType,
+                firstName: profileData?.firstName || 'Lister',
+                lastName: profileData?.lastName || 'Owner',
+                displayName:
+                  profileData?.displayName ||
+                  profileData?.businessName ||
+                  `${profileData?.firstName || 'Owner'} Fleet`,
+                businessName: profileData?.businessName || null,
+                taxNumber: profileData?.taxNumber || null,
+                city: profileData?.city || 'Lahore',
+                providerSubtype: profileData?.providerSubtype || null,
+              },
+            }
+          : undefined,
+        driverProfile: isDriver
+          ? {
+              create: {
+                firstName: profileData?.firstName || 'Driver',
+                lastName: profileData?.lastName || 'Captain',
+                licenceNumber: profileData?.licenceNumber || 'DL-PENDING',
+                city: profileData?.city || 'Lahore',
+              },
+            }
+          : undefined,
       },
     });
 
-    // 4. Create Persona Profile
-    if (userType === 'CUSTOMER') {
-      await this.prisma.customerProfile.create({
-        data: {
-          userId: user.id,
-          firstName: profileData?.firstName || 'Customer',
-          lastName: profileData?.lastName || 'User',
-          city: profileData?.city || 'Lahore',
-          preferences: profileData?.idNumber
-            ? JSON.stringify({ idNumber: profileData.idNumber })
-            : null,
-        },
-      });
-    } else if (userType === 'INDIVIDUAL_LISTER' || userType === 'BUSINESS_LISTER') {
-      await this.prisma.listerProfile.create({
-        data: {
-          userId: user.id,
-          listerType: userType,
-          firstName: profileData?.firstName || 'Lister',
-          lastName: profileData?.lastName || 'Owner',
-          displayName:
-            profileData?.displayName ||
-            profileData?.businessName ||
-            `${profileData?.firstName || 'Owner'} Fleet`,
-          businessName: profileData?.businessName || null,
-          taxNumber: profileData?.taxNumber || null,
-          city: profileData?.city || 'Lahore',
-        },
-      });
-    } else if (userType === 'DRIVER') {
-      await this.prisma.driverProfile.create({
-        data: {
-          userId: user.id,
-          firstName: profileData?.firstName || 'Driver',
-          lastName: profileData?.lastName || 'Captain',
-          licenceNumber: profileData?.licenceNumber || 'DL-PENDING',
-          city: profileData?.city || 'Lahore',
-        },
-      });
-    }
-
-    // 5. Generate Access Token
+    // 4. Generate Access Token
     const payload = {
       sub: user.id,
       phone: user.phone,

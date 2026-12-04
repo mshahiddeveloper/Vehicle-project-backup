@@ -5,11 +5,11 @@
  * Chains every audit log entry to the previous block via SHA-256 Merkle link:
  * current_hash = SHA-256(previous_hash || actor_id || action_type || created_at)
  * 
- * Target Table: `audit_logs` (REVOKE UPDATE, DELETE ON audit_logs FROM PUBLIC)
+ * Target table: `"AuditLog"`; the database migration serializes and protects writes.
  */
 
 import { neon } from '@neondatabase/serverless';
-import crypto from 'crypto';
+import { randomUUID } from 'node:crypto';
 
 export interface AuditEventParams {
   actorId?: string | null;
@@ -19,22 +19,15 @@ export interface AuditEventParams {
   resourceId?: string | null;
   ipAddress?: string | null;
   userAgent?: string | null;
-  stateDelta?: Record<string, any> | null;
-}
-
-const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
-
-/**
- * Computes SHA-256 hash string
- */
-function computeHash(data: string): string {
-  return crypto.createHash('sha256').update(data).digest('hex');
+  stateDelta?: Record<string, unknown> | null;
 }
 
 /**
- * Inserts a tamper-evident chained audit event into Neon PostgreSQL `audit_logs`
+ * Inserts a tamper-evident chained audit event into the Prisma AuditLog table.
  */
-export async function logAuditEvent(params: AuditEventParams): Promise<{ success: boolean; hash?: string; error?: string }> {
+export async function logAuditEvent(
+  params: AuditEventParams
+): Promise<{ success: boolean; hash?: string; error?: string }> {
   try {
     const dbUrl = process.env.DATABASE_URL;
     if (!dbUrl) {
@@ -43,59 +36,40 @@ export async function logAuditEvent(params: AuditEventParams): Promise<{ success
     }
 
     const sql = neon(dbUrl);
-
-    // 1. Fetch latest current_hash from audit_logs
-    const lastRow = await sql`
-      SELECT current_hash 
-      FROM audit_logs 
-      ORDER BY id DESC 
-      LIMIT 1;
-    `;
-
-    const previousHash = lastRow.length > 0 && lastRow[0].current_hash ? lastRow[0].current_hash : GENESIS_HASH;
-    const createdAt = new Date().toISOString();
-    const actorIdStr = params.actorId || '00000000-0000-0000-0000-000000000000';
-
-    // 2. Compute cryptographic chained hash: SHA-256(prev_hash || actor_id || action || timestamp)
-    const payloadToHash = `${previousHash}||${actorIdStr}||${params.actionType}||${createdAt}`;
-    const currentHash = computeHash(payloadToHash);
-
-    // 3. Insert record into audit_logs
     const actorIdParam = params.actorId && /^[0-9a-f-]{36}$/i.test(params.actorId) ? params.actorId : null;
-    const stateDeltaJson = params.stateDelta ? JSON.stringify(params.stateDelta) : null;
-
-    await sql`
-      INSERT INTO audit_logs (
-        actor_id,
-        actor_role,
-        action_type,
-        target_resource,
-        resource_id,
-        ip_address,
-        user_agent,
-        state_delta,
-        previous_hash,
-        current_hash,
-        created_at
+    const details = JSON.stringify({ stateDelta: params.stateDelta || null });
+    const inserted = await sql`
+      INSERT INTO "AuditLog" (
+        id,
+        "userId",
+        action,
+        "resourceType",
+        "resourceId",
+        details,
+        "ipAddress",
+        "userAgent",
+        "actorRole"
       ) VALUES (
-        ${actorIdParam},
-        ${params.actorRole || 'ANONYMOUS'},
+        ${randomUUID()},
+        (SELECT id FROM "User" WHERE id = ${actorIdParam} LIMIT 1),
         ${params.actionType},
         ${params.targetResource},
         ${params.resourceId || null},
+        ${details},
         ${params.ipAddress && /^[0-9a-f.:]+$/i.test(params.ipAddress) ? params.ipAddress : null},
-        ${params.userAgent || null},
-        ${stateDeltaJson}::jsonb,
-        ${previousHash},
-        ${currentHash},
-        ${createdAt}::timestamptz
-      );
+        ${params.userAgent?.slice(0, 500) || null},
+        ${params.actorRole || 'ANONYMOUS'}
+      )
+      RETURNING "currentHash";
     `;
 
-    return { success: true, hash: currentHash };
-  } catch (err: any) {
-    console.error('AuditLog insertion failure:', err?.message || err);
-    return { success: false, error: err?.message || 'Failed to insert audit log' };
+    return { success: true, hash: inserted[0]?.currentHash || undefined };
+  } catch (error) {
+    console.error(
+      'AuditLog insertion failure:',
+      error instanceof Error ? error.name : 'unknown error'
+    );
+    return { success: false, error: 'Failed to insert audit log' };
   }
 }
 

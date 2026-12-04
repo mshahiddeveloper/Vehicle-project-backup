@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { extendUserSubscription, getAllRegisteredUsers, saveAllRegisteredUsers, RegisteredUser } from '@/data/userAuth';
-import { CARS_DATA } from '@/data/marketplaceData';
+import {
+  extendUserSubscription,
+  saveAllRegisteredUsers,
+  RegisteredUser,
+  SubscriptionStatus,
+} from '@/data/userAuth';
 
 const FRONTEND_DIR = path.resolve(__dirname, '..');
 const MOBILE_HOME_PATH = path.join(FRONTEND_DIR, 'src', 'components', 'MobileHomeNativeView.tsx');
@@ -98,7 +102,7 @@ describe('Review Verification Suite: Critical Bug Fixes & Requirements Coverage'
       expect(listingPageSource).toContain('handleToggleSave');
       expect(listingPageSource).toContain('Heart');
       expect(listingPageSource).toContain('Share2');
-      expect(listingPageSource).toContain('1 / 8');
+      expect(listingPageSource).toContain('1 / {car.images.length}');
     });
 
     it('F2.4: Desktop home page synchronizes with central wishlist manager and auth state events', () => {
@@ -163,7 +167,7 @@ describe('Review Verification Suite: Critical Bug Fixes & Requirements Coverage'
         role: 'LISTER',
         registeredAt: new Date().toISOString(),
         subscription: {
-          status: 'EXPIRED' as any,
+          status: 'EXPIRED' as SubscriptionStatus,
           planId: 'starter',
           planName: 'Starter Fleet',
           quota: 5,
@@ -244,10 +248,13 @@ describe('Review Verification Suite: Critical Bug Fixes & Requirements Coverage'
   describe('Fix 6: WhatsApp International Phone Number Normalization in Admin', () => {
     const adminPageSource = fs.readFileSync(ADMIN_PAGE_PATH, 'utf-8');
 
-    it('F6.1: WhatsApp links use normalizeWhatsAppPhone to eliminate leading zero failure', () => {
+    it('F6.1: Admin WhatsApp links normalize local numbers to international format', () => {
       expect(adminPageSource).toContain("import { normalizeWhatsAppPhone } from '@/data/chatEngine';");
       expect(adminPageSource).toContain('normalizeWhatsAppPhone(user.phone)');
-      expect(adminPageSource).toContain('normalizeWhatsAppPhone(p.phone)');
+      expect(adminPageSource).toContain('normalizeWhatsAppPhone(grantFreeModalUser.phone)');
+      expect(adminPageSource).toContain("normalizeWhatsAppPhone(lead.customerPhone || '')");
+      expect(adminPageSource).toContain('normalizeWhatsAppPhone(inq.phone)');
+      expect(adminPageSource).toContain('normalizeWhatsAppPhone(createdVendorSlip.user.phone)');
     });
   });
 

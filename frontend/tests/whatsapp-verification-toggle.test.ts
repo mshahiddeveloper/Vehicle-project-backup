@@ -3,7 +3,6 @@ import {
   DEFAULT_SYSTEM_SETTINGS,
   getLocalSystemSettings,
   saveLocalSystemSettings,
-  SystemSettings,
 } from '../src/data/systemSettings';
 import fs from 'fs';
 import path from 'path';
@@ -56,25 +55,27 @@ describe('WhatsApp OTP Verification Deactivation & Super Admin Toggle Suite', ()
   });
 
   describe('3. Super Admin Cockpit Verification Switch Inspection', () => {
-    const sadminPath = path.resolve(__dirname, '../src/app/sadmin/page.tsx');
-    const sadminContent = fs.readFileSync(sadminPath, 'utf8');
+    const adminPagePath = path.resolve(__dirname, '../src/app/admin/page.tsx');
+    const adminPageContent = fs.readFileSync(adminPagePath, 'utf8');
+    const systemControlPath = path.resolve(__dirname, '../src/components/AdminSystemControlTab.tsx');
+    const systemControlContent = fs.readFileSync(systemControlPath, 'utf8');
 
     it('provides WhatsApp verification toggle state and handler in Super Admin portal', () => {
-      expect(sadminContent).toContain('waOtpEnabled');
-      expect(sadminContent).toContain('handleToggleWhatsAppVerification');
-      expect(sadminContent).toContain('updateSystemSettings');
+      expect(systemControlContent).toContain('waOtpEnabled');
+      expect(systemControlContent).toContain('handleToggleWhatsApp');
+      expect(systemControlContent).toContain('updateSystemSettings');
     });
 
     it('includes WhatsApp OTP Verification Master Control Card on Overview tab', () => {
-      expect(sadminContent).toContain('WhatsApp OTP Registration Verification');
-      expect(sadminContent).toContain('role="switch"');
-      expect(sadminContent).toContain('Click switch to deactivate');
+      expect(systemControlContent).toContain('WhatsApp OTP Verification on Registration');
+      expect(systemControlContent).toContain('role="switch"');
+      expect(systemControlContent).toContain('aria-checked={waOtpEnabled}');
+      expect(systemControlContent).toContain('Disable WhatsApp OTP');
     });
 
-    it('includes dedicated Security & WhatsApp settings tab in Super Admin portal', () => {
-      expect(sadminContent).toContain("activeTab === 'settings'");
-      expect(sadminContent).toContain('Security & WhatsApp');
-      expect(sadminContent).toContain('system_settings');
+    it('renders the WhatsApp control panel from the admin portal', () => {
+      expect(adminPageContent).toContain('<AdminSystemControlTab');
+      expect(systemControlContent).toContain('system_settings');
     });
   });
 
@@ -85,7 +86,8 @@ describe('WhatsApp OTP Verification Deactivation & Super Admin Toggle Suite', ()
     it('implements GET and POST handlers with no-store cache headers', () => {
       expect(apiRouteContent).toContain('export async function GET()');
       expect(apiRouteContent).toContain('export async function POST(');
-      expect(apiRouteContent).toContain("'Cache-Control': 'no-store, no-cache, must-revalidate'");
+      expect(apiRouteContent).toContain('NO_STORE_HEADERS');
+      expect(apiRouteContent).toContain('headers: NO_STORE_HEADERS');
     });
 
     it('synchronizes with Neon PostgreSQL system_settings table', () => {

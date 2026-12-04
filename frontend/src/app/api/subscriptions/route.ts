@@ -528,7 +528,11 @@ export async function PATCH(req: NextRequest) {
       }
       // Stack renewal onto any existing ACTIVE subscription's expires_at so remaining days are never lost
       const subTarget = await sql`
-        SELECT user_id FROM user_subscriptions WHERE id = ${id}::uuid LIMIT 1;
+        SELECT s.user_id, u.role
+        FROM user_subscriptions s
+        LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.id = ${id}::uuid
+        LIMIT 1;
       `;
       let stackBaseIso: string | null = null;
       if (subTarget[0]?.user_id) {
@@ -610,6 +614,12 @@ export async function PATCH(req: NextRequest) {
         `.catch(() => []);
 
         const reactivatedCount = Array.isArray(reactivated) ? reactivated.length : 0;
+        const partnerRole = String(subTarget[0]?.role || '').toUpperCase();
+        const partnerLink = partnerRole === 'DRIVER'
+          ? '/driver?tab=subscription'
+          : partnerRole === 'PROVIDER'
+            ? '/provider?tab=subscription'
+            : '/lister?tab=subscription';
         await sql`
           INSERT INTO notifications (user_id, type, title, message, link_url)
           VALUES (
@@ -619,9 +629,11 @@ export async function PATCH(req: NextRequest) {
             ${reactivatedCount > 0
               ? `Your subscription is now Active! ${reactivatedCount} previously approved listing(s) have been automatically reactivated.`
               : 'Your subscription is now Active! You can now submit your draft listings for moderation & publishing.'},
-            '/lister?tab=fleet'
+            ${partnerLink}
           );
-        `.catch(() => {});
+        `.catch((error: unknown) => {
+          console.error('Failed to create subscription approval notification:', error);
+        });
       }
     } else if (cleanAction === 'REJECT') {
       const reason = sanitizePlainText(rejectionReason || 'Payment could not be verified.', 500);
@@ -650,7 +662,9 @@ export async function PATCH(req: NextRequest) {
             ${`Your subscription payment was rejected: ${reason}. Please submit a valid payment proof.`},
             '/subscription'
           );
-        `.catch(() => {});
+        `.catch((error: unknown) => {
+          console.error('Failed to create subscription rejection notification:', error);
+        });
       }
     } else if (cleanAction === 'EXTEND') {
       const days = parseIntInRange(extendDays, 1, 1095);
@@ -698,16 +712,20 @@ export async function PATCH(req: NextRequest) {
     }
 
     const sub = updated[0];
-    await sql`
-      INSERT INTO notifications (user_id, type, title, message, link_url)
-      VALUES (
-        ${sub.user_id}::uuid,
-        'SUBSCRIPTION_UPDATE',
-        ${`Subscription ${cleanAction}`},
-        ${`Your subscription (${sub.plan_name || 'Partner Plan'}) status is now ${sub.status}.`},
-        '/subscription'
-      );
-    `.catch(() => {});
+    if (cleanAction !== 'APPROVE' && cleanAction !== 'REJECT') {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (
+          ${sub.user_id}::uuid,
+          'SUBSCRIPTION_UPDATE',
+          ${`Subscription ${cleanAction}`},
+          ${`Your subscription (${sub.plan_name || 'Partner Plan'}) status is now ${sub.status}.`},
+          '/subscription'
+        );
+      `.catch((error: unknown) => {
+        console.error('Failed to create subscription update notification:', error);
+      });
+    }
 
     await logAuditEvent({
       actorId: session.id,

@@ -1279,7 +1279,7 @@ export default function SuperAdminDashboardPage() {
       setShowGrantFreeModal(false);
 
       if (freeNotifyWhatsApp && grantFreeModalUser.phone) {
-        const cleanPhone = grantFreeModalUser.phone.replace(/[^0-9]/g, '');
+        const cleanPhone = normalizeWhatsAppPhone(grantFreeModalUser.phone);
         const msg = encodeURIComponent(
           `Salam ${grantFreeModalUser.name}!\n\n` +
           `🎉 Mubarak! Super Admin has granted you a *100% FREE Promotional Subscription* on SafarPK!\n\n` +
@@ -6686,7 +6686,7 @@ export default function SuperAdminDashboardPage() {
                       </button>
 
                       <a
-                        href={`https://wa.me/${user.phone.replace(/[^0-9]/g, '')}`}
+                        href={`https://wa.me/${normalizeWhatsAppPhone(user.phone)}`}
                         target="_blank"
                         rel="noreferrer"
                         className="px-3 py-1.5 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-800 rounded-xl font-bold flex items-center gap-1 transition"
@@ -6943,7 +6943,7 @@ export default function SuperAdminDashboardPage() {
                             </button>
                           )}
                           <a
-                            href={`https://wa.me/${lead.customerPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                            href={`https://wa.me/${normalizeWhatsAppPhone(lead.customerPhone || '')}?text=${encodeURIComponent(
                               `Hello ${lead.customerName}, this is SafarPK Support following up on your inquiry for "${lead.targetTitle}". How may we assist you?`
                             )}`}
                             target="_blank"
@@ -7670,7 +7670,7 @@ export default function SuperAdminDashboardPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 font-medium">
                         {intlInquiries.map((inq) => {
-                          const cleanPhone = inq.phone.replace(/[^0-9]/g, '');
+                          const cleanPhone = normalizeWhatsAppPhone(inq.phone);
                           return (
                             <tr key={inq.id} className="hover:bg-slate-900/50 transition">
                               <td className="py-3 px-3">
@@ -10717,7 +10717,7 @@ export default function SuperAdminDashboardPage() {
               </button>
 
               <a
-                href={`https://wa.me/${createdVendorSlip.user.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                href={`https://wa.me/${normalizeWhatsAppPhone(createdVendorSlip.user.phone)}?text=${encodeURIComponent(
                   `Salam ${createdVendorSlip.user.name}!\nAap ka SafarPK Partner Portal account create aur subscription activate ho chuki hai.\n\n🌐 Portal Login: http://localhost:3000/login\n📱 Login Phone: ${createdVendorSlip.user.phone}\n🔑 Password: ${createdVendorSlip.passwordText}\n📦 Package: ${createdVendorSlip.payment.planName} (ACTIVE)\n💰 Amount Received: PKR ${formatPKR(createdVendorSlip.payment.amountPaid)}\nReceipt Ref: ${createdVendorSlip.payment.paymentRef}\n\nAb aap foran login kar ke apni listings publish kar sakty hain!`
                 )}`}
                 target="_blank"

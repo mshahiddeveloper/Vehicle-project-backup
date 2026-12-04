@@ -1172,7 +1172,7 @@ export function MobileNavigationDrawer({
           )}
 
           {/* Quick Demo Test Accounts & Admin Portal Links (Hidden for regular Customers) */}
-          {(!activeUser || activeUser.role === 'SUPER_ADMIN' || activeUser.role === 'ADMIN' || activeUser.role === 'AGENT') && (
+          {(!activeUser || activeUser.role === 'SUPER_ADMIN' || activeUser.role === 'AGENT') && (
             <div className="flex items-center gap-2">
               <Link
                 href="/demo-accounts"

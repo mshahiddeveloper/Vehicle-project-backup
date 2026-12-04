@@ -220,6 +220,8 @@ export function AdminSystemControlTab() {
 
         <button
           type="button"
+          role="switch"
+          aria-checked={waOtpEnabled}
           onClick={handleToggleWhatsApp}
           disabled={isTogglingWa}
           className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer shrink-0 ${

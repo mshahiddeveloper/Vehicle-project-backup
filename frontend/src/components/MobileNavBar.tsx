@@ -157,8 +157,8 @@ function MobileNavBarContent() {
       const isOverview = currentTab === 'overview' || (!searchParams.get('tab') && !runtimeTab);
       const isRequests = currentTab === 'requests';
       const isDuty = currentTab === 'availability';
-      const isInbox = pathname === '/inbox';
-      const isProfile = pathname === '/settings' || currentTab === 'profile';
+      const isInbox = currentTab === 'chats';
+      const isProfile = currentTab === 'profile';
 
       return [
         {

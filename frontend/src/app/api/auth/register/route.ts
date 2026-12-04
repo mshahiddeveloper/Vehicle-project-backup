@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getNeonSqlClient } from '@/lib/db';
+import { BackendApiError, postBackendJson } from '@/lib/backendApi';
 import { setSessionCookie, SessionRole } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
-import { hashPasswordV2 } from '@/lib/passwordServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
   NO_STORE_HEADERS,
@@ -51,8 +50,6 @@ export async function POST(req: NextRequest) {
       role,
       city,
       businessName,
-      cnic,
-      licenseNumber,
       providerSubtype,
     } = body as Record<string, unknown>;
 
@@ -101,118 +98,49 @@ export async function POST(req: NextRequest) {
 
     const cleanCity = sanitizePlainText(city, 50) || 'Karachi';
     const cleanBusiness = businessName ? sanitizePlainText(businessName, 150) : null;
-    const cleanCnic = cnic ? sanitizePlainText(cnic, 30) : null;
-    const cleanLicense = licenseNumber ? sanitizePlainText(licenseNumber, 50) : null;
+    const nameParts = cleanName.split(/\s+/);
+    const backendUserType =
+      cleanRole === 'PROVIDER'
+        ? 'BUSINESS_LISTER'
+        : cleanRole === 'LISTER'
+          ? cleanBusiness
+            ? 'BUSINESS_LISTER'
+            : 'INDIVIDUAL_LISTER'
+          : cleanRole;
 
-    const sql = getNeonSqlClient();
-
-    // Enforce Admin Partner City Policy on server-side for non-Customer roles
-    if (cleanRole !== 'CUSTOMER') {
-      try {
-        const policyRows = await sql`
-          SELECT value FROM system_settings WHERE key = 'partner_city_policy' LIMIT 1;
-        `;
-        if (policyRows.length > 0 && policyRows[0].value?.partnerCityMode === 'SELECTED') {
-          const allowed: string[] = Array.isArray(policyRows[0].value.allowedPartnerCities)
-            ? policyRows[0].value.allowedPartnerCities
-            : [];
-          if (allowed.length > 0 && !allowed.some((c) => String(c).toLowerCase() === cleanCity.toLowerCase())) {
-            return jsonError(
-              `Partner registration in ${cleanCity} is currently disabled by Admin. Allowed cities: ${allowed.join(', ')}.`,
-              403
-            );
-          }
-        }
-      } catch {}
-    }
-
-    // Strict Registration Duplicate Guard
-    const existing = await sql`
-      SELECT id, email
-      FROM users
-      WHERE phone = ${normPhone.waStandard}
-         OR phone = ${normPhone.local}
-         OR phone = ${normPhone.plusStandard}
-         OR phone = ${normPhone.clean}
-         OR (${cleanEmail}::text IS NOT NULL AND email IS NOT NULL AND LOWER(email) = ${cleanEmail})
-      LIMIT 1;
-    `;
-
-    if (existing.length > 0) {
-      const match = existing[0];
-      const matchType =
-        match.email && cleanEmail && String(match.email).toLowerCase() === cleanEmail
-          ? 'email address'
-          : 'phone number';
-
-      return NextResponse.json(
-        {
-          success: false,
-          alreadyExists: true,
-          error: `An account with this ${matchType} is already registered. Please sign in instead.`,
-        },
-        { status: 409, headers: NO_STORE_HEADERS }
-      );
-    }
-
-    const passwordHash = hashPasswordV2(password as string);
-    const kmsKey = process.env.KMS_ENCRYPTION_KEY?.trim() || '';
-
-    // Check whether OTP was verified for this phone in otp_verifications (without blocking if OTP wasn't requested)
-    let isPhoneVerified = false;
+    let backendResponse: {
+      success: boolean;
+      data: { user: { id: string; phone: string; email?: string | null } };
+    };
     try {
-      const verifiedOtpRows = await sql`
-        DELETE FROM otp_verifications
-        WHERE phone = ${normPhone.waStandard}
-          AND otp_hash = 'VERIFIED'
-          AND expires_at > NOW()
-        RETURNING phone;
-      `;
-      isPhoneVerified = verifiedOtpRows.length > 0;
-    } catch {}
+      backendResponse = await postBackendJson('/auth/register', {
+        phone: normPhone.waStandard,
+        phoneCountryCode: '+92',
+        email: cleanEmail,
+        password,
+        userType: backendUserType,
+        countryCode: 'PK',
+        profileData: {
+          firstName: nameParts[0],
+          lastName: nameParts.slice(1).join(' ') || nameParts[0],
+          displayName: cleanBusiness || cleanName,
+          businessName: cleanBusiness || undefined,
+          city: cleanCity,
+          providerSubtype: cleanSubtype || undefined,
+        },
+      });
+    } catch (error) {
+      if (error instanceof BackendApiError) {
+        if (error.status >= 500) {
+          return jsonError('Registration service is temporarily unavailable.', 503);
+        }
+        return jsonError(error.message, error.status);
+      }
+      console.error('Registration backend unavailable.');
+      return jsonError('Registration service is temporarily unavailable.', 503);
+    }
 
-    const insertRows = await sql`
-      INSERT INTO users (
-        phone,
-        phone_verified,
-        phone_locked,
-        email,
-        email_verified,
-        password_hash,
-        full_name,
-        business_name,
-        role,
-        provider_subtype,
-        city,
-        country_code,
-        kyc_status,
-        cnic_number,
-        license_number,
-        encrypted_cnic,
-        encrypted_license
-      ) VALUES (
-        ${normPhone.waStandard},
-        ${isPhoneVerified},
-        TRUE,
-        ${cleanEmail},
-        FALSE,
-        ${passwordHash},
-        ${cleanName},
-        ${cleanBusiness},
-        ${cleanRole}::user_role_enum,
-        ${cleanSubtype}::provider_subtype_enum,
-        ${cleanCity},
-        'PK',
-        'UNVERIFIED',
-        ${cleanCnic},
-        ${cleanLicense},
-        CASE WHEN ${Boolean(cleanCnic && kmsKey)} THEN pgp_sym_encrypt(${cleanCnic || ''}, ${kmsKey}) ELSE NULL END,
-        CASE WHEN ${Boolean(cleanLicense && kmsKey)} THEN pgp_sym_encrypt(${cleanLicense || ''}, ${kmsKey}) ELSE NULL END
-      )
-      RETURNING id;
-    `;
-
-    const userId: string = insertRows[0].id;
+    const userId = backendResponse.data.user.id;
 
     logAuditEvent({
       actorId: userId,
@@ -227,8 +155,8 @@ export async function POST(req: NextRequest) {
 
     const userPayload = {
       id: userId,
-      phone: normPhone.waStandard,
-      email: cleanEmail || undefined,
+      phone: backendResponse.data.user.phone,
+      email: backendResponse.data.user.email || undefined,
       name: cleanName,
       role: cleanRole as SessionRole,
       providerSubtype: cleanSubtype || undefined,
@@ -244,15 +172,16 @@ export async function POST(req: NextRequest) {
           businessName: cleanBusiness || undefined,
           kycStatus: 'UNVERIFIED',
         },
-        message: 'Account successfully registered.',
+        message: 'Account successfully registered. Phone verification may be required before account actions are enabled.',
       },
       { status: 201, headers: NO_STORE_HEADERS }
     );
 
     try {
       await setSessionCookie(res, userPayload);
-    } catch (cookieErr) {
-      console.error('Register setSessionCookie error:', cookieErr);
+    } catch {
+      console.error('Registration session could not be established.');
+      return jsonError('Registration could not establish a secure session.', 503);
     }
     return res;
   } catch (error) {

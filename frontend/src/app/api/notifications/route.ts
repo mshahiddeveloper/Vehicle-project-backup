@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
+import { getSessionRoleForAccount } from '@/lib/session';
 import {
   NO_STORE_HEADERS,
   jsonError,
@@ -26,15 +28,22 @@ export async function GET(req: NextRequest) {
     const sql = getNeonSqlClient();
 
     const rows = await sql`
-      SELECT id, type, title, message, link_url, is_read, created_at
-      FROM notifications
-      WHERE user_id = ${session.id}::uuid
-        AND created_at >= NOW() - INTERVAL '90 days'
-      ORDER BY created_at DESC
+      SELECT
+        id,
+        type,
+        title,
+        message,
+        "linkUrl" AS link_url,
+        "isRead" AS is_read,
+        "createdAt" AS created_at
+      FROM "Notification"
+      WHERE "userId" = ${session.id}
+        AND "createdAt" >= NOW() - INTERVAL '90 days'
+      ORDER BY "createdAt" DESC
       LIMIT 60;
     `;
 
-    const unreadCount = rows.filter((r: any) => !r.is_read).length;
+    const unreadCount = rows.filter((row) => !row.is_read).length;
 
     return NextResponse.json(
       {
@@ -90,17 +99,47 @@ export async function POST(req: NextRequest) {
     }
 
     const sql = getNeonSqlClient();
+    const recipientRows = await sql`
+      SELECT u."userType" AS user_type, lp."providerSubtype" AS provider_subtype
+      FROM "User" u
+      LEFT JOIN "ListerProfile" lp ON lp."userId" = u.id
+      WHERE u.id = ${userId}
+      LIMIT 1;
+    `;
+    if (recipientRows.length === 0) {
+      return jsonError('Notification recipient was not found.', 404);
+    }
+
+    const recipientRole = getSessionRoleForAccount(
+      String(recipientRows[0].user_type),
+      recipientRows[0].provider_subtype
+    );
+    if (!recipientRole) {
+      return jsonError('Notification recipient has an unsupported account role.', 400);
+    }
+
     const inserted = await sql`
-      INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+      INSERT INTO "Notification" (
+        id, "userId", role, type, title, message, "linkUrl", "isRead"
+      )
       VALUES (
-        ${userId}::uuid,
+        ${randomUUID()},
+        ${userId},
+        ${recipientRole},
         ${sanitizePlainText(type, 50) || 'SYSTEM'},
         ${cleanTitle},
         ${cleanMessage},
         ${linkCheck.value},
         FALSE
       )
-      RETURNING id, type, title, message, link_url, is_read, created_at;
+      RETURNING
+        id,
+        type,
+        title,
+        message,
+        "linkUrl" AS link_url,
+        "isRead" AS is_read,
+        "createdAt" AS created_at;
     `;
 
     return NextResponse.json(
@@ -136,9 +175,9 @@ export async function PATCH(req: NextRequest) {
 
     if (shouldMarkAll) {
       await sql`
-        UPDATE notifications
-        SET is_read = TRUE
-        WHERE user_id = ${session.id}::uuid AND is_read = FALSE;
+        UPDATE "Notification"
+        SET "isRead" = TRUE
+        WHERE "userId" = ${session.id} AND "isRead" = FALSE;
       `;
       return NextResponse.json({ success: true, message: 'All notifications marked as read.' }, { headers: NO_STORE_HEADERS });
     }
@@ -148,9 +187,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updated = await sql`
-      UPDATE notifications
-      SET is_read = TRUE
-      WHERE id = ${targetNotifId}::uuid AND user_id = ${session.id}::uuid
+      UPDATE "Notification"
+      SET "isRead" = TRUE
+      WHERE id = ${targetNotifId} AND "userId" = ${session.id}
       RETURNING id;
     `;
 

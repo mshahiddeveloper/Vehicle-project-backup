@@ -175,33 +175,7 @@ async function main() {
     }
   }
 
-  // 5. Initial Payment Method for Pakistan (Manual Bank Transfer & QR)
-  const existingPayMethod = await prisma.paymentMethod.findFirst({
-    where: { countryId: pakistan.id, name: 'Direct Bank Transfer' },
-  });
-
-  if (!existingPayMethod) {
-    await prisma.paymentMethod.create({
-      data: {
-        countryId: pakistan.id,
-        methodType: 'BANK_TRANSFER',
-        name: 'Direct Bank Transfer',
-        currencyCode: 'PKR',
-        bankName: 'Meezan Bank Limited',
-        accountHolderName: 'Vehicle Rental Marketplace Pvt Ltd',
-        accountNumber: '01020304050607',
-        iban: 'PK12MEZN0001020304050607',
-        branchInfo: 'Gulberg Branch, Lahore',
-        paymentInstructions: 'Please transfer subscription fee to the bank details above. Upload screenshot receipt and enter reference transaction ID.',
-        requireTransactionRef: true,
-        requirePaymentProof: true,
-        isActive: true,
-        displayOrder: 1,
-      },
-    });
-  }
-
-  // 6. Base Vehicle Categories
+  // 5. Base Vehicle Categories
   const categories = [
     { name: 'Cars', slug: 'cars', displayOrder: 1 },
     { name: 'Motorcycles', slug: 'motorcycles', displayOrder: 2 },
@@ -225,7 +199,7 @@ async function main() {
     });
   }
 
-  // 7. Seed Sample Manufacturers & Models for Cars
+  // 6. Seed Sample Manufacturers & Models for Cars
   const carsCategory = await prisma.vehicleCategory.findUnique({ where: { slug: 'cars' } });
   if (carsCategory) {
     const findOrCreateManufacturer = async (name: string, slug: string) => {

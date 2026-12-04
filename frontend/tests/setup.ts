@@ -1,5 +1,8 @@
 import { beforeEach, vi } from 'vitest';
 
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
+const testDatabaseUrlUnpooled = process.env.TEST_DATABASE_URL_UNPOOLED?.trim();
+
 // 1. In-memory LocalStorage simulation implementing Web Storage API
 class LocalStorageMock implements Storage {
   private store: Map<string, string> = new Map();
@@ -35,7 +38,7 @@ const sessionStorageInstance = new LocalStorageMock();
 let eventTarget = new EventTarget();
 
 // 2. Mock browser window & navigation globals
-const mockWindow: any = {
+const mockWindow = {
   get localStorage() {
     return localStorageInstance;
   },
@@ -76,23 +79,24 @@ const mockWindow: any = {
 };
 
 // 3. Mock document for export links (CSV / file downloads)
-const mockDocument: any = {
+const mockDocument = {
   createElement: (tag: string) => {
-    const element: any = {
+    const attributes: Record<string, string> = {};
+    const element = {
       tagName: tag.toUpperCase(),
-      attributes: {},
+      attributes,
       setAttribute: (k: string, v: string) => {
-        element.attributes[k] = v;
+        attributes[k] = v;
       },
-      getAttribute: (k: string) => element.attributes[k] ?? null,
+      getAttribute: (k: string) => attributes[k] ?? null,
       click: vi.fn(),
       style: {},
     };
     return element;
   },
   body: {
-    appendChild: (node: any) => node,
-    removeChild: (node: any) => node,
+    appendChild: (node: unknown) => node,
+    removeChild: (node: unknown) => node,
   },
 };
 
@@ -123,6 +127,16 @@ Object.defineProperty(globalThis, 'document', {
 
 // 5. Reset storage and eventTarget before each test to eliminate cross-test state leakage
 beforeEach(() => {
+  if (testDatabaseUrl) {
+    process.env.DATABASE_URL = testDatabaseUrl;
+  } else {
+    delete process.env.DATABASE_URL;
+  }
+  if (testDatabaseUrlUnpooled) {
+    process.env.DATABASE_URL_UNPOOLED = testDatabaseUrlUnpooled;
+  } else {
+    delete process.env.DATABASE_URL_UNPOOLED;
+  }
   localStorageInstance.clear();
   sessionStorageInstance.clear();
   eventTarget = new EventTarget();

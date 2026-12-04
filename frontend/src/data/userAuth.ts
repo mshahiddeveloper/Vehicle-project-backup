@@ -49,6 +49,7 @@ export interface UserSubscription {
   planName?: string;
   targetRole?: string;
   amountPaid?: number;
+  paymentMode?: string;
   originalAmount?: number;
   discountAmount?: number;
   discountPercentage?: number;
@@ -66,6 +67,7 @@ export interface UserSubscription {
   quota: number; // Max listings allowed
   usedQuota: number;
   renewsOn?: string;
+  expiresAt?: string;
   validUntil?: string;
   endDate?: string;
   startDate?: string;

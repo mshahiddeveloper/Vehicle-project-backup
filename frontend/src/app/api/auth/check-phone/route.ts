@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       const norm = normalizePakistaniPhone(rawPhone);
       const userRows = await sql`
         SELECT id
-        FROM users
+        FROM "User"
         WHERE phone = ${norm.waStandard}
            OR phone = ${norm.local}
            OR phone = ${norm.plusStandard}
@@ -60,31 +60,14 @@ export async function GET(req: NextRequest) {
         LIMIT 1;
       `;
 
-      if (userRows.length > 0) {
-        phoneExists = true;
-      } else {
-        try {
-          const legacyRows = await sql`
-            SELECT id
-            FROM "User"
-            WHERE phone = ${norm.waStandard}
-               OR phone = ${norm.local}
-               OR phone = ${norm.plusStandard}
-               OR phone = ${norm.clean}
-            LIMIT 1;
-          `;
-          if (legacyRows.length > 0) {
-            phoneExists = true;
-          }
-        } catch {}
-      }
+      phoneExists = userRows.length > 0;
     }
 
     if (rawEmail && !phoneExists) {
       const cleanEmail = rawEmail.toLowerCase();
       const emailRows = await sql`
         SELECT id
-        FROM users
+        FROM "User"
         WHERE email IS NOT NULL AND LOWER(email) = ${cleanEmail}
         LIMIT 1;
       `;

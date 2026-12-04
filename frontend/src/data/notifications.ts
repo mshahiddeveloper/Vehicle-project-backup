@@ -15,7 +15,10 @@ export type NotificationCategory =
   | 'BOOKING_ALERT'
   | 'SUBSCRIPTION_APPROVED'
   | 'SUBSCRIPTION_EXPIRING'
+  | 'SUBSCRIPTION_UPDATE'
   | 'AD_STATUS'
+  | 'ANALYTICS_ACTIVITY'
+  | 'BOOKING_UPDATE'
   | 'SYSTEM';
 
 export interface AppNotification {

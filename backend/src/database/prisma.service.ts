@@ -23,11 +23,18 @@ export class PrismaService
       await this.$connect();
       this.connected = true;
       this.logger.log('Prisma connected to Neon PostgreSQL (pooled connection) cleanly.');
-    } catch (err: any) {
+    } catch (err) {
       this.connected = false;
-      this.logger.error(`Database connection error: ${err?.message || err}`);
-      if (process.env.REQUIRE_DB_ON_BOOT === 'true') {
-        throw err;
+      this.logger.error(
+        `Database connection failed (${err instanceof Error ? err.name : 'unknown error'})`,
+      );
+      if (
+        process.env.REQUIRE_DB_ON_BOOT === 'true' ||
+        process.env.NODE_ENV === 'production'
+      ) {
+        throw new Error(
+          'Database connection failed; verify DATABASE_URL and database availability.',
+        );
       }
     }
   }

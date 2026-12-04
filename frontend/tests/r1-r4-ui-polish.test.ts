@@ -128,7 +128,7 @@ describe('Milestone 1: UI Refactoring & Polish (Requirements R1 - R4)', () => {
       expect(appHeaderSource).toContain("if (role === 'LISTER' || role === 'PROVIDER') return 'Professional Fleet Host / Business Partner';");
 
       // Verified Chauffeur / Driver badge
-      expect(appHeaderSource).toContain("if (role === 'DRIVER') return 'Verified Chauffeur / Driver';");
+      expect(appHeaderSource).toContain("if (role === 'DRIVER') return 'Verified Captain / Driver';");
 
       // Rendered badge
       expect(appHeaderSource).toContain('{getRoleBadge(activeUser.role)}');

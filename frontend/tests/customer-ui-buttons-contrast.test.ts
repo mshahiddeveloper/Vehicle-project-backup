@@ -25,7 +25,7 @@ describe('Customer Dashboard UI Polish, Button Standardization & Dynamic Documen
 
   it('T3: Mobile tab bar labels are concise to prevent multi-line wrapping and ellipsis truncation', () => {
     expect(customerSource).toContain("{ id: 'bookings', label: 'Rentals'");
-    expect(customerSource).toContain("{ id: 'rides', label: 'Shuttles'");
+    expect(customerSource).toContain("{ id: 'shuttles', label: 'Pick & Drop'");
     expect(customerSource).toContain("{ id: 'drivers', label: 'Drivers'");
     expect(customerSource).toContain("{ id: 'shifting', label: 'Movers'");
     expect(customerSource).toContain("{ id: 'wishlist', label: 'Saved'");

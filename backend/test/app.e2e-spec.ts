@@ -114,7 +114,7 @@ describe('Marketplace Backend Security & CRUD (e2e)', () => {
         .expect(400);
     });
 
-    it('registers CUSTOMER cleanly without idNumber crash or passwordHash leak', async () => {
+    it('registers CUSTOMER without exposing passwordHash', async () => {
       const res = await request(app.getHttpServer())
         .post('/api/v1/auth/register')
         .send({
@@ -125,7 +125,6 @@ describe('Marketplace Backend Security & CRUD (e2e)', () => {
           profileData: {
             firstName: 'Zain',
             lastName: 'Ahmed',
-            idNumber: '35202-1111111-1',
             city: 'Lahore',
           },
         })
@@ -134,6 +133,22 @@ describe('Marketplace Backend Security & CRUD (e2e)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.accessToken).toBeDefined();
       expect(res.body.data.user.passwordHash).toBeUndefined();
+    });
+
+    it('rejects plaintext identity numbers in registration payloads', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .send({
+          phone: '+923008888882',
+          password: 'Password123!',
+          userType: 'CUSTOMER',
+          profileData: {
+            firstName: 'Test',
+            lastName: 'Customer',
+            idNumber: '35202-1111111-1',
+          },
+        })
+        .expect(400);
     });
 
     it('rejects duplicate email on register with 409', async () => {

@@ -8,6 +8,7 @@ import {
   requireSession,
   validateCsrfOrigin,
   sanitizePlainText,
+  isValidUuid,
 } from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
@@ -195,7 +196,8 @@ export async function POST(req: NextRequest) {
       if (initialMsg?.id && initialMsg?.text) {
         const cleanText = sanitizePlainText(initialMsg.text, 2000);
         if (cleanText) {
-          await sql`
+          const initialReceiverId = sanitizePlainText(initialMsg.receiverId, 100);
+          const savedInitialMessage = await sql`
             INSERT INTO chat_messages (
               id, conversation_id, sender_id, sender_name, sender_role,
               receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
@@ -205,7 +207,7 @@ export async function POST(req: NextRequest) {
               ${session.id},
               ${session.name},
               ${session.role},
-              ${sanitizePlainText(initialMsg.receiverId, 100)},
+              ${initialReceiverId},
               ${sanitizePlainText(initialMsg.receiverName, 100)},
               ${cleanText},
               ${Number(initialMsg.timestamp || Date.now())},
@@ -214,8 +216,30 @@ export async function POST(req: NextRequest) {
               ${initialMsg.ref ? sanitizePlainText(initialMsg.ref, 100) : null},
               ${Number(initialMsg.expiresAt || Date.now() + 7 * 86400000)}
             )
-            ON CONFLICT (id) DO NOTHING;
+            ON CONFLICT (id) DO NOTHING
+            RETURNING id;
           `;
+          if (
+            savedInitialMessage.length > 0 &&
+            initialReceiverId &&
+            isValidUuid(initialReceiverId) &&
+            initialReceiverId !== session.id &&
+            participantIds.includes(initialReceiverId)
+          ) {
+            await sql`
+              INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+              VALUES (
+                ${initialReceiverId}::uuid,
+                'MESSAGE',
+                ${`New message from ${session.name}`},
+                ${cleanText.slice(0, 300)},
+                ${`/inbox?conv=${encodeURIComponent(convId)}`},
+                FALSE
+              );
+            `.catch((error: unknown) => {
+              console.error('Failed to notify new conversation recipient:', error);
+            });
+          }
         }
       }
 
@@ -281,7 +305,7 @@ export async function POST(req: NextRequest) {
       return jsonError('Conversation not found.', 404);
     }
 
-    await sql`
+    const savedMessage = await sql`
       INSERT INTO chat_messages (
         id, conversation_id, sender_id, sender_name, sender_role,
         receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
@@ -300,7 +324,8 @@ export async function POST(req: NextRequest) {
         ${msg.ref ? sanitizePlainText(msg.ref, 100) : null},
         ${Number(msg.expiresAt || Date.now() + 7 * 86400000)}
       )
-      ON CONFLICT (id) DO NOTHING;
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id;
     `;
 
     const receiverKey = sanitizePlainText(msg.receiverId, 100) || 'other';
@@ -317,6 +342,35 @@ export async function POST(req: NextRequest) {
         updated_at = NOW()
       WHERE id = ${convId};
     `;
+
+    const recipientId = sanitizePlainText(msg.receiverId, 100);
+    const participantRows = await sql`
+      SELECT participant_ids FROM chat_conversations WHERE id = ${convId} LIMIT 1;
+    `;
+    const participantIds: string[] = Array.isArray(participantRows[0]?.participant_ids)
+      ? participantRows[0].participant_ids
+      : [];
+    if (
+      savedMessage.length > 0 &&
+      recipientId &&
+      isValidUuid(recipientId) &&
+      recipientId !== session.id &&
+      participantIds.includes(recipientId)
+    ) {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+        VALUES (
+          ${recipientId}::uuid,
+          'MESSAGE',
+          ${`New message from ${session.name}`},
+          ${cleanText.slice(0, 300)},
+          ${`/inbox?conv=${encodeURIComponent(convId)}`},
+          FALSE
+        );
+      `.catch((error: unknown) => {
+        console.error('Failed to notify chat recipient:', error);
+      });
+    }
 
     return NextResponse.json({ success: true, id: msgId }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {

@@ -41,6 +41,7 @@ import {
   getAllRegisteredUsers,
   saveAllRegisteredUsers,
   syncSubscriptionExpiries,
+  UserRole,
 } from '@/data/userAuth';
 import { SubscriptionPricingSection } from './SubscriptionPricingSection';
 
@@ -58,6 +59,8 @@ export function BillingHistoryManager({
   businessName,
   initialPlanName = 'Professional Fleet Hub (15 Vehicles)',
 }: BillingHistoryManagerProps) {
+  const accountRole: UserRole = role === 'PICK_AND_DROP' || role === 'SHIFTING' ? 'PROVIDER' : role;
+  const pricingRole = role === 'LISTER' ? 'CAR_RENTAL' : role;
   const [currentUser, setCurrentUser] = useState<RegisteredUser | null>(null);
   const [payments, setPayments] = useState<SubscriptionPaymentRecord[]>([]);
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'CONFIRMED' | 'PENDING' | 'FAILED'>('ALL');
@@ -135,7 +138,7 @@ export function BillingHistoryManager({
               userName: u?.name || businessName || 'Partner',
               businessName: businessName || u?.businessName || '',
               phone: u?.phone || '',
-              role: (role === 'CAR_RENTAL' ? 'LISTER' : role) as any,
+              role: accountRole,
               planId: String(s.plan_id || ''),
               planName: s.catalog_plan_name || s.plan_name || 'Partner Subscription',
               amountPaid: Number(s.amount_paid_pkr || s.price_pkr || 0),
@@ -374,7 +377,7 @@ export function BillingHistoryManager({
       userName: currentUser?.name || businessName || 'Salman Rent a Car',
       businessName: businessName || currentUser?.businessName || 'Salman Rent a Car & Tours',
       phone: currentUser?.phone || '+92 300 1234567',
-      role: (role === 'CAR_RENTAL' ? 'LISTER' : role) as any,
+      role: accountRole,
       planId: currentUser?.subscription?.planId || 'p-standard',
       planName: activePlanName,
       amountPaid: planAmount,
@@ -400,7 +403,7 @@ export function BillingHistoryManager({
           ...(updatedUser.subscription || {
             planId: 'p-standard',
             planName: activePlanName,
-            targetRole: (role === 'CAR_RENTAL' ? 'LISTER' : role) as any,
+            targetRole: accountRole,
             amountPaid: planAmount,
             currency: 'PKR',
             symbol: 'Rs',
@@ -417,7 +420,7 @@ export function BillingHistoryManager({
           ...(updatedUser.subscription || {
             planId: 'p-standard',
             planName: activePlanName,
-            targetRole: (role === 'CAR_RENTAL' ? 'LISTER' : role) as any,
+            targetRole: accountRole,
             amountPaid: planAmount,
             currency: 'PKR',
             symbol: 'Rs',
@@ -1127,7 +1130,7 @@ export function BillingHistoryManager({
           </div>
 
           <SubscriptionPricingSection
-            role={role}
+            role={pricingRole}
             roleTitle={roleTitle}
             initialPlanName={activePlanName}
             onPlanSubscribed={() => {

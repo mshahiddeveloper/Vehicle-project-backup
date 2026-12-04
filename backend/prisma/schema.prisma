@@ -1,7 +1,7 @@
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 generator client {
@@ -187,6 +187,7 @@ model ListerProfile {
   bio                String?
   identityVerified   Boolean            @default(false)
   businessVerified   Boolean            @default(false)
+  providerSubtype    String?
   ratingAverage      Float              @default(0)
   ratingCount        Int                @default(0)
   totalListings      Int                @default(0)
@@ -655,9 +656,13 @@ model AuditLog {
   resourceId   String?
   details      String?   // JSON
   ipAddress    String?
+  userAgent    String?
+  actorRole    String?
+  previousHash String?
+  currentHash  String?   @unique
   createdAt    DateTime  @default(now())
 
-  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Restrict)
 }
 
 model SavedVehicle {

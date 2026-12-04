@@ -249,6 +249,42 @@ export async function POST(req: NextRequest) {
       stateDelta: { serviceType: cleanService, days, totalAmountPkr: verifiedAmount },
     }).catch(() => {});
 
+    const bookingLink = resolvedListerId
+      ? session.role === 'DRIVER'
+        ? '/driver?tab=requests'
+        : '/lister?tab=requests'
+      : '/customer?tab=bookings';
+    const recipients = [
+      ...(resolvedListerId ? [{ userId: resolvedListerId, title: 'New booking request' }] : []),
+      ...(isValidUuid(driverId) && driverId !== resolvedListerId
+        ? [{ userId: driverId, title: 'New booking request' }]
+        : []),
+      { userId: session.id, title: 'Booking request sent' },
+    ];
+    for (const recipient of recipients) {
+      const isCustomer = recipient.userId === session.id;
+      const linkUrl = isCustomer
+        ? '/customer?tab=bookings'
+        : recipient.userId === driverId
+          ? '/driver?tab=requests'
+          : bookingLink;
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+        VALUES (
+          ${recipient.userId}::uuid,
+          'BOOKING_ALERT',
+          ${recipient.title},
+          ${isCustomer
+            ? `Your booking request for ${resolvedListingTitle || 'a listing'} was sent.`
+            : `${session.name} requested ${resolvedListingTitle || 'a booking'} (${ref}).`},
+          ${linkUrl},
+          FALSE
+        );
+      `.catch((error: unknown) => {
+        console.error('Failed to create booking notification:', error);
+      });
+    }
+
     return NextResponse.json({ success: true, booking: inserted[0] }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to create booking.');
@@ -292,7 +328,7 @@ export async function PATCH(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const existingRows = await sql`
-      SELECT id, customer_id, lister_id, driver_id, booking_status
+      SELECT id, booking_reference, listing_title, customer_id, lister_id, driver_id, booking_status
       FROM bookings
       WHERE id = ${id}::uuid
       LIMIT 1;
@@ -348,6 +384,32 @@ export async function PATCH(req: NextRequest) {
       resourceId: id,
       stateDelta: { fromStatus: b.booking_status, toStatus: nextStatus },
     }).catch(() => {});
+
+    if (nextStatus && nextStatus !== b.booking_status) {
+      const recipients = [b.customer_id, b.lister_id, b.driver_id]
+        .filter((userId): userId is string => Boolean(userId) && userId !== session.id);
+      const statusMessage = `Booking ${b.booking_reference || ''} for ${b.listing_title || 'your listing'} is now ${nextStatus}.`.trim();
+      for (const userId of Array.from(new Set(recipients))) {
+        const linkUrl = userId === b.customer_id
+          ? '/customer?tab=bookings'
+          : userId === b.driver_id
+            ? '/driver?tab=requests'
+            : '/lister?tab=requests';
+        await sql`
+          INSERT INTO notifications (user_id, type, title, message, link_url, is_read)
+          VALUES (
+            ${userId}::uuid,
+            'BOOKING_UPDATE',
+            ${`Booking ${nextStatus.toLowerCase().replaceAll('_', ' ')}`},
+            ${statusMessage},
+            ${linkUrl},
+            FALSE
+          );
+        `.catch((error: unknown) => {
+          console.error('Failed to create booking status notification:', error);
+        });
+      }
+    }
 
     return NextResponse.json(
       { success: true, booking: maskBookingPii(updated[0], session.id, isStaff) },

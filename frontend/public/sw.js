@@ -1,5 +1,5 @@
 // SafarPK Service Worker (Offline Capability & Fast Cache)
-const CACHE_NAME = 'safarpk-cache-v10';
+const CACHE_NAME = 'safarpk-cache-v11';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon.svg',
@@ -30,6 +30,20 @@ self.addEventListener('activate', (event) => {
     })
   );
   self.clients.claim();
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      const existing = clients.find((client) => client.url.startsWith(self.location.origin));
+      if (existing) {
+        return existing.navigate(targetUrl).then((client) => client?.focus());
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
 });
 
 self.addEventListener('fetch', (event) => {

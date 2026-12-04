@@ -62,10 +62,8 @@ export class RegisterProfileDataDto {
   city?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(60)
-  @NoHtmlTags()
-  idNumber?: string;
+  @IsIn(['PICK_AND_DROP', 'COMMERCIAL_CARGO', 'CITY_TO_CITY'])
+  providerSubtype?: string;
 }
 
 export class RegisterDto {

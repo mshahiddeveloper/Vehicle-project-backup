@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
@@ -16,7 +16,6 @@ import { RegisteredUser, getActiveUser } from '@/data/userAuth';
 import {
   AppNotification,
   syncDynamicProfileNotifications,
-  getUserNotifications,
   markNotificationRead,
   markAllNotificationsRead,
   formatNotifRelativeTime,
@@ -26,20 +25,91 @@ interface NotificationBellButtonProps {
   activeUser?: RegisteredUser | null;
 }
 
+const knownNotificationTypes = new Set<string>([
+  'MESSAGE',
+  'BOOKING_CONFIRMED',
+  'BOOKING_ALERT',
+  'SUBSCRIPTION_APPROVED',
+  'SUBSCRIPTION_EXPIRING',
+  'SUBSCRIPTION_UPDATE',
+  'AD_STATUS',
+  'ANALYTICS_ACTIVITY',
+  'BOOKING_UPDATE',
+  'SYSTEM',
+]);
+
+function isKnownNotificationType(value: string | null | undefined): value is AppNotification['type'] {
+  return Boolean(value && knownNotificationTypes.has(value));
+}
+
 export function NotificationBellButton({ activeUser: propUser }: NotificationBellButtonProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [resolvedUser, setResolvedUser] = useState<RegisteredUser | null>(propUser ?? null);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default');
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
+  const knownServerIdsRef = useRef<Set<string> | null>(null);
+  const permissionRef = useRef<NotificationPermission>('default');
+  const soundEnabledRef = useRef(true);
+
+  permissionRef.current = notificationPermission;
+  soundEnabledRef.current = soundEnabled;
 
   useEffect(() => {
     setResolvedUser(propUser ?? getActiveUser());
   }, [propUser]);
 
   const activeUser = propUser ?? resolvedUser;
+  const activeUserId = activeUser?.id;
 
-  const refreshNotifications = () => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setNotificationPermission('Notification' in window ? Notification.permission : 'denied');
+    const stored = activeUserId
+      ? localStorage.getItem(`safarpk_notification_sound_${activeUserId}`)
+      : null;
+    setSoundEnabled(stored !== 'false');
+    knownServerIdsRef.current = null;
+  }, [activeUserId]);
+
+  const playNotificationSound = useCallback(() => {
+    if (!soundEnabledRef.current || typeof window === 'undefined') return;
+    const AudioContextConstructor = window.AudioContext;
+    if (!AudioContextConstructor) return;
+
+    const context = new AudioContextConstructor();
+    const oscillator = context.createOscillator();
+    const volume = context.createGain();
+    oscillator.frequency.value = 880;
+    volume.gain.setValueAtTime(0.12, context.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.22);
+    oscillator.connect(volume);
+    volume.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.22);
+    oscillator.onended = () => void context.close();
+  }, []);
+
+  const announceNotification = useCallback(async (item: AppNotification) => {
+    if (permissionRef.current !== 'granted' || !('serviceWorker' in navigator)) return;
+    try {
+      const registration =
+        (await navigator.serviceWorker.getRegistration()) ||
+        (await navigator.serviceWorker.register('/sw.js'));
+      await registration.showNotification(item.title, {
+        body: item.message,
+        icon: '/icon-192.png',
+        tag: item.id,
+        data: { url: item.linkUrl },
+      });
+    } catch (error) {
+      console.error('Could not display browser notification:', error);
+    }
+  }, []);
+
+  const refreshNotifications = useCallback(() => {
     if (!activeUser) {
       setNotifications([]);
       return;
@@ -52,16 +122,35 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.success && Array.isArray(data.notifications)) {
-          const dbItems: AppNotification[] = data.notifications.map((n: any) => ({
+          const dbItems: AppNotification[] = data.notifications.map((n: {
+            id: string | number;
+            type?: string | null;
+            title: string;
+            message: string;
+            link_url?: string | null;
+            is_read?: boolean;
+            created_at?: string | null;
+          }) => ({
             id: String(n.id),
             userId: activeUser.id,
-            type: n.type || 'SYSTEM',
+            type: isKnownNotificationType(n.type) ? n.type : 'SYSTEM',
             title: n.title,
             message: n.message,
             linkUrl: n.link_url || '/',
             isRead: Boolean(n.is_read),
             createdAt: n.created_at || new Date().toISOString(),
           }));
+          const currentIds = new Set(dbItems.map((item) => item.id));
+          if (knownServerIdsRef.current) {
+            const incoming = dbItems.filter(
+              (item) => !knownServerIdsRef.current?.has(item.id) && !item.isRead
+            );
+            if (incoming.length > 0) {
+              playNotificationSound();
+              incoming.forEach((item) => void announceNotification(item));
+            }
+          }
+          knownServerIdsRef.current = currentIds;
           const merged = [...localSynced];
           const seenKeys = new Set(merged.map((m) => `${m.title}::${m.linkUrl}`));
           for (const item of dbItems) {
@@ -75,12 +164,15 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
           setNotifications(merged);
         }
       })
-      .catch(() => {});
-  };
+      .catch((error: unknown) => {
+        console.error('Could not refresh notifications:', error);
+      });
+  }, [activeUser, announceNotification, playNotificationSound]);
 
   useEffect(() => {
     refreshNotifications();
     const handler = () => refreshNotifications();
+    const poll = window.setInterval(refreshNotifications, 20_000);
     window.addEventListener('safarpk_notifications_updated', handler);
     window.addEventListener('safarpk_chat_updated', handler);
     window.addEventListener('safarpk_auth_state_changed', handler);
@@ -90,8 +182,33 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
       window.removeEventListener('safarpk_chat_updated', handler);
       window.removeEventListener('safarpk_auth_state_changed', handler);
       window.removeEventListener('storage', handler);
+      window.clearInterval(poll);
     };
-  }, [activeUser?.id, activeUser?.subscription?.status]);
+  }, [refreshNotifications]);
+
+  const requestNotificationPermission = async () => {
+    if (!('Notification' in window)) {
+      setNotificationPermission('denied');
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission === 'granted') {
+        playNotificationSound();
+      }
+    } catch (error) {
+      console.error('Could not request browser notification permission:', error);
+    }
+  };
+
+  const toggleSound = () => {
+    const nextEnabled = !soundEnabled;
+    setSoundEnabled(nextEnabled);
+    if (activeUser) {
+      localStorage.setItem(`safarpk_notification_sound_${activeUser.id}`, String(nextEnabled));
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
@@ -155,6 +272,8 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
     markAllReadEverywhere();
   };
 
+  const browserAlertsSupported = typeof window !== 'undefined' && 'Notification' in window;
+
   const getIcon = (type: AppNotification['type']) => {
     switch (type) {
       case 'MESSAGE':
@@ -166,7 +285,12 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
       case 'SUBSCRIPTION_APPROVED':
         return <Sparkles className="w-4 h-4 text-emerald-600" />;
       case 'SUBSCRIPTION_EXPIRING':
+      case 'SUBSCRIPTION_UPDATE':
         return <AlertTriangle className="w-4 h-4 text-amber-600" />;
+      case 'ANALYTICS_ACTIVITY':
+        return <Sparkles className="w-4 h-4 text-violet-600" />;
+      case 'BOOKING_UPDATE':
+        return <CalendarCheck className="w-4 h-4 text-indigo-600" />;
       case 'AD_STATUS':
         return <PauseCircle className="w-4 h-4 text-slate-600" />;
       default:
@@ -195,25 +319,51 @@ export function NotificationBellButton({ activeUser: propUser }: NotificationBel
           style={{ zIndex: 1200 }}
           className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150"
         >
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-heading font-extrabold text-sm text-slate-900">
-                Notifications
-              </h3>
-              <p className="text-[10px] text-slate-500">
-                {activeUser.role} · Auto-cleaned after 3 months
-              </p>
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-heading font-extrabold text-sm text-slate-900">
+                  Notifications
+                </h3>
+                <p className="text-[10px] text-slate-500">
+                  {activeUser.role} · Auto-cleaned after 3 months
+                </p>
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAll}
+                  className="text-[11px] font-bold text-[#0B6B4F] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Mark all read</span>
+                </button>
+              )}
             </div>
-            {unreadCount > 0 && (
+            <div className="mt-2 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={handleMarkAll}
-                className="text-[11px] font-bold text-[#0B6B4F] hover:underline flex items-center gap-1 cursor-pointer"
+                onClick={requestNotificationPermission}
+                disabled={notificationPermission === 'granted' || notificationPermission === 'denied'}
+                className="text-[10px] font-semibold text-[#0B6B4F] disabled:text-slate-400"
               >
-                <Check className="w-3.5 h-3.5" />
-                <span>Mark all read</span>
+                {notificationPermission === 'granted'
+                  ? 'Browser alerts enabled'
+                  : notificationPermission === 'denied'
+                    ? browserAlertsSupported
+                      ? 'Browser alerts blocked in settings'
+                      : 'Browser alerts not supported'
+                    : 'Enable browser alerts'}
               </button>
-            )}
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-pressed={soundEnabled}
+                className="text-[10px] font-semibold text-slate-600"
+              >
+                Sound {soundEnabled ? 'on' : 'off'}
+              </button>
+            </div>
           </div>
 
           <div className="max-h-[70vh] sm:max-h-96 overflow-y-auto divide-y divide-slate-100">

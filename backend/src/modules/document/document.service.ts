@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   InternalServerErrorException,
+  ServiceUnavailableException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -122,7 +123,7 @@ export class DocumentService {
         );
       } catch (err) {
         this.logger.error(
-          `S3 upload failed for key ${objectKey}: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          `S3 upload failed for key ${objectKey} (${err instanceof Error ? err.name : 'unknown error'})`,
         );
         throw new InternalServerErrorException('Document storage unavailable');
       }
@@ -183,66 +184,8 @@ export class DocumentService {
     };
   }
 
-  async performOcr(_userId: string, documentType: string, fileUrl: string) {
-    let extracted: Record<string, any> = {};
-
-    if (documentType === 'VEHICLE_REGISTRATION') {
-      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-      extracted = {
-        documentDetected: 'Excise & Taxation Vehicle Registration Card',
-        registrationNumber: `LEB-${randomSuffix}`,
-        engineNumber: `1NZ-FE-${Math.floor(100000 + Math.random() * 900000)}`,
-        chassisNumber: `NZE141-${Math.floor(1000000 + Math.random() * 9000000)}`,
-        make: 'Toyota',
-        model: 'Corolla GLi',
-        productionYear: 2022,
-        color: 'White',
-        seatingCapacity: 5,
-        ownerName: 'Muhammad Salman',
-        taxPaidUntil: '2027-06-30',
-        confidenceScore: 0.94,
-        isEditable: true,
-      };
-    } else if (documentType === 'CNIC') {
-      extracted = {
-        documentDetected: 'NADRA National Identity Card (CNIC)',
-        cnicNumber: '35201-9876543-1',
-        fullName: 'Muhammad Shahid',
-        fatherName: 'Abdul Rehman',
-        gender: 'Male',
-        countryOfStay: 'Pakistan',
-        dateOfBirth: '1992-04-15',
-        expiryDate: '2032-04-15',
-        confidenceScore: 0.97,
-        isEditable: true,
-      };
-    } else if (documentType === 'DRIVING_LICENCE') {
-      extracted = {
-        documentDetected: 'Punjab Traffic Police Driving Licence',
-        licenceNumber: 'LHR-DL-482910',
-        fullName: 'Muhammad Tariq',
-        category: 'LTV / Motorcar',
-        issueDate: '2019-01-10',
-        expiryDate: '2029-01-09',
-        status: 'VALID',
-        confidenceScore: 0.92,
-        isEditable: true,
-      };
-    } else {
-      extracted = {
-        documentDetected: 'General Document',
-        extractedText: 'Document scanned successfully.',
-        confidenceScore: 0.85,
-        isEditable: true,
-      };
-    }
-
-    return {
-      documentType,
-      fileUrl,
-      extractedData: extracted,
-      notice: 'Please verify the extracted information below before final submission.',
-    };
+  async performOcr(_userId: string, _documentType: string, _fileUrl: string) {
+    throw new ServiceUnavailableException('Document OCR is not configured.');
   }
 
   async recordDocumentUpload(

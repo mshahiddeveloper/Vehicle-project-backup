@@ -78,6 +78,9 @@ export interface ShuttleItem {
   from: string;
   to: string;
   stops?: string[];
+  timing?: string;
+  tint?: string;
+  ver?: boolean;
   pick: string;
   back: string;
   van: string;
@@ -110,6 +113,7 @@ export interface MoverItem {
   whatsapp: string;
   contacted?: string;
   rating: number;
+  tint?: string;
   blockedDates?: string[];
 }
 

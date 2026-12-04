@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as cloudinaryModule from '../src/lib/cloudinary';
 import {
   validateImageMagicBytes,
   validateUploadFolder,
@@ -7,11 +8,11 @@ import {
   uploadToCloudinary,
   getCloudinaryConfig,
   MAX_UPLOAD_SIZE_BYTES,
-  ALLOWED_FOLDERS,
+  AllowedFolder,
 } from '../src/lib/cloudinary';
 import { getDatabaseConnectionInfo, getFluidComputePoolConfig } from '../src/lib/db';
 import { GET, POST } from '../src/app/api/upload/route';
-import { sealUserSession } from '../src/lib/cryptoVault';
+import { createSessionToken, SESSION_COOKIE_NAME } from '../src/lib/session';
 import { NextRequest } from 'next/server';
 
 describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
@@ -112,25 +113,38 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
     });
 
     it('throws error when generating signature for invalid folder', () => {
-      expect(() => generateSignedUploadParams('invalid/folder' as any)).toThrow();
+      expect(() => generateSignedUploadParams('invalid/folder' as AllowedFolder)).toThrow();
     });
 
     it('gracefully parses CLOUDINARY_URL and sanitizes accidental secret leaks from public env', () => {
-      const originalEnv = { ...process.env };
+      const envKeys = [
+        'CLOUDINARY_CLOUD_NAME',
+        'CLOUDINARY_API_KEY',
+        'CLOUDINARY_API_SECRET',
+        'CLOUDINARY_URL',
+        'NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME',
+      ] as const;
+      const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 
-      delete process.env.CLOUDINARY_CLOUD_NAME;
-      delete process.env.CLOUDINARY_API_KEY;
-      delete process.env.CLOUDINARY_API_SECRET;
-      delete process.env.CLOUDINARY_URL;
-      process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME =
-        'CLOUDINARY_URL=cloudinary://418736935923198:mm5gpwndpVbGwHmmttHBFNzaQTU@uxoguvcv';
+      try {
+        for (const key of envKeys) delete process.env[key];
+        process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME =
+          'CLOUDINARY_URL=cloudinary://test-api-key:test-api-secret@test-cloud';
 
-      const config = getCloudinaryConfig();
-      expect(config.cloudName).toBe('uxoguvcv');
-      expect(config.apiKey).toBe('418736935923198');
-      expect(config.apiSecret).toBe('mm5gpwndpVbGwHmmttHBFNzaQTU');
-
-      process.env = originalEnv;
+        const config = getCloudinaryConfig();
+        expect(config.cloudName).toBe('test-cloud');
+        expect(config.apiKey).toBe('test-api-key');
+        expect(config.apiSecret).toBe('test-api-secret');
+      } finally {
+        for (const key of envKeys) {
+          const previousValue = previousEnv[key];
+          if (previousValue === undefined) {
+            delete process.env[key];
+          } else {
+            process.env[key] = previousValue;
+          }
+        }
+      }
     });
   });
 
@@ -193,19 +207,19 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
   describe('Neon Connection Pooling Configuration', () => {
     it('correctly identifies pooled Neon connection string with pgbouncer=true', () => {
       process.env.DATABASE_URL =
-        'postgresql://neondb_owner:secret@ep-demo-pooler.ap-southeast-1.aws.neon.tech/safarpk?sslmode=require&pgbouncer=true';
+        'postgresql://test:test@db-pooler.example.invalid/safarpk?sslmode=require&pgbouncer=true';
 
       const info = getDatabaseConnectionInfo();
       expect(info.isConfigured).toBe(true);
       expect(info.isPooled).toBe(true);
       expect(info.sslModeRequired).toBe(true);
-      expect(info.host).toBe('ep-demo-pooler.ap-southeast-1.aws.neon.tech');
+      expect(info.host).toBe('db-pooler.example.invalid');
       expect(info.database).toBe('safarpk');
     });
 
     it('detects unpooled connection if pgbouncer is missing', () => {
       process.env.DATABASE_URL =
-        'postgresql://neondb_owner:secret@ep-demo.ap-southeast-1.aws.neon.tech/safarpk?sslmode=require';
+        'postgresql://test:test@db.example.invalid/safarpk?sslmode=require';
 
       const info = getDatabaseConnectionInfo();
       expect(info.isConfigured).toBe(true);
@@ -226,6 +240,44 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
     const validJpeg = Buffer.from([
       0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01,
     ]);
+    const cloudinaryEnvKeys = [
+      'CLOUDINARY_URL',
+      'CLOUDINARY_CLOUD_NAME',
+      'CLOUDINARY_API_KEY',
+      'CLOUDINARY_API_SECRET',
+    ] as const;
+    let previousCloudinaryEnv: Partial<Record<(typeof cloudinaryEnvKeys)[number], string | undefined>>;
+
+    beforeEach(() => {
+      previousCloudinaryEnv = Object.fromEntries(
+        cloudinaryEnvKeys.map((key) => [key, process.env[key]])
+      );
+      process.env.CLOUDINARY_URL = 'cloudinary://test-key:test-secret@test-cloud';
+      process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+      process.env.CLOUDINARY_API_KEY = 'test-key';
+      process.env.CLOUDINARY_API_SECRET = 'test-secret';
+    });
+
+    afterEach(() => {
+      for (const key of cloudinaryEnvKeys) {
+        const previousValue = previousCloudinaryEnv[key];
+        if (previousValue === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = previousValue;
+        }
+      }
+    });
+
+    async function authenticatedCookie() {
+      const token = await createSessionToken({
+        id: '123e4567-e89b-12d3-a456-426614174000',
+        phone: '+923001234567',
+        name: 'Test Lister',
+        role: 'LISTER',
+      });
+      return `${SESSION_COOKIE_NAME}=${token}`;
+    }
 
     it('GET /api/upload returns 401 Unauthorized for unauthenticated requests', async () => {
       const req = new NextRequest('http://localhost:3000/api/upload');
@@ -237,10 +289,10 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
     });
 
     it('GET /api/upload returns signed parameters for authenticated users', async () => {
-      const session = sealUserSession({ id: 'usr_123', role: 'LISTER' });
+      const cookie = await authenticatedCookie();
       const req = new NextRequest('http://localhost:3000/api/upload?folder=safarpk/vehicles', {
         headers: {
-          authorization: `Bearer ${session}`,
+          cookie,
         },
       });
 
@@ -265,7 +317,7 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
         headers: {
-          'x-user-id': 'usr_test_1',
+          cookie: await authenticatedCookie(),
           'content-type': 'text/plain',
         },
         body: 'invalid body',
@@ -284,7 +336,7 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
         headers: {
-          'x-user-id': 'usr_test_1',
+          cookie: await authenticatedCookie(),
         },
         body: formData,
       });
@@ -304,7 +356,7 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
         headers: {
-          'x-user-id': 'usr_test_1',
+          cookie: await authenticatedCookie(),
         },
         body: formData,
       });
@@ -321,10 +373,22 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
       formData.append('file', validBlob, 'corolla.jpg');
       formData.append('folder', 'safarpk/vehicles');
 
+      vi.spyOn(cloudinaryModule, 'uploadToCloudinary').mockResolvedValue({
+        success: true,
+        url: 'https://res.cloudinary.com/test-cloud/image/upload/test.webp',
+        secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/test.webp',
+        publicId: 'test',
+        format: 'webp',
+        bytes: validJpeg.length,
+        width: 100,
+        height: 100,
+        folder: 'safarpk/vehicles',
+      });
+
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
         headers: {
-          'x-user-id': 'usr_test_1',
+          cookie: await authenticatedCookie(),
         },
         body: formData,
       });
