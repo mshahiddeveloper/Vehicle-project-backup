@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
       auditLogs,
       promoCodes,
     ] = await Promise.all([
-      sql`SELECT id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, phone_verified, assigned_agent_id, assigned_agent_name, approved_services, created_at FROM users ORDER BY created_at DESC LIMIT 200`,
+            sql`SELECT id, phone, email, full_name, business_name, role, provider_subtype, city, kyc_status, is_blocked, is_deactivated, phone_verified, assigned_agent_id, assigned_agent_name, approved_services, created_at FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 200`,
       sql`SELECT id, owner_id, title, category, city, daily_rate_pkr, is_paused, pause_reason, is_featured, approval_status, created_at FROM vehicle_listings ORDER BY created_at DESC LIMIT 100`,
       sql`SELECT id, user_id, COALESCE(full_name, 'Driver') as full_name, city, daily_12h_rate_pkr, duty_status, verified_chauffeur, COALESCE(is_paused, false) as is_paused, created_at FROM chauffeur_profiles ORDER BY created_at DESC LIMIT 100`,
       sql`SELECT id, provider_id, origin_city, destination_city, vehicle_type, per_seat_fare_pkr, available_seats, status, COALESCE(is_paused, false) as is_paused, created_at FROM intercity_trips ORDER BY created_at DESC LIMIT 100`,
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       sql`SELECT id, provider_id, company_name, city, base_rate_pkr, per_km_rate_pkr, is_paused, created_at FROM mover_listings ORDER BY created_at DESC LIMIT 100`,
       sql`SELECT id, booking_reference, service_type, pickup_location, total_amount_pkr, booking_status, created_at FROM bookings ORDER BY created_at DESC LIMIT 100`,
       sql`SELECT id, listing_title, category, provider_name, customer_name, customer_phone, action_type, city, status, assigned_agent_id, assigned_agent_name, created_at FROM leads ORDER BY created_at DESC LIMIT 100`,
-      sql`SELECT s.*, u.full_name, u.phone, u.role, p.plan_name, p.price_pkr FROM user_subscriptions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN subscription_plans p ON p.id = s.plan_id ORDER BY s.created_at DESC LIMIT 100`,
+            sql`SELECT s.*, u.full_name, u.phone, u.role, p.plan_name, p.price_pkr FROM user_subscriptions s INNER JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL LEFT JOIN subscription_plans p ON p.id = s.plan_id ORDER BY s.created_at DESC LIMIT 100`,
       sql`SELECT * FROM subscription_plans ORDER BY display_order ASC, price_pkr ASC`,
       sql`SELECT id, actor_id, actor_role, action_type, target_resource, resource_id, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 50`,
       sql`SELECT * FROM promo_codes ORDER BY created_at DESC LIMIT 50`,

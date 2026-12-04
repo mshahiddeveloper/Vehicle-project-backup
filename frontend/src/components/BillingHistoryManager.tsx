@@ -176,21 +176,27 @@ export function BillingHistoryManager({
     setDbSubBusyId(null);
   };
 
-  // Active plan details
-  const activePlanName = currentUser?.subscription?.planName || initialPlanName;
+  // Active plan details (ALWAYS prefer live Neon DB active subscription)
+  const activeDbSub = dbSubs.find((s: any) => s.status === 'ACTIVE');
+  const activePlanName =
+    activeDbSub?.catalog_plan_name ||
+    activeDbSub?.plan_name ||
+    currentUser?.subscription?.planName ||
+    initialPlanName;
   const lastPayment = payments[0] || null;
 
   // Subscription live status calculation
   const isPendingVerification =
-    currentUser?.subscription?.status === 'PENDING_APPROVAL' ||
-    (lastPayment?.status === 'PENDING' && currentUser?.subscription?.status !== 'ACTIVE');
+    (!activeDbSub && currentUser?.subscription?.status === 'PENDING_APPROVAL') ||
+    (!activeDbSub && lastPayment?.status === 'PENDING' && currentUser?.subscription?.status !== 'ACTIVE');
 
   const isFailedPayment =
-    currentUser?.subscription?.status === ('FAILED' as any) ||
-    (lastPayment?.status === 'FAILED' && currentUser?.subscription?.status !== 'ACTIVE');
+    (!activeDbSub && currentUser?.subscription?.status === ('FAILED' as any)) ||
+    (!activeDbSub && lastPayment?.status === 'FAILED' && currentUser?.subscription?.status !== 'ACTIVE');
 
   const isSubscriptionActive =
-    currentUser?.subscription?.status === 'ACTIVE' && lastPayment?.status !== 'PENDING';
+    Boolean(activeDbSub) ||
+    (currentUser?.subscription?.status === 'ACTIVE' && lastPayment?.status !== 'PENDING');
 
   // Calculate next renewal / expiry date (ALWAYS prefer live Neon DB expires_at!)
   const nextRenewalDate = useMemo(() => {
@@ -231,7 +237,7 @@ export function BillingHistoryManager({
   const billingLabel = isAnnual ? 'Annual Subscription Payment' : 'Monthly Subscription Payment';
   const cycleLabel = isAnnual ? 'Billed Annually' : 'Billed Monthly';
   const activeDbSubForQuota = dbSubs.find((s: any) => s.status === 'ACTIVE');
-  const quotaCount = activeDbSubForQuota?.max_quota ?? currentUser?.subscription?.quota ?? (role === 'DRIVER' ? 1 : 15);
+  const quotaCount = activeDbSubForQuota?.max_listings_quota ?? activeDbSubForQuota?.max_quota ?? currentUser?.subscription?.quota ?? (role === 'DRIVER' ? 1 : 15);
   const quotaDisplay = `${quotaCount} ${quotaCount === 1 ? 'Listing' : 'Listings'}`;
   const isPausedOrExpired =
     (dbSubs.length > 0 && !activeDbSubForQuota && (dbSubs[0]?.status === 'PAUSED' || dbSubs[0]?.status === 'EXPIRED')) ||
@@ -689,7 +695,7 @@ export function BillingHistoryManager({
             <span>⚡ Renew & Reactivate Listings</span>
           </button>
         </div>
-      ) : currentUser?.subscription?.status === 'ACTIVE' ? (
+      ) : isSubscriptionActive ? (
         <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center shrink-0 mt-0.5">

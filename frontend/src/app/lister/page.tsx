@@ -269,6 +269,34 @@ export default function ListerDashboardPage() {
     setAuthReady(true);
 
     setCurrentUser(user);
+    fetch(`/api/subscriptions?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((subData) => {
+        if (subData?.success && Array.isArray(subData.subscriptions) && subData.subscriptions.length > 0) {
+          const activeSub = subData.subscriptions.find(
+            (s: any) => s.status === 'ACTIVE' && (!s.expires_at || new Date(s.expires_at) > new Date())
+          );
+          const latestSub = activeSub || subData.subscriptions.find((s: any) => s.status === 'PENDING_APPROVAL') || subData.subscriptions[0];
+          if (latestSub) {
+            const syncedSub = {
+              ...(user.subscription || {}),
+              planName: latestSub.catalog_plan_name || latestSub.plan_name || user.subscription?.planName || 'Partner Plan',
+              status: latestSub.status,
+              quota: Number(latestSub.max_listings_quota ?? latestSub.max_quota ?? user.subscription?.quota ?? 1),
+              validUntil: latestSub.expires_at || user.subscription?.validUntil,
+              startDate: latestSub.started_at || user.subscription?.startDate,
+              amountPaid: Number(latestSub.amount_paid_pkr ?? latestSub.price_pkr ?? 0),
+              paymentRef: latestSub.payment_reference || user.subscription?.paymentRef,
+              paymentMode: latestSub.payment_mode || user.subscription?.paymentMode,
+              billingCycle: latestSub.billing_cycle || user.subscription?.billingCycle,
+            };
+            const updatedUser = { ...user, subscription: syncedSub };
+            setCurrentUser(updatedUser);
+            setActiveUser(updatedUser);
+          }
+        }
+      })
+      .catch(() => {});
     if (user.businessName) setBusinessName(user.businessName);
     else if (user.name) setBusinessName(`${user.name} Fleet`);
     if (user.city) setOperatingCity(user.city);

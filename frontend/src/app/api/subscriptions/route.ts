@@ -111,11 +111,11 @@ export async function GET(req: NextRequest) {
             LIMIT 200;
           `
         : await sql`
-            SELECT s.*, p.plan_name as catalog_plan_name, p.price_pkr, p.billing_cycle
+            SELECT s.*, p.plan_name as catalog_plan_name, p.price_pkr, p.billing_cycle, p.max_listings_quota, p.featured_quota
             FROM user_subscriptions s
             LEFT JOIN subscription_plans p ON p.id = s.plan_id
             WHERE s.user_id = ${session.id}::uuid
-            ORDER BY s.created_at DESC
+            ORDER BY (s.status = 'ACTIVE') DESC, s.expires_at DESC NULLS LAST, s.created_at DESC
             LIMIT 20;
           `;
       freeTrialUsed = subscriptions.some((s: any) => s.promo_code === 'FREE_TRIAL_7D');
@@ -526,17 +526,63 @@ export async function PATCH(req: NextRequest) {
           days = Math.min(1095, Math.max(1, baseD + promoExtra));
         }
       }
-      updated = await sql`
-        UPDATE user_subscriptions
-        SET status = 'ACTIVE'::subscription_status_enum,
-            approved_by = ${session.id}::uuid,
-            started_at = COALESCE(started_at, NOW()),
-            expires_at = NOW() + (${days} * INTERVAL '1 day'),
-            rejection_reason = NULL,
-            updated_at = NOW()
-        WHERE id = ${id}::uuid
-        RETURNING *;
+      // Stack renewal onto any existing ACTIVE subscription's expires_at so remaining days are never lost
+      const subTarget = await sql`
+        SELECT user_id FROM user_subscriptions WHERE id = ${id}::uuid LIMIT 1;
       `;
+      let stackBaseIso: string | null = null;
+      if (subTarget[0]?.user_id) {
+        const activeOthers = await sql`
+          SELECT id, expires_at
+          FROM user_subscriptions
+          WHERE user_id = ${subTarget[0].user_id}::uuid
+            AND id <> ${id}::uuid
+            AND status = 'ACTIVE'::subscription_status_enum
+            AND expires_at IS NOT NULL
+            AND expires_at > NOW()
+          ORDER BY expires_at DESC
+          LIMIT 1;
+        `.catch(() => []);
+        if (activeOthers[0]?.expires_at) {
+          stackBaseIso = new Date(activeOthers[0].expires_at).toISOString();
+        }
+        // Mark superseded older ACTIVE rows as EXPIRED so only one active cycle row remains (keeping revenue intact)
+        await sql`
+          UPDATE user_subscriptions
+          SET status = 'EXPIRED'::subscription_status_enum, updated_at = NOW()
+          WHERE user_id = ${subTarget[0].user_id}::uuid
+            AND id <> ${id}::uuid
+            AND status = 'ACTIVE'::subscription_status_enum;
+        `.catch(() => {});
+      }
+
+      updated = stackBaseIso
+        ? await sql`
+            UPDATE user_subscriptions
+            SET status = 'ACTIVE'::subscription_status_enum,
+                approved_by = ${session.id}::uuid,
+                started_at = ${stackBaseIso}::timestamptz,
+                expires_at = ${stackBaseIso}::timestamptz + (${days} * INTERVAL '1 day'),
+                has_been_extended = false,
+                extended_days_total = 0,
+                rejection_reason = NULL,
+                updated_at = NOW()
+            WHERE id = ${id}::uuid
+            RETURNING *;
+          `
+        : await sql`
+            UPDATE user_subscriptions
+            SET status = 'ACTIVE'::subscription_status_enum,
+                approved_by = ${session.id}::uuid,
+                started_at = COALESCE(started_at, NOW()),
+                expires_at = NOW() + (${days} * INTERVAL '1 day'),
+                has_been_extended = false,
+                extended_days_total = 0,
+                rejection_reason = NULL,
+                updated_at = NOW()
+            WHERE id = ${id}::uuid
+            RETURNING *;
+          `;
       if (updated[0]) {
         await sql`
           UPDATE subscription_payments

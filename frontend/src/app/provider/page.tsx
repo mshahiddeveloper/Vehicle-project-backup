@@ -480,6 +480,24 @@ export default function ServiceProviderDashboardPage() {
               (s: any) => s.status === 'ACTIVE' && (!s.expires_at || new Date(s.expires_at) > new Date())
             );
             setFeaturedQuotaLimit(Number(activeSub?.featured_quota || 0));
+            const latestSub = activeSub || subData.subscriptions.find((s: any) => s.status === 'PENDING_APPROVAL') || subData.subscriptions[0];
+            if (latestSub) {
+              const syncedSub = {
+                ...(user.subscription || {}),
+                planName: latestSub.catalog_plan_name || latestSub.plan_name || user.subscription?.planName || 'Provider Pass',
+                status: latestSub.status,
+                quota: Number(latestSub.max_listings_quota ?? latestSub.max_quota ?? user.subscription?.quota ?? 5),
+                validUntil: latestSub.expires_at || user.subscription?.validUntil,
+                startDate: latestSub.started_at || user.subscription?.startDate,
+                amountPaid: Number(latestSub.amount_paid_pkr ?? latestSub.price_pkr ?? 0),
+                paymentRef: latestSub.payment_reference || user.subscription?.paymentRef,
+                paymentMode: latestSub.payment_mode || user.subscription?.paymentMode,
+                billingCycle: latestSub.billing_cycle || user.subscription?.billingCycle,
+              };
+              const updatedUser = { ...user, subscription: syncedSub };
+              setCurrentUser(updatedUser);
+              setActiveUser(updatedUser);
+            }
           }
         })
         .catch(() => {});
