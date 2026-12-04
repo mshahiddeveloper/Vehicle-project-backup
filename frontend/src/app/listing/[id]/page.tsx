@@ -556,11 +556,13 @@ export default function ListingDetailPage() {
               description:
                 found.description ||
                 `Clean and well maintained ${found.title}. Available for daily, weekly, or monthly rental with direct host support.`,
-              images: found.img
-                ? [found.img]
-                : [
-                    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
-                  ],
+              images: Array.isArray(found.images) && found.images.length > 0
+                ? found.images
+                : found.img
+                  ? [found.img]
+                  : [
+                      'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
+                    ],
               youtubeUrl: found.youtubeUrl || undefined,
               hostName: found.shopName || 'SafarPK Verified Host',
               hostPhone: found.phone || '+92 300 1234567',

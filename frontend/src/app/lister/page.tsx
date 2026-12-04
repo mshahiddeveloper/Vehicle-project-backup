@@ -1151,7 +1151,10 @@ export default function ListerDashboardPage() {
       const hasActiveSub = currentUser?.subscription?.status === 'ACTIVE';
       // If user has no active subscription or chooses draft, strictly save as DRAFT/PAUSED
       const vehicleStatus = (!hasActiveSub || isDraft) ? 'DRAFT' : 'PENDING_APPROVAL';
-      const vehicleImg = carPhotoSlots.find((p) => p.url && !/^(data|blob):/i.test(p.url))?.url || '';
+      const allGalleryUrls = carPhotoSlots
+        .map((slot) => slot.url)
+        .filter((url): url is string => Boolean(url && !/^(data|blob):/i.test(url)));
+      const vehicleImg = allGalleryUrls[0] || '';
 
       const newVehicle = {
         id: `f-${Date.now()}`,
@@ -1193,6 +1196,7 @@ export default function ListerDashboardPage() {
         views: 0,
         leads: 0,
         img: vehicleImg,
+        images: allGalleryUrls,
         youtubeUrl: carYoutubeUrl && isValidYouTubeUrl(carYoutubeUrl) ? carYoutubeUrl.trim() : undefined,
         driverMode: carDriver,
         transmission: carTransmission === 'AUTOMATIC' ? 'Automatic' : 'Manual',
@@ -1215,9 +1219,6 @@ export default function ListerDashboardPage() {
         try {
           localStorage.setItem(`safarpk_fleet_${currentUser.id}`, JSON.stringify(updated));
         } catch (e) {}
-        const allGalleryUrls = carPhotoSlots
-          .map((s) => s.url)
-          .filter((u): u is string => Boolean(u && !/^(data|blob):/i.test(u)));
         fetch('/api/listings', {
           method: 'POST',
           credentials: 'include',

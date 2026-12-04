@@ -50,12 +50,14 @@ describe('Production DB, Wishlist Logout, Listing Navigation & Unified Admin', (
     expect(photoSlotInitialization).not.toContain('images.unsplash.com');
     expect(listerSrc).toContain('Please upload at least one vehicle photo');
     expect(listerSrc).not.toContain('handleFillDemoPhotos');
+    expect(listerSrc).toContain('images: allGalleryUrls');
     expect(readSrc('src/app/api/listings/route.ts')).toContain('if (images.length === 0)');
   });
 
   it('shows uploaded listing photos in the detail gallery and all-photos dialog', () => {
     const listingDetailSrc = readSrc('src/app/listing/[id]/page.tsx');
 
+    expect(listingDetailSrc).toContain('Array.isArray(found.images) && found.images.length > 0');
     expect(listingDetailSrc).toContain('car.images.slice(1, 5).map');
     expect(listingDetailSrc).toContain('car.images.map((image, index)');
     expect(listingDetailSrc).toContain('onClick={() => setShowAllPhotos(true)}');
