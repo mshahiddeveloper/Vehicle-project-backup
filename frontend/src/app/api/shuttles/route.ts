@@ -324,33 +324,6 @@ export async function DELETE(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
-    await syncFeaturedColumnsAndExpiry(sql, 'shuttle_routes');
-
-    if (typeof isFeatured === 'boolean' && !isAdmin) {
-      if (isFeatured) {
-        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
-        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
-        const featRows = await sql`
-          UPDATE shuttle_routes
-          SET is_featured = true,
-              featured_activated_at = COALESCE(featured_activated_at, NOW()),
-              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day')),
-              updated_at = NOW()
-          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
-          RETURNING *;
-        `;
-        if (featRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
-        return NextResponse.json({ success: true, shuttle: featRows[0] }, { headers: NO_STORE_HEADERS });
-      } else {
-        const unfeatRows = await sql`
-          UPDATE shuttle_routes SET is_featured = false, updated_at = NOW()
-          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
-          RETURNING *;
-        `;
-        if (unfeatRows.length === 0) return jsonError('Shuttle route not found or unauthorized.', 404);
-        return NextResponse.json({ success: true, shuttle: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
-      }
-    }
     const del = await sql`
       DELETE FROM shuttle_routes
       WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)

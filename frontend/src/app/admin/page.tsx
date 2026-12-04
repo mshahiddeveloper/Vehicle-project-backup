@@ -58,6 +58,7 @@ import {
   Mail,
   Save,
   Headphones,
+  Clock,
 } from 'lucide-react';
 import { AgentPermissionEditor } from '@/components/AgentPermissionEditor';
 import { SubscriptionFollowUpDesk } from '@/components/SubscriptionFollowUpDesk';
@@ -875,11 +876,8 @@ export default function SuperAdminDashboardPage() {
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
-        if (action === 'APPROVE') {
-          setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
-        }
         loadDbApprovalHistory();
-        setAdminNotice(action === 'APPROVE' ? '✅ Listing approved & published LIVE!' : '❌ Listing rejected & cancelled.');
+        setAdminNotice('🗑️ Listing permanently deleted.');
         setTimeout(() => setAdminNotice(null), 3500);
       } else {
         const errData = await res.json().catch(() => null);
@@ -900,11 +898,8 @@ export default function SuperAdminDashboardPage() {
       });
       if (res.ok) {
         setDbPendingListings((prev) => prev.filter((l) => l.id !== id));
-        if (action === 'APPROVE') {
-          setDbRejectedListings((prev) => prev.filter((l) => l.id !== id));
-        }
         loadDbApprovalHistory();
-        setAdminNotice(action === 'APPROVE' ? '✅ Listing approved & published LIVE!' : '❌ Listing rejected & cancelled.');
+        setAdminNotice('🗑️ Listing permanently deleted.');
         setTimeout(() => setAdminNotice(null), 3500);
       } else {
         const errData = await res.json().catch(() => null);
@@ -3850,7 +3845,7 @@ export default function SuperAdminDashboardPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('promos')}
+                        onClick={() => setActiveTab('promocodes')}
                         className="text-xs font-semibold text-[#0B6B4F] hover:underline cursor-pointer"
                       >
                         Manage All ({dbPromos.length}) ➔
@@ -5588,7 +5583,7 @@ export default function SuperAdminDashboardPage() {
                       { id: 'DRIVER', label: `👨‍✈️ Drivers (${plans.filter((p) => p.targetRole === 'DRIVER').length})` },
                       { id: 'PICK_AND_DROP', label: `🚌 Pick & Drop (${plans.filter((p) => p.targetRole === 'PICK_AND_DROP').length})` },
                       { id: 'SHIFTING', label: `📦 Movers & Cargo (${plans.filter((p) => p.targetRole === 'SHIFTING').length})` },
-                      { id: 'CITY_TO_CITY', label: `🛣️ City to City (${plans.filter((p) => p.targetRole === 'CITY_TO_CITY').length})` },
+                      { id: 'CITY_TO_CITY', label: `🛣️ City to City (${plans.filter((p) => (p.targetRole as string) === 'CITY_TO_CITY').length})` },
                     ].map((cat) => (
                       <button
                         key={cat.id}

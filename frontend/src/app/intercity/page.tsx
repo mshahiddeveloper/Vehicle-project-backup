@@ -249,10 +249,9 @@ function IntercityPortalContent() {
     }
   };
 
-  // Compile operator's visible routes (custom routes + Farhan demo routes)
+  // Compile operator's visible routes from live DB/custom routes only (no demo fallback)
   const operatorRoutes = [
     ...customRides,
-    ...CITY_RIDES_DATA.filter((r) => r.id === 'c2c-khi-hyd-share' || (activeUser && r.whatsapp === operatorWhatsApp)),
   ];
 
   // Distinct count

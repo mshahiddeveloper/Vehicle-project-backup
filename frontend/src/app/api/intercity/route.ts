@@ -355,32 +355,6 @@ export async function DELETE(req: NextRequest) {
 
     const sql = getNeonSqlClient();
     const isAdmin = session.role === 'SUPER_ADMIN' || session.role === 'AGENT';
-    await syncFeaturedColumnsAndExpiry(sql, 'intercity_trips');
-
-    if (typeof isFeatured === 'boolean' && !isAdmin) {
-      if (isFeatured) {
-        const qCheck = await checkPartnerFeaturedQuota(sql, session.id, String(id));
-        if (!qCheck.ok) return jsonError(qCheck.error, qCheck.status);
-        const featRows = await sql`
-          UPDATE intercity_trips
-          SET is_featured = true,
-              featured_activated_at = COALESCE(featured_activated_at, NOW()),
-              featured_expires_at = COALESCE(featured_expires_at, NOW() + (${qCheck.featuredDurationDays} * INTERVAL '1 day'))
-          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
-          RETURNING *;
-        `;
-        if (featRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
-        return NextResponse.json({ success: true, trip: featRows[0] }, { headers: NO_STORE_HEADERS });
-      } else {
-        const unfeatRows = await sql`
-          UPDATE intercity_trips SET is_featured = false
-          WHERE id = ${id}::uuid AND provider_id = ${session.id}::uuid
-          RETURNING *;
-        `;
-        if (unfeatRows.length === 0) return jsonError('Intercity trip not found or unauthorized.', 404);
-        return NextResponse.json({ success: true, trip: unfeatRows[0] }, { headers: NO_STORE_HEADERS });
-      }
-    }
     const del = await sql`
       DELETE FROM intercity_trips
       WHERE id = ${id}::uuid AND (${isAdmin} OR provider_id = ${session.id}::uuid)

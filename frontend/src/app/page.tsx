@@ -2577,7 +2577,7 @@ export default function HomePage() {
 
                       {/* Tags */}
                       <div className="flex flex-wrap gap-1.5">
-                        {driver.tags.map((t) => (
+                        {driver.tags.map((t: string) => (
                           <span key={t} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-600">
                             {t}
                           </span>
@@ -2797,7 +2797,7 @@ export default function HomePage() {
 
                         {/* Tags */}
                         <div className="flex flex-wrap gap-1.5">
-                          {ride.tags.map((t) => (
+                          {ride.tags.map((t: string) => (
                             <span key={t} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-600">
                               {t}
                             </span>
@@ -2954,7 +2954,7 @@ export default function HomePage() {
                             <div className="text-[11px] text-slate-600 leading-snug">
                               <span className="font-bold text-slate-900">{shuttle.from}</span>
                               <span className="text-emerald-700 font-bold mx-1">➔</span>
-                              {shuttle.stops.map((stop, i) => {
+                              {shuttle.stops.map((stop: string, i: number) => {
                                 const isHighlight =
                                   (shuttlePickupArea && stop.toLowerCase().includes(shuttlePickupArea.toLowerCase())) ||
                                   (shuttleDropArea && stop.toLowerCase().includes(shuttleDropArea.toLowerCase()));
@@ -2989,7 +2989,7 @@ export default function HomePage() {
 
                         {/* Tags */}
                         <div className="flex flex-wrap gap-1.5">
-                          {shuttle.tags.map((t) => (
+                          {shuttle.tags.map((t: string) => (
                             <span key={t} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-600">
                               {t}
                             </span>
@@ -3127,7 +3127,7 @@ export default function HomePage() {
 
                         {/* Tags */}
                         <div className="flex flex-wrap gap-1.5">
-                          {mover.tags.map((t) => (
+                          {mover.tags.map((t: string) => (
                             <span key={t} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-600">
                               {t}
                             </span>

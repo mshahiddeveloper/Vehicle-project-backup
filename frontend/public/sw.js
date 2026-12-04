@@ -1,7 +1,6 @@
 // SafarPK Service Worker (Offline Capability & Fast Cache)
-const CACHE_NAME = 'safarpk-cache-v9';
+const CACHE_NAME = 'safarpk-cache-v10';
 const PRECACHE_ASSETS = [
-  '/',
   '/manifest.json',
   '/icon.svg',
   '/icon-192.png',
@@ -43,10 +42,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // 1. Navigation requests (HTML pages) - Network-first with App Shell cache fallback
+  // Never cache API responses or Next.js dynamic data payloads
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_next/data/')) {
+    return;
+  }
+
+  // 1. Navigation requests (HTML pages) - Network-first with no-store so mobile always gets fresh listings
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
