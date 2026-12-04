@@ -48,7 +48,7 @@ import { API_BASE, formatPKR, maskCnic, maskLicense, maskPhone } from '@/lib/api
 import { isValidYouTubeUrl } from '@/lib/youtubeHelper';
 import { SubscriptionPricingSection } from '@/components/SubscriptionPricingSection';
 import { BillingHistoryManager } from '@/components/BillingHistoryManager';
-import { getActiveUser, RegisteredUser, getUserDashboardPath, syncSubscriptionExpiries } from '@/data/userAuth';
+import { getActiveUser, setActiveUser, RegisteredUser, getUserDashboardPath, syncSubscriptionExpiries } from '@/data/userAuth';
 import { DashboardStoreWidget } from '@/components/DashboardStoreWidget';
 import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
 import { ListerAutoReplyPanel } from '@/components/ListerAutoReplyPanel';
@@ -1531,7 +1531,7 @@ export default function ListerDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => router.push('/subscription')}
+                onClick={() => window.location.assign('/subscription')}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md transition cursor-pointer shrink-0"
               >
                 ⚡ Choose Package & Unlock Quota
@@ -3761,7 +3761,7 @@ export default function ListerDashboardPage() {
           {/* TAB 6: BILLING & SUBSCRIPTION */}
           {activeTab === 'subscription' && (
             <BillingHistoryManager
-              role="CAR_RENTAL"
+              role="LISTER"
               roleTitle="Fleet Lister"
               businessName={businessName}
               initialPlanName="Professional Fleet Hub (15 Vehicles)"

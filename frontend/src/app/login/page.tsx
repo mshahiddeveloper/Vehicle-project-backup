@@ -163,7 +163,7 @@ function LoginContent() {
 
   const quickSwitch = async (demoId: string) => {
     setError('');
-    setIsLoading(true);
+    setLoading(true);
     try {
       // 1. Try real Neon DB login first so server session cookie & DB APIs work seamlessly
       try {
@@ -198,7 +198,7 @@ function LoginContent() {
 
       setError(`Could not sign in to ${demoId}. Please try again.`);
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 

@@ -407,7 +407,7 @@ export default function ServiceProviderDashboardPage() {
   const [providerChatMobileView, setProviderChatMobileView] = useState<'LIST' | 'CONV'>('LIST');
 
   // Provider Mode: Distinguish Pick & Drop Shuttles vs Commercial Cargo/Shifting
-  const [providerMode, setProviderMode] = useState<'ALL' | 'PICK_AND_DROP' | 'COMMERCIAL_CARGO'>('ALL');
+  const [providerMode, setProviderMode] = useState<'ALL' | 'PICK_AND_DROP' | 'COMMERCIAL_CARGO' | 'CITY_TO_CITY'>('ALL');
   const [featuredQuotaLimit, setFeaturedQuotaLimit] = useState<number>(0);
 
   React.useEffect(() => {
@@ -1352,7 +1352,7 @@ export default function ServiceProviderDashboardPage() {
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
-                {item.badge !== undefined && item.badge > 0 && (
+                {item.badge !== undefined && Number(item.badge) > 0 && (
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] ${
                       item.isHighlight

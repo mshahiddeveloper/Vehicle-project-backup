@@ -46,7 +46,7 @@ import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
 import { API_BASE, formatPKR, maskCnic, maskLicense, maskPhone } from '@/lib/api';
 import { SubscriptionPricingSection } from '@/components/SubscriptionPricingSection';
 import { BillingHistoryManager } from '@/components/BillingHistoryManager';
-import { getActiveUser, RegisteredUser, logoutActiveUser, getUserDashboardPath, syncSubscriptionExpiries } from '@/data/userAuth';
+import { getActiveUser, setActiveUser, RegisteredUser, logoutActiveUser, getUserDashboardPath, syncSubscriptionExpiries } from '@/data/userAuth';
 import {
   getDriverBookings,
   confirmDriverBooking,
@@ -788,7 +788,7 @@ function DriverDashboardContent() {
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
-                {item.badge !== undefined && item.badge > 0 && (
+                {item.badge !== undefined && Number(item.badge) > 0 && (
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] ${
                       item.isHighlight

@@ -34,6 +34,7 @@ import {
 import { AppHeader } from '@/components/AppHeader';
 import { MobileNavBar } from '@/components/MobileNavBar';
 import { BillingHistoryManager } from '@/components/BillingHistoryManager';
+import { SubscriptionExtensionCelebration } from '@/components/SubscriptionExtensionCelebration';
 import {
   CITY_RIDES_DATA,
   CityRideItem,
@@ -41,7 +42,7 @@ import {
   saveCustomCityRide,
   deleteCustomCityRide,
 } from '@/data/marketplaceData';
-import { getActiveUser, logoutActiveUser, RegisteredUser, getUserDashboardPath } from '@/data/userAuth';
+import { getActiveUser, setActiveUser, logoutActiveUser, RegisteredUser, getUserDashboardPath } from '@/data/userAuth';
 import { formatPKR, maskPhone } from '@/lib/api';
 
 interface PassengerInquiry {
@@ -121,6 +122,7 @@ function IntercityPortalContent() {
   const [activeUser, setActiveUserState] = useState<RegisteredUser | null>(null);
   const [currentTab, setCurrentTab] = useState<'routes' | 'inquiries' | 'fleet' | 'billing'>('routes');
   const [customRides, setCustomRides] = useState<CityRideItem[]>([]);
+  const [featuredQuotaLimit, setFeaturedQuotaLimit] = useState<number>(0);
   const [inquiries, setInquiries] = useState<PassengerInquiry[]>(DEFAULT_INQUIRIES);
   const [isNewRouteModalOpen, setIsNewRouteModalOpen] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
@@ -175,6 +177,54 @@ function IntercityPortalContent() {
     }
     setActiveUserState(user);
     setCustomRides(getCustomCityRides());
+
+    // Fetch live Neon DB intercity routes & active featured quota
+    fetch(`/api/intercity?providerId=${encodeURIComponent(user.id)}`, { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.trips)) {
+          const dbMapped: CityRideItem[] = d.trips.map((t: any) => ({
+            id: String(t.id),
+            op: t.operator_name || user.businessName || user.name || 'Intercity Operator',
+            car: t.vehicle_type || 'Highway Vehicle',
+            fromCity: t.origin_city,
+            toCity: t.destination_city,
+            bag: t.route_via || 'Motorway Route',
+            time: t.departure_time ? new Date(t.departure_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Daily',
+            duration: t.route_via || 'Highway Motorway',
+            one: Number(t.full_car_fare_pkr || t.per_seat_fare_pkr || 0),
+            ret: Number(t.full_car_fare_pkr || t.per_seat_fare_pkr || 0) * 1.8,
+            ver: true,
+            tags: [t.route_via || 'Highway Motorway', `${t.available_seats ?? 0} Seats Open`],
+            category: t.booking_mode === 'SEAT_SHARING' ? 'Seat Sharing (Carpool)' : 'Private Highway Car',
+            phone: t.phone || user.phone || '',
+            whatsapp: (t.phone || user.phone || '').replace(/[^0-9]/g, ''),
+            rideType: t.booking_mode || 'BOTH',
+            pricePerSeat: t.per_seat_fare_pkr ? Number(t.per_seat_fare_pkr) : undefined,
+            availableSeats: Number(t.available_seats ?? 0),
+            totalSeats: Number(t.total_seats ?? 4),
+            rating: Number(t.rating ?? 4.9),
+            isFeatured: Boolean(t.is_featured),
+          }));
+          setCustomRides((prev) => {
+            const localOnly = prev.filter((p) => p.id.startsWith('c2c-user-'));
+            return [...dbMapped, ...localOnly];
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/subscriptions', { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((sData) => {
+        if (sData?.success && Array.isArray(sData.subscriptions)) {
+          const activeSub = sData.subscriptions.find((s: any) => s.status === 'ACTIVE');
+          if (activeSub && typeof activeSub.featured_quota === 'number') {
+            setFeaturedQuotaLimit(activeSub.featured_quota);
+          }
+        }
+      })
+      .catch(() => {});
 
     if (user?.phone) {
       setOperatorPhone(user.phone);
@@ -361,6 +411,7 @@ function IntercityPortalContent() {
 
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full flex-1">
+        <SubscriptionExtensionCelebration />
         {/* Navigation Tabs (Mobile Select & Desktop Pills) */}
         <div className="mb-6">
           {/* Mobile Select (Compact UI/UX) */}
@@ -536,6 +587,42 @@ function IntercityPortalContent() {
                     {/* Card Actions */}
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
+                        {(() => {
+                          const isDbRoute = !route.id.startsWith('c2c-user-');
+                          const isFeat = Boolean((route as any).isFeatured);
+                          const usedFeat = uniqueRoutes.filter((r: any) => Boolean(r.isFeatured)).length;
+                          if (!isDbRoute || (!isFeat && usedFeat >= featuredQuotaLimit)) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextFeat = !isFeat;
+                                const res = await fetch('/api/intercity', {
+                                  method: 'PATCH',
+                                  credentials: 'include',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ id: route.id, isFeatured: nextFeat }),
+                                });
+                                const data = await res.json().catch(() => null);
+                                if (!res.ok) {
+                                  showNotificationBanner(data?.error || 'Could not update Featured status');
+                                  return;
+                                }
+                                setCustomRides((prev) =>
+                                  prev.map((item: any) => (item.id === route.id ? { ...item, isFeatured: nextFeat } : item))
+                                );
+                                showNotificationBanner(nextFeat ? '⭐ Route marked as Featured!' : 'Featured status removed.');
+                              }}
+                              className={`h-8 px-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                                isFeat
+                                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                              }`}
+                            >
+                              {isFeat ? '⭐ Featured' : '☆ Make Featured'}
+                            </button>
+                          );
+                        })()}
                         <a
                           href={`https://wa.me/${route.whatsapp}?text=${encodeURIComponent(
                             `Assalam o Alaikum, inquiring about ${route.fromCity} to ${route.toCity} ride on SafarPK.`
