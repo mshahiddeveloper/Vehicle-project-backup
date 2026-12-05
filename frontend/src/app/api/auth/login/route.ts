@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BackendApiError, postBackendJson } from '@/lib/backendApi';
-import { getSessionRoleForAccount, setSessionCookie, SessionRole } from '@/lib/session';
+import { getSessionRoleForAccount, setSessionCookie } from '@/lib/session';
+import { authenticateLegacyAccount } from '@/lib/legacyAuth';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
@@ -72,6 +73,27 @@ export async function POST(req: NextRequest) {
     const idLimit = checkRateLimit(`login_id:${clientIp}:${trimmed.toLowerCase()}`, 10, 15 * 60_000);
     if (!idLimit.allowed) {
       return rateLimitExceededResponse(idLimit.retryAfterSec, 'Too many failed login attempts for this account. Please try again later.');
+    }
+
+    const legacy = await authenticateLegacyAccount(trimmed, password);
+    if (legacy.kind === 'blocked') {
+      return jsonError('This account has been suspended or deactivated. Please contact SafarPK support.', 403);
+    }
+    if (legacy.kind === 'invalid') {
+      return jsonError('Invalid credentials. Please verify your phone/email and password.', 401);
+    }
+    if (legacy.kind === 'success') {
+      const res = NextResponse.json(
+        { success: true, user: legacy.user, message: 'Authentication successful.' },
+        { headers: NO_STORE_HEADERS }
+      );
+      await setSessionCookie(res, legacy.user);
+      void logAuditEvent({
+        actorId: legacy.user.id, actorRole: legacy.user.role, actionType: 'USER_LOGIN_SUCCESS',
+        targetResource: 'USER', resourceId: legacy.user.id, ipAddress: clientIp,
+        userAgent: req.headers.get('user-agent') || null,
+      });
+      return res;
     }
 
     const credentials = trimmed.includes('@')

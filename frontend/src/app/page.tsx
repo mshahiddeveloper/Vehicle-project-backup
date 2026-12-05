@@ -301,13 +301,17 @@ export default function HomePage() {
   const [dbShuttles, setDbShuttles] = useState<any[]>([]);
   const [dbMovers, setDbMovers] = useState<any[]>([]);
   const [loadingDbCars, setLoadingDbCars] = useState<boolean>(true);
+  const [carsLoadError, setCarsLoadError] = useState(false);
   const [loadingDbServices, setLoadingDbServices] = useState<boolean>(true);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
 
   useEffect(() => {
     const loadLiveListings = () => {
       fetch(`/api/listings?t=${Date.now()}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          if (!r.ok) throw new Error(`Listings request failed (${r.status})`);
+          return r.json();
+        })
         .then((data) => {
           if (data?.success && Array.isArray(data.listings)) {
             const mapped = data.listings.map((l: any) => {
@@ -338,9 +342,15 @@ export default function HomePage() {
               };
             });
             setDbCars(mapped);
+            setCarsLoadError(false);
+          } else {
+            throw new Error('Listings response was invalid');
           }
         })
-        .catch(() => {})
+        .catch((error) => {
+          console.error('Unable to load vehicle listings:', error);
+          setCarsLoadError(true);
+        })
         .finally(() => setLoadingDbCars(false));
 
       Promise.all([
@@ -2319,6 +2329,14 @@ export default function HomePage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            ) : carsLoadError ? (
+              <div role="alert" className="p-8 text-center bg-white rounded-3xl border border-rose-200 space-y-3">
+                <h3 className="font-bold text-slate-900">Vehicle listings are temporarily unavailable</h3>
+                <p className="text-sm text-slate-600">We could not load listings. Please try again shortly.</p>
+                <button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded-xl bg-[#0B6B4F] text-white font-bold text-sm">
+                  Try again
+                </button>
               </div>
             ) : filteredCars.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

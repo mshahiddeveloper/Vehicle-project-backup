@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clearSessionCookie, getSessionFromRequest, getSessionRoleForAccount } from '@/lib/session';
 import { getNeonSqlClient } from '@/lib/db';
+import { getLegacySessionUser } from '@/lib/legacyAuth';
 import { NO_STORE_HEADERS, isValidUuid } from '@/lib/apiSecurity';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const legacy = await getLegacySessionUser(session.id, session.role);
+    if (legacy.kind === 'blocked' || legacy.kind === 'invalid') {
+      return unauthenticatedResponse();
+    }
+    if (legacy.kind === 'success') {
+      return NextResponse.json(
+        { authenticated: true, user: legacy.user },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
     const sql = getNeonSqlClient();
     const rows = await sql`
       SELECT

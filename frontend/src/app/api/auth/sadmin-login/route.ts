@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BackendApiError, postBackendJson } from '@/lib/backendApi';
+import { authenticateLegacyAccount } from '@/lib/legacyAuth';
 import { getSessionRoleForAccount, setSessionCookie } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
@@ -57,6 +58,27 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanIdentifier = identifier.trim();
+    const legacy = await authenticateLegacyAccount(cleanIdentifier, password, true);
+    if (legacy.kind === 'blocked') {
+      return jsonError('This administrative account has been deactivated.', 403);
+    }
+    if (legacy.kind === 'invalid') {
+      return jsonError('Invalid administrative credentials.', 401);
+    }
+    if (legacy.kind === 'success') {
+      const res = NextResponse.json(
+        { success: true, message: 'Administrative authentication successful', user: legacy.user, redirectUrl: '/admin' },
+        { headers: NO_STORE_HEADERS }
+      );
+      await setSessionCookie(res, legacy.user);
+      void logAuditEvent({
+        actorId: legacy.user.id, actorRole: legacy.user.role, actionType: 'STAFF_LOGIN_SUCCESS',
+        targetResource: 'STAFF', resourceId: legacy.user.id, ipAddress: clientIp,
+        userAgent: req.headers.get('user-agent') || null,
+      });
+      return res;
+    }
+
     const credentials = cleanIdentifier.includes('@')
       ? { email: cleanIdentifier.toLowerCase(), password }
       : { phone: normalizePakistaniPhone(cleanIdentifier).waStandard, password };

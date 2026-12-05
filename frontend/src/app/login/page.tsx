@@ -135,8 +135,18 @@ function LoginContent() {
         setLoading(false);
         return;
       }
+      if (!apiRes.ok && !cleanId.startsWith('usr-demo-')) {
+        setError(data?.error || 'Authentication service is temporarily unavailable. Please try again.');
+        setLoading(false);
+        return;
+      }
     } catch (apiErr) {
       console.warn('Neon DB login API call error, falling back to local auth:', apiErr);
+      if (!cleanId.startsWith('usr-demo-')) {
+        setError('Unable to reach the authentication service. Please check your connection and try again.');
+        setLoading(false);
+        return;
+      }
     }
 
     // 2. Offline / Local fallback (e.g. for demo users or offline mode)
@@ -443,5 +453,4 @@ export default function LoginPage() {
     </Suspense>
   );
 }
-
 
