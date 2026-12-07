@@ -440,105 +440,14 @@ export function resolveAnyCountry(rawCode: string): CountryInfo {
 export interface InternationalInquiry {
   id: string;
   name: string;
-  phone: string;
-  email: string;
-  countryCode: string;
+  phone: string | null;
+  email: string | null;
+  countryCode: string | null;
   countryName: string;
-  city: string;
-  serviceType: string;
-  fleetDetails: string;
-  notes?: string;
+  city: string | null;
+  serviceType: string | null;
+  fleetDetails: string | null;
+  notes: string | null;
   createdAt: string;
-  status: 'NEW' | 'CONTACTED' | 'ONBOARDED';
-}
-
-const STORAGE_INQUIRIES_KEY = 'safarpk_international_inquiries_v2';
-const STORAGE_ADMIN_EMAIL_KEY = 'safarpk_admin_contact_email';
-export const DEFAULT_ADMIN_EMAIL = 'support@safarpk.com';
-
-export function getAdminContactEmail(): string {
-  if (typeof window === 'undefined') return DEFAULT_ADMIN_EMAIL;
-  return localStorage.getItem(STORAGE_ADMIN_EMAIL_KEY) || DEFAULT_ADMIN_EMAIL;
-}
-
-export function setAdminContactEmail(email: string): void {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_ADMIN_EMAIL_KEY, email.trim());
-    window.dispatchEvent(new CustomEvent('safarpk_admin_email_changed', { detail: email.trim() }));
-  }
-}
-
-export function getInternationalInquiries(): InternationalInquiry[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_INQUIRIES_KEY);
-    if (!raw) {
-      // Seed realistic initial international partner registrations for demonstration
-      const demo: InternationalInquiry[] = [
-        {
-          id: 'intl-demo-1',
-          name: 'Klaus Schmidt',
-          phone: '+49 151 23456789',
-          email: 'schmidt.fleets@berlin-rent.de',
-          countryCode: 'DE',
-          countryName: 'Germany',
-          city: 'Berlin',
-          serviceType: 'Car Rental & Chauffeur',
-          fleetDetails: '5 Mercedes E-Class (2023), 2 V-Class Executive Vans',
-          notes: 'Interested in listing our executive fleet in Berlin & Frankfurt airports.',
-          createdAt: new Date(Date.now() - 172800000).toISOString(),
-          status: 'NEW',
-        },
-        {
-          id: 'intl-demo-2',
-          name: 'Tariq Al-Mansoor',
-          phone: '+971 50 9876543',
-          email: 'tariq@dubaimovers.ae',
-          countryCode: 'AE',
-          countryName: 'United Arab Emirates',
-          city: 'Dubai',
-          serviceType: 'Cargo Shifting & Vanpools',
-          fleetDetails: '8 Toyota HiAce Vans, 4 Isuzu 3-Ton Shifting Trucks',
-          notes: 'Looking to partner for Dubai-Abu Dhabi corporate shuttles and residential shifting.',
-          createdAt: new Date(Date.now() - 86400000).toISOString(),
-          status: 'NEW',
-        },
-      ];
-      localStorage.setItem(STORAGE_INQUIRIES_KEY, JSON.stringify(demo));
-      return demo;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-export function saveInternationalInquiry(
-  inquiry: Omit<InternationalInquiry, 'id' | 'createdAt' | 'status'>
-): InternationalInquiry {
-  const current = getInternationalInquiries();
-  const newRecord: InternationalInquiry = {
-    ...inquiry,
-    id: `intl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    createdAt: new Date().toISOString(),
-    status: 'NEW',
-  };
-  current.unshift(newRecord);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_INQUIRIES_KEY, JSON.stringify(current));
-    window.dispatchEvent(new CustomEvent('safarpk_intl_inquiry_added', { detail: newRecord }));
-  }
-  return newRecord;
-}
-
-export function updateInternationalInquiryStatus(id: string, status: InternationalInquiry['status']): void {
-  const current = getInternationalInquiries();
-  const idx = current.findIndex((item) => item.id === id);
-  if (idx !== -1) {
-    current[idx].status = status;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_INQUIRIES_KEY, JSON.stringify(current));
-      window.dispatchEvent(new CustomEvent('safarpk_intl_inquiry_updated', { detail: current[idx] }));
-    }
-  }
+  status: 'NEW' | 'CONTACTED' | 'PARTNERED' | 'ARCHIVED';
 }

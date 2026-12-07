@@ -253,7 +253,7 @@ describe('Review Verification Suite: Critical Bug Fixes & Requirements Coverage'
       expect(adminPageSource).toContain('normalizeWhatsAppPhone(user.phone)');
       expect(adminPageSource).toContain('normalizeWhatsAppPhone(grantFreeModalUser.phone)');
       expect(adminPageSource).toContain("normalizeWhatsAppPhone(lead.customerPhone || '')");
-      expect(adminPageSource).toContain('normalizeWhatsAppPhone(inq.phone)');
+      expect(adminPageSource).toContain("normalizeWhatsAppPhone(inq.phone || '')");
       expect(adminPageSource).toContain('normalizeWhatsAppPhone(createdVendorSlip.user.phone)');
     });
   });

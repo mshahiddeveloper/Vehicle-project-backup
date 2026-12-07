@@ -7,6 +7,7 @@ import { AppFooter } from '@/components/AppFooter';
 import { MobileNavBar } from '@/components/MobileNavBar';
 import { PROMO_CODES, validatePromoCode, PromoCode } from '@/data/promoCodes';
 import { getActiveUser, setActiveUser, RegisteredUser, UserRole, recordSubscriptionPayment, saveAllRegisteredUsers, getAllRegisteredUsers } from '@/data/userAuth';
+import { getPaymentSlipError } from '@/lib/paymentSlip';
 import {
   ShieldCheck,
   Check,
@@ -196,8 +197,7 @@ export default function SubscriptionPage() {
   const [transactionRef, setTransactionRef] = useState('');
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
   const [slipFileName, setSlipFileName] = useState<string | null>(null);
-  const [detectedRef, setDetectedRef] = useState<string | null>(null);
-  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
+  const [isUploadingSlip, setIsUploadingSlip] = useState(false);
 
   // Promo Code
   const [promoCodeInput, setPromoCodeInput] = useState('');
@@ -570,7 +570,17 @@ export default function SubscriptionPage() {
       return;
     }
 
-    if (paymentMethod !== 'card' && !slipPreview && !transactionRef.trim()) {
+    if (isUploadingSlip) {
+      setValidationError('Please wait for the payment slip upload to finish.');
+      return;
+    }
+
+    if (paymentMethod === 'card') {
+      setValidationError('Online card payments are not available yet. Please use a manual payment method.');
+      return;
+    }
+
+    if (!slipPreview && !transactionRef.trim()) {
       setValidationError('Please upload payment slip screenshot (required) or enter transaction reference ID');
       return;
     }
@@ -578,31 +588,30 @@ export default function SubscriptionPage() {
     setValidationError('');
     setIsSubmitting(true);
 
-    const basePlanDays = currentPlan?.durationDays || 30;
-    const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + basePlanDays + (appliedPromo?.extraDurationDays || 0));
-    const renewsDateStr = expiryDate.toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-
-    const isCard = paymentMethod === 'card';
     const refToSave =
       transactionRef.trim().toUpperCase() ||
-      detectedRef ||
-      (isCard ? `CARD-${Date.now().toString().slice(-7)}` : `DEP-${Date.now().toString().slice(-7)}`);
+      `SUBMISSION-${Date.now()}`;
+    const isEditing = Boolean(editingSubId);
 
     const modeLabel =
       paymentMethod === 'raast'
         ? 'Raast / Meezan Bank Transfer'
         : paymentMethod === 'manual'
         ? 'JazzCash / Easypaisa Direct'
-        : 'Credit / Debit Card Online';
+        : (livePaymentMethods?.customMethods || []).find((m: any) => String(m.id) === selectedCustomMethodId)?.label || 'Manual Payment';
 
-    // Persist or edit subscription request in Neon PostgreSQL database
+    let confirmedSubscription: {
+      status: string;
+      id: string;
+      plan_id?: string;
+      plan_name?: string;
+      amount_paid_pkr?: number | string;
+      max_quota?: number;
+      expires_at?: string | null;
+      payment_reference?: string;
+    };
+
     try {
-      const isEditing = Boolean(editingSubId);
       const apiRes = await fetch('/api/subscriptions', {
         method: isEditing ? 'PUT' : 'POST',
         credentials: 'include',
@@ -634,6 +643,12 @@ export default function SubscriptionPage() {
         setIsSubmitting(false);
         return;
       }
+      if (!apiData.subscription || !['ACTIVE', 'PENDING_APPROVAL'].includes(apiData.subscription.status)) {
+        setValidationError('The server returned an unexpected subscription status. Please refresh and check your subscription before retrying.');
+        setIsSubmitting(false);
+        return;
+      }
+      confirmedSubscription = apiData.subscription;
       setEditingSubId(null);
       if (apiData.subscription) {
         setDbSubscriptions((prev) => {
@@ -648,47 +663,50 @@ export default function SubscriptionPage() {
       return;
     }
 
+    const isActive = confirmedSubscription.status === 'ACTIVE';
     try {
       // Record into financial ledger (non-blocking if localStorage quota is full)
-      recordSubscriptionPayment({
+      if (!isEditing) recordSubscriptionPayment({
         userId: u.id,
         userName: u.name,
         businessName: u.businessName,
-        phone: u.phone || '+92 300 1234567',
+        phone: u.phone || '',
         role: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
-        planId: currentPlan.id,
-        planName: currentPlan.name,
-        amountPaid: finalTotal,
+        planId: confirmedSubscription.plan_id || currentPlan.id,
+        planName: confirmedSubscription.plan_name || currentPlan.name,
+        amountPaid: Number(confirmedSubscription.amount_paid_pkr ?? finalTotal),
         currency: 'PKR',
         symbol: 'Rs',
         paymentMode: modeLabel,
         paymentRef: refToSave,
-        status: isCard ? 'CONFIRMED' : 'PENDING',
-        recordedBy: isCard ? 'Online Gateway' : 'Vendor Self-Subscription',
+        status: isActive ? 'CONFIRMED' : 'PENDING',
+        recordedBy: 'Vendor Self-Subscription',
         slipUrl: slipPreview || undefined,
-        notes: isCard
-          ? 'Online card payment confirmed.'
+        notes: isActive
+          ? 'Subscription activated by the server.'
           : `Payment proof submitted via ${modeLabel}. Awaiting Super Admin or Agent verification.`,
       });
 
       // Update user account
-      u.subscription = {
-        status: isCard ? 'ACTIVE' : 'PENDING_APPROVAL',
-        planId: currentPlan.id,
-        planName: currentPlan.name,
+      if (isActive || u.subscription?.status !== 'ACTIVE') u.subscription = {
+        status: isActive ? 'ACTIVE' : 'PENDING_APPROVAL',
+        planId: confirmedSubscription.plan_id || currentPlan.id,
+        planName: confirmedSubscription.plan_name || currentPlan.name,
         targetRole: audience === 'driver' ? 'DRIVER' : audience === 'provider' ? 'PROVIDER' : 'LISTER',
         wasPrice: wasPrice,
-        nowPrice: finalTotal,
-        amountPaid: finalTotal,
+        nowPrice: Number(confirmedSubscription.amount_paid_pkr ?? finalTotal),
+        amountPaid: Number(confirmedSubscription.amount_paid_pkr ?? finalTotal),
         currency: 'PKR',
         symbol: 'Rs',
         promoCodeApplied: appliedPromo?.code,
-        paymentRef: refToSave,
+        paymentRef: confirmedSubscription.payment_reference || refToSave,
         requestedAt: new Date().toISOString(),
-        approvedAt: isCard ? new Date().toISOString() : undefined,
-        quota: currentPlan.quota,
+        approvedAt: isActive ? new Date().toISOString() : undefined,
+        quota: Number(confirmedSubscription.max_quota ?? currentPlan.quota),
         usedQuota: u.subscription?.usedQuota || 0,
-        renewsOn: renewsDateStr,
+        renewsOn: confirmedSubscription.expires_at
+          ? new Date(confirmedSubscription.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+          : 'Pending Admin Approval',
       };
 
       const all = getAllRegisteredUsers();
@@ -697,10 +715,12 @@ export default function SubscriptionPage() {
       setActiveUserState({ ...u });
       window.dispatchEvent(new Event('safarpk_auth_state_changed'));
       window.dispatchEvent(new Event('safarpk_ledger_updated'));
-    } catch {}
+    } catch (error) {
+      console.error('Subscription was saved but the local display cache could not be updated:', error);
+    }
 
     setIsSubmitting(false);
-    setSuccessType(isCard ? 'paid' : 'pending');
+    setSuccessType(isActive ? 'paid' : 'pending');
     setIsSuccess(true);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1216,14 +1236,10 @@ export default function SubscriptionPage() {
               ))}
               <button
                 type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`flex-1 min-w-[130px] p-3 rounded-xl border text-center text-xs font-bold transition cursor-pointer ${
-                  paymentMethod === 'card'
-                    ? 'border-[#0B6B4F] bg-[#E9F3EE] text-[#08513C]'
-                    : 'border-[#E4E7EC] bg-white text-[#344054]'
-                }`}
+                disabled
+                className="flex-1 min-w-[130px] p-3 rounded-xl border border-[#E4E7EC] bg-slate-100 text-slate-500 text-center text-xs font-bold cursor-not-allowed"
               >
-                Online Card / Gateways
+                Online Card / Gateways (Coming Soon)
               </button>
             </div>
 
@@ -1300,20 +1316,20 @@ export default function SubscriptionPage() {
                     paymentMethod === 'custom' && activeCustom
                       ? activeCustom.label
                       : paymentMethod === 'manual'
-                      ? `EasyPaisa (${livePaymentMethods?.easypaisaNumber || '0300-1234567'}) / JazzCash (${livePaymentMethods?.jazzcashNumber || '0301-7654321'})`
-                      : livePaymentMethods?.bankName || 'Meezan Bank Ltd';
+                      ? 'EasyPaisa / JazzCash'
+                      : livePaymentMethods?.bankName || 'Bank Transfer / Raast';
                   const accountIban =
                     paymentMethod === 'custom' && activeCustom
                       ? activeCustom.accountNumber
                       : paymentMethod === 'manual'
-                      ? `${livePaymentMethods?.easypaisaNumber || '0300-1234567'} | ${livePaymentMethods?.jazzcashNumber || '0301-7654321'}`
-                      : livePaymentMethods?.iban || livePaymentMethods?.accountNumber || 'PK82MEZN000102030405';
+                      ? [livePaymentMethods?.easypaisaNumber, livePaymentMethods?.jazzcashNumber].filter(Boolean).join(' | ') || 'Not configured. Contact support before paying.'
+                      : livePaymentMethods?.iban || livePaymentMethods?.accountNumber || 'Not configured. Contact support before paying.';
                   const accountTitle =
                     paymentMethod === 'custom' && activeCustom
-                      ? activeCustom.accountTitle || livePaymentMethods?.bankTitle || 'SafarPK Technologies (Pvt) Ltd'
+                      ? activeCustom.accountTitle || 'Not configured'
                       : paymentMethod === 'manual'
-                      ? livePaymentMethods?.easypaisaTitle || livePaymentMethods?.jazzcashTitle || 'SafarPK Subscriptions'
-                      : livePaymentMethods?.bankTitle || 'SafarPK Technologies (Pvt) Ltd';
+                      ? livePaymentMethods?.easypaisaTitle || livePaymentMethods?.jazzcashTitle || 'Not configured'
+                      : livePaymentMethods?.bankTitle || 'Not configured';
 
                   return (
                     <div className="p-4 rounded-2xl bg-[#F7F8FA] border border-[#EEF0F2] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -1353,33 +1369,29 @@ export default function SubscriptionPage() {
                 {/* Payment Slip Upload (Mandatory) */}
                 <div className="flex flex-col gap-1.5 text-xs font-semibold text-[#344054]">
                   <span className="flex items-center justify-between">
-                    <span>Upload Bank / Wallet Payment Slip <span className="text-rose-500">*</span></span>
-                    <span className="text-[10px] font-normal text-slate-400">JPG, PNG (Max 5MB)</span>
+                    <span>Upload Bank / Wallet Payment Slip (or enter a reference below)</span>
+                    <span className="text-[10px] font-normal text-slate-400">JPG, PNG, WebP (Max 5MB)</span>
                   </span>
 
                   <input
                     type="file"
                     id="sub-slip-upload"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isUploadingSlip}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      setSlipFileName(file.name);
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        const base64 = reader.result as string;
-                        setSlipPreview((prev) => (prev && prev.startsWith('https://') ? prev : base64));
-                        setIsAutoDetecting(true);
-                        setTimeout(() => {
-                          const randNum = Math.floor(1000000 + Math.random() * 9000000);
-                          const detected = paymentMethod === 'raast' ? `RAAST-${randNum}` : `JC-${randNum}`;
-                          setDetectedRef(detected);
-                          setTransactionRef(detected);
-                          setIsAutoDetecting(false);
-                        }, 400);
-                      };
-                      reader.readAsDataURL(file);
+                      e.target.value = '';
+                      setSlipPreview(null);
+                      setSlipFileName(null);
+                      setValidationError('');
+                      const fileError = getPaymentSlipError(file);
+                      if (fileError) {
+                        setValidationError(fileError);
+                        return;
+                      }
 
+                      setIsUploadingSlip(true);
                       try {
                         const fd = new FormData();
                         fd.append('file', file);
@@ -1391,10 +1403,17 @@ export default function SubscriptionPage() {
                           body: fd,
                         });
                         const upData = await upRes.json().catch(() => null);
-                        if (upRes.ok && upData?.success && (upData.secureUrl || upData.url)) {
-                          setSlipPreview(upData.secureUrl || upData.url);
+                        if (!upRes.ok || !upData?.success || !upData.secureUrl) {
+                          setValidationError(upData?.error || 'Payment slip upload failed. Please try again.');
+                          return;
                         }
-                      } catch {}
+                        setSlipPreview(upData.secureUrl);
+                        setSlipFileName(file.name);
+                      } catch {
+                        setValidationError('Network error while uploading the payment slip. Please try again.');
+                      } finally {
+                        setIsUploadingSlip(false);
+                      }
                     }}
                     className="hidden"
                   />
@@ -1428,7 +1447,7 @@ export default function SubscriptionPage() {
                     >
                       <Upload className="w-4 h-4 text-[#0B6B4F]" />
                       <span className="text-xs font-bold text-[#101828]">
-                        Tap to upload payment screenshot / transfer slip
+                        {isUploadingSlip ? 'Uploading payment slip...' : 'Tap to upload payment screenshot / transfer slip'}
                       </span>
                     </label>
                   )}
@@ -1436,12 +1455,7 @@ export default function SubscriptionPage() {
 
                 <label className="flex flex-col gap-1 text-xs font-semibold text-[#344054]">
                   <div className="flex items-center justify-between">
-                    <span>Transaction Reference ID <span className="text-slate-400 font-normal">(Auto-filled from slip)</span></span>
-                    {isAutoDetecting ? (
-                      <span className="text-[10px] text-amber-600 font-bold animate-pulse">Detecting from slip...</span>
-                    ) : detectedRef ? (
-                      <span className="text-[10px] text-emerald-700 font-bold">✨ Auto-detected</span>
-                    ) : null}
+                    <span>Transaction Reference ID <span className="text-slate-400 font-normal">(Optional if slip uploaded)</span></span>
                   </div>
                   <input
                     type="text"
@@ -1593,11 +1607,11 @@ export default function SubscriptionPage() {
             <div className="flex flex-col gap-2.5 pt-2">
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isUploadingSlip}
                 onClick={handleSubmitPayment}
                 className="w-full h-12 px-6 rounded-xl bg-[#0B6B4F] text-white font-heading font-black text-sm flex items-center justify-center gap-2 hover:bg-[#08513C] transition cursor-pointer shadow-md active:scale-[0.99] disabled:opacity-60"
               >
-                <span>{isSubmitting ? 'Submitting Payment...' : editingSubId ? 'Update Pending Request' : 'Activate Subscription Now'}</span>
+                <span>{isSubmitting ? 'Submitting Payment...' : editingSubId ? 'Update Pending Request' : 'Submit for Verification'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

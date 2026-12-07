@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNeonSqlClient } from '@/lib/db';
+import { publicPaymentMethods } from '@/lib/publicPaymentMethods';
 import {
   NO_STORE_HEADERS,
   jsonError,
@@ -167,7 +168,7 @@ export async function GET(req: NextRequest) {
         leads: rows,
         agents,
         plans,
-        paymentMethodsConfig: paymentSettings[0]?.value || null,
+        paymentMethodsConfig: paymentSettings[0]?.value ? publicPaymentMethods(paymentSettings[0].value) : null,
         viewerRole: session.role,
         viewerId: session.id,
         viewerName: session.name || session.email || 'Staff',

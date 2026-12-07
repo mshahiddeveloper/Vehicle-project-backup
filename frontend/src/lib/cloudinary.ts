@@ -299,16 +299,10 @@ export async function uploadToCloudinary(options: UploadOptions): Promise<Upload
     };
   }
 
-  const { cloudName, apiSecret } = getCloudinaryConfig();
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
   const cleanFilename = sanitizeUploadFilename(filename);
 
-  // Check if live credentials exist; if using placeholder / offline, return safe simulated asset
-  const isMockOrPlaceholder =
-    !apiSecret ||
-    apiSecret === 'your_cloudinary_api_secret_key' ||
-    process.env.NODE_ENV === 'test';
-
-  if (isMockOrPlaceholder) {
+  if (process.env.NODE_ENV === 'test') {
     const timestamp = Date.now();
     const safePublicId = `${folder}/${cleanFilename.replace(/\.[^/.]+$/, '')}_${timestamp}`;
     const generatedUrl = `https://res.cloudinary.com/${cloudName}/image/upload/f_auto,q_auto/${safePublicId}.webp`;
@@ -323,6 +317,19 @@ export async function uploadToCloudinary(options: UploadOptions): Promise<Upload
       width: 1200,
       height: 800,
       folder,
+    };
+  }
+
+  if (!apiKey || apiKey === '123456789012345' || !apiSecret || apiSecret === 'your_cloudinary_api_secret_key') {
+    return {
+      success: false,
+      url: '',
+      secureUrl: '',
+      publicId: '',
+      format: '',
+      bytes: buffer.length,
+      folder,
+      error: 'Cloudinary upload credentials are not configured.',
     };
   }
 
@@ -372,4 +379,3 @@ export async function uploadToCloudinary(options: UploadOptions): Promise<Upload
     uploadStream.end(buffer);
   });
 }
-

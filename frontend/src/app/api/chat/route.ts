@@ -305,7 +305,9 @@ export async function POST(req: NextRequest) {
       return jsonError('Conversation not found.', 404);
     }
 
+    const receiverKey = sanitizePlainText(msg.receiverId, 100) || 'other';
     const savedMessage = await sql`
+      WITH inserted AS (
       INSERT INTO chat_messages (
         id, conversation_id, sender_id, sender_name, sender_role,
         receiver_id, receiver_name, text, timestamp, time_str, read, ref, expires_at
@@ -325,23 +327,43 @@ export async function POST(req: NextRequest) {
         ${Number(msg.expiresAt || Date.now() + 7 * 86400000)}
       )
       ON CONFLICT (id) DO NOTHING
-      RETURNING id;
+      RETURNING id
+      ), updated AS (
+        UPDATE chat_conversations
+        SET
+          last_message_text = ${cleanText},
+          last_message_timestamp = ${ts},
+          unread_count_for = jsonb_set(
+            COALESCE(unread_count_for, '{}'::jsonb),
+            ARRAY[${receiverKey}],
+            to_jsonb(COALESCE((unread_count_for->>${receiverKey})::int, 0) + 1)
+          ),
+          updated_at = NOW()
+        WHERE id = ${convId} AND EXISTS (SELECT 1 FROM inserted)
+        RETURNING id
+      )
+      SELECT id FROM inserted;
     `;
 
-    const receiverKey = sanitizePlainText(msg.receiverId, 100) || 'other';
-    await sql`
-      UPDATE chat_conversations
-      SET
-        last_message_text = ${cleanText},
-        last_message_timestamp = ${ts},
-        unread_count_for = jsonb_set(
-          COALESCE(unread_count_for, '{}'::jsonb),
-          ARRAY[${receiverKey}],
-          to_jsonb(COALESCE((unread_count_for->>${receiverKey})::int, 0) + 1)
-        ),
-        updated_at = NOW()
-      WHERE id = ${convId};
-    `;
+    if (savedMessage.length === 0) {
+      const existingMessage = await sql`
+        SELECT conversation_id, sender_id, receiver_id, text
+        FROM chat_messages
+        WHERE id = ${msgId}
+        LIMIT 1;
+      `;
+      const original = existingMessage[0];
+      if (
+        !original ||
+        original.conversation_id !== convId ||
+        original.sender_id !== session.id ||
+        original.receiver_id !== sanitizePlainText(msg.receiverId, 100) ||
+        original.text !== cleanText
+      ) {
+        return jsonError('Message ID is already in use.', 409);
+      }
+      return NextResponse.json({ success: true, id: msgId }, { headers: NO_STORE_HEADERS });
+    }
 
     const recipientId = sanitizePlainText(msg.receiverId, 100);
     const participantRows = await sql`

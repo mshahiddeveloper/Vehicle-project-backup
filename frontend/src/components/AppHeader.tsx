@@ -358,9 +358,9 @@ export function AppHeader({
         className="sticky top-0 z-[1000] bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs font-sans transition-all"
       >
       {/* ========================================================================= */}
-      {/* 1. DESKTOP HEADER (Screens md and above)                                 */}
+      {/* 1. DESKTOP HEADER                                                        */}
       {/* ========================================================================= */}
-      <div className="hidden md:flex w-full max-w-[1360px] mx-auto px-3 lg:px-6 h-16 items-center justify-between gap-2">
+      <div className="hidden xl:flex w-full max-w-[1360px] mx-auto px-3 lg:px-6 h-16 items-center justify-between gap-2">
         {/* Brand Logo & Desktop Nav Links */}
         <div className="flex items-center gap-3 lg:gap-6 xl:gap-8 shrink-0">
           <Link href="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 group">
@@ -433,7 +433,7 @@ export function AppHeader({
               title="Select Operating Country"
             >
               <Globe className="w-3.5 h-3.5 text-[#0B6B4F] shrink-0" />
-              <span className="hidden lg:inline font-semibold">
+              <span className="hidden 2xl:inline font-semibold">
                 {selectedCountry.name}
               </span>
               <span className="font-extrabold text-[11px] sm:text-xs text-slate-800 shrink-0">
@@ -695,7 +695,7 @@ export function AppHeader({
       {/* ========================================================================= */}
       {/* 2. MOBILE HEADER (Clean 3-Lines Icon Left, Logo Center, Account Right)    */}
       {/* ========================================================================= */}
-      <div className="flex md:hidden h-15 items-center justify-between px-3 w-full">
+      <div className="flex xl:hidden h-15 items-center justify-between px-3 w-full">
         {/* Left: 3-lines Menu Icon Button */}
         <button
           type="button"
@@ -1021,7 +1021,7 @@ export function MobileNavigationDrawer({
   };
 
   return createPortal(
-    <div className={`md:hidden ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+    <div className={`xl:hidden ${open ? 'pointer-events-auto' : 'pointer-events-none'}`}>
       {/* Dark Backdrop Overlay */}
       <div
         className={`fixed inset-0 bg-black/60 backdrop-blur-xs z-[99998] transition-opacity duration-300 ease-in-out ${

@@ -170,6 +170,28 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
       expect(res.folder).toBe('safarpk/vehicles');
     });
 
+    it('does not simulate successful uploads outside the test environment when credentials are missing', async () => {
+      const keys = ['NODE_ENV', 'CLOUDINARY_URL', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME'] as const;
+      const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+      try {
+        for (const key of keys) delete process.env[key];
+        vi.stubEnv('NODE_ENV', 'development');
+        const res = await uploadToCloudinary({
+          buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]),
+          folder: 'safarpk/vehicles',
+          filename: 'test.jpg',
+        });
+        expect(res.success).toBe(false);
+        expect(res.secureUrl).toBe('');
+        expect(res.error).toContain('not configured');
+      } finally {
+        for (const key of keys) {
+          if (previous[key] === undefined) delete process.env[key];
+          else process.env[key] = previous[key];
+        }
+      }
+    });
+
     it('rejects buffer exceeding 5MB cap', async () => {
       // 5MB + 1 byte
       const largeBuffer = Buffer.alloc(MAX_UPLOAD_SIZE_BYTES + 1);
@@ -403,4 +425,3 @@ describe('SafarPK Cloudinary & Neon Production Architecture Suite', () => {
     });
   });
 });
-

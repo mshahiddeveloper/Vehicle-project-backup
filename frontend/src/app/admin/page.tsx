@@ -138,12 +138,9 @@ import {
 } from '@/data/activityTracker';
 import { normalizeWhatsAppPhone } from '@/data/chatEngine';
 import {
-  getInternationalInquiries,
-  getAdminContactEmail,
-  setAdminContactEmail,
-  updateInternationalInquiryStatus,
   InternationalInquiry,
 } from '@/data/countries';
+import { fetchPartnerInquiries, setPartnerInquiryStatus } from '@/lib/partnerInquiries';
 
 export default function SuperAdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<
@@ -292,32 +289,33 @@ export default function SuperAdminDashboardPage() {
 
   // International Expansion & Partner Pre-Registrations
   const [intlInquiries, setIntlInquiries] = useState<InternationalInquiry[]>([]);
-  const [adminContactEmailInput, setAdminContactEmailInput] = useState('');
-  const [emailSaveNotice, setEmailSaveNotice] = useState<string | null>(null);
+  const [intlError, setIntlError] = useState('');
+  const [intlLoading, setIntlLoading] = useState(false);
+  const [intlUpdating, setIntlUpdating] = useState<string | null>(null);
 
   useEffect(() => {
-    setIntlInquiries(getInternationalInquiries());
-    setAdminContactEmailInput(getAdminContactEmail());
+    if (activeTab !== 'countries') return;
+    let active = true;
+    setIntlLoading(true);
+    setIntlError('');
+    fetchPartnerInquiries()
+      .then((items) => { if (active) setIntlInquiries(items); })
+      .catch((err) => { if (active) setIntlError(err.message || 'Failed to load inquiries.'); })
+      .finally(() => { if (active) setIntlLoading(false); });
+    return () => { active = false; };
+  }, [activeTab]);
 
-    const handleInquiryChange = () => setIntlInquiries(getInternationalInquiries());
-    window.addEventListener('safarpk_intl_inquiry_added', handleInquiryChange);
-    window.addEventListener('safarpk_intl_inquiry_updated', handleInquiryChange);
-    return () => {
-      window.removeEventListener('safarpk_intl_inquiry_added', handleInquiryChange);
-      window.removeEventListener('safarpk_intl_inquiry_updated', handleInquiryChange);
-    };
-  }, []);
-
-  const handleSaveAdminContactEmail = () => {
-    if (!adminContactEmailInput.trim()) return;
-    setAdminContactEmail(adminContactEmailInput.trim());
-    setEmailSaveNotice('Global partner receiving email saved successfully!');
-    setTimeout(() => setEmailSaveNotice(null), 4000);
-  };
-
-  const handleUpdateInquiryStatus = (id: string, status: InternationalInquiry['status']) => {
-    updateInternationalInquiryStatus(id, status);
-    setIntlInquiries(getInternationalInquiries());
+  const handleUpdateInquiryStatus = async (id: string, status: InternationalInquiry['status']) => {
+    setIntlUpdating(id);
+    setIntlError('');
+    try {
+      await setPartnerInquiryStatus(id, status);
+      setIntlInquiries((items) => items.map((item) => item.id === id ? { ...item, status } : item));
+    } catch (err) {
+      setIntlError(err instanceof Error ? err.message : 'Failed to update inquiry.');
+    } finally {
+      setIntlUpdating(null);
+    }
   };
 
   const handleExtendPlan = async (user: any, days: number, reason: string) => {
@@ -1046,8 +1044,6 @@ export default function SuperAdminDashboardPage() {
         const savedPolicies = localStorage.getItem('safarpk_platform_policies');
         if (savedPolicies) setPolicies(JSON.parse(savedPolicies));
 
-        const savedMethods = localStorage.getItem('safarpk_admin_payment_methods');
-        if (savedMethods) setPaymentMethodsForm(JSON.parse(savedMethods));
       } catch (e) {
         // use defaults
       }
@@ -1578,15 +1574,15 @@ export default function SuperAdminDashboardPage() {
       onlineCards: { enabled: boolean; providerName: string; publicKey: string; secretKey: string; scriptUrl: string };
     };
   }>({
-    bankTitle: 'SafarPK Technologies (Pvt) Ltd',
-    bankName: 'Meezan Bank Limited',
-    accountNumber: '0201010892014',
-    iban: 'PK36MEZN0002010108920141',
-    easypaisaTitle: 'SafarPK Subscriptions',
-    easypaisaNumber: '0300 0000001',
-    jazzcashTitle: 'SafarPK Subscriptions',
-    jazzcashNumber: '0301 0000001',
-    raastId: '03000000001',
+    bankTitle: '',
+    bankName: '',
+    accountNumber: '',
+    iban: '',
+    easypaisaTitle: '',
+    easypaisaNumber: '',
+    jazzcashTitle: '',
+    jazzcashNumber: '',
+    raastId: '',
     customMethods: [],
     onlineGateways: {
       easypaisaDirect: { enabled: false, merchantId: '', secretKey: '', scriptUrl: '' },
@@ -1597,20 +1593,18 @@ export default function SuperAdminDashboardPage() {
 
   const handleSavePaymentMethods = async () => {
     setSavingPaymentMethods(true);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('safarpk_admin_payment_methods', JSON.stringify(paymentMethodsForm));
-    }
     try {
+      const { onlineGateways: _onlineGateways, ...manualMethods } = paymentMethodsForm;
       const res = await fetch('/api/settings', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentMethods: paymentMethodsForm }),
+        body: JSON.stringify({ paymentMethods: manualMethods }),
       });
       if (res.ok) {
-        setAdminNotice('✅ Receiving Accounts, Custom Methods & Online Gateways saved to Neon DB!');
+        setAdminNotice('✅ Receiving accounts and custom payment methods saved.');
       } else {
-        setAdminNotice('⚠️ Saved locally, but Neon DB sync returned an error.');
+        setAdminNotice('⚠️ Payment methods could not be saved. Please try again.');
       }
     } catch {
       setAdminNotice('⚠️ Network error saving payment methods to Neon DB.');
@@ -5927,10 +5921,10 @@ export default function SuperAdminDashboardPage() {
                   <div>
                     <h5 className="font-extrabold text-xs text-white">Online Payment Gateways (EasyPaisa, JazzCash &amp; Visa/Mastercard)</h5>
                     <p className="text-[11px] text-slate-400">
-                      Configure merchant credentials &amp; checkout script/endpoint URLs for instant online card &amp; wallet payments.
+                      Not integrated yet. Do not enter credentials here; a future integration must use server-side secrets.
                     </p>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <fieldset disabled className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs opacity-50">
                     <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-emerald-300">EasyPaisa Online API</span>
@@ -6125,7 +6119,7 @@ export default function SuperAdminDashboardPage() {
                         className="w-full p-1.5 bg-slate-950 border border-slate-700 rounded-lg text-sky-300 font-mono"
                       />
                     </div>
-                  </div>
+                  </fieldset>
                 </div>
               </div>
               )}
@@ -7589,47 +7583,6 @@ export default function SuperAdminDashboardPage() {
           {/* ========================================================================= */}
           {activeTab === 'countries' && (
             <div className="bg-slate-900/80 rounded-3xl border border-slate-800 p-6 space-y-6 shadow-xl text-xs">
-              {/* International Destination Email Configuration */}
-              <div className="p-5 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950/40 rounded-2xl border border-emerald-900/40 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <Mail className="w-4 h-4 text-emerald-400" />
-                      <span>International Fleet Pre-Registration Destination Email</span>
-                    </span>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      When vehicle owners or fleet operators pre-register in Germany, UAE, UK, Saudi Arabia, etc., the system routes inquiries to this email and opens pre-filled email drafts addressed here.
-                    </p>
-                  </div>
-                  {emailSaveNotice && (
-                    <span className="text-[11px] font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-700 px-3 py-1 rounded-full animate-in fade-in">
-                      ✓ {emailSaveNotice}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
-                  <div className="relative flex-1 w-full">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                    <input
-                      type="email"
-                      value={adminContactEmailInput}
-                      onChange={(e) => setAdminContactEmailInput(e.target.value)}
-                      placeholder="support@safarpk.com"
-                      className="w-full h-10 pl-9 pr-3 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSaveAdminContactEmail}
-                    className="w-full sm:w-auto h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>Save Operations Email</span>
-                  </button>
-                </div>
-              </div>
-
               {/* International Inquiries Table */}
               <div className="p-5 bg-slate-950 rounded-2xl border border-slate-800 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
@@ -7640,7 +7593,7 @@ export default function SuperAdminDashboardPage() {
                         Global Partner Pre-Registrations & Inquiries ({intlInquiries.length})
                       </h4>
                       <p className="text-[11px] text-slate-400">
-                        Live capture of international vehicle owners & fleet companies awaiting onboarding.
+                        Latest 200 international inquiries. Reopen this tab to refresh.
                       </p>
                     </div>
                   </div>
@@ -7651,9 +7604,12 @@ export default function SuperAdminDashboardPage() {
                   </div>
                 </div>
 
-                {intlInquiries.length === 0 ? (
+                {intlError && <p role="alert" className="text-red-400">{intlError}</p>}
+                {intlLoading ? (
+                  <div className="py-8 text-center text-slate-500">Loading inquiries…</div>
+                ) : intlInquiries.length === 0 && !intlError ? (
                   <div className="py-8 text-center text-slate-500">
-                    No international inquiries yet. Pre-registrations from Germany, UAE, UK, etc. will appear here in real time.
+                    No international inquiries yet.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -7670,7 +7626,7 @@ export default function SuperAdminDashboardPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 font-medium">
                         {intlInquiries.map((inq) => {
-                          const cleanPhone = normalizeWhatsAppPhone(inq.phone);
+                          const cleanPhone = normalizeWhatsAppPhone(inq.phone || '');
                           return (
                             <tr key={inq.id} className="hover:bg-slate-900/50 transition">
                               <td className="py-3 px-3">
@@ -7685,8 +7641,8 @@ export default function SuperAdminDashboardPage() {
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 block w-fit mb-1">
                                   {inq.serviceType}
                                 </span>
-                                <p className="text-slate-300 text-[11px] truncate">{inq.fleetDetails}</p>
-                                {inq.notes && <p className="text-slate-500 text-[10px] italic truncate mt-0.5">"{inq.notes}"</p>}
+                                <p className="text-slate-300 text-[11px] whitespace-pre-wrap break-words">{inq.fleetDetails}</p>
+                                {inq.notes && <p className="text-slate-500 text-[10px] whitespace-pre-wrap break-words mt-0.5">{inq.notes}</p>}
                               </td>
                               <td className="py-3 px-3 font-mono text-[11px]">
                                 <p className="text-emerald-400 font-bold">{inq.phone}</p>
@@ -7704,7 +7660,7 @@ export default function SuperAdminDashboardPage() {
                               </td>
                               <td className="py-3 px-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  <a
+                                  {cleanPhone && <a
                                     href={`https://wa.me/${cleanPhone}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
@@ -7712,21 +7668,22 @@ export default function SuperAdminDashboardPage() {
                                     title="Direct WhatsApp"
                                   >
                                     WhatsApp
-                                  </a>
-                                  <a
+                                  </a>}
+                                  {inq.email && <a
                                     href={`mailto:${inq.email}?subject=${encodeURIComponent(`Safar Partnership - ${inq.countryName} Launch`)}`}
                                     className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-[10px] border border-slate-700 transition"
                                     title="Email Partner"
                                   >
                                     Email
-                                  </a>
-                                  {inq.status !== 'ONBOARDED' && (
+                                  </a>}
+                                  {(inq.status === 'NEW' || inq.status === 'CONTACTED') && (
                                     <button
                                       type="button"
-                                      onClick={() => handleUpdateInquiryStatus(inq.id, inq.status === 'NEW' ? 'CONTACTED' : 'ONBOARDED')}
+                                      disabled={intlUpdating !== null}
+                                      onClick={() => handleUpdateInquiryStatus(inq.id, inq.status === 'NEW' ? 'CONTACTED' : 'PARTNERED')}
                                       className="px-2 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 font-bold text-[10px] border border-rose-800 transition cursor-pointer"
                                     >
-                                      {inq.status === 'NEW' ? 'Mark Contacted' : 'Mark Onboarded'}
+                                      {intlUpdating === inq.id ? 'Saving…' : inq.status === 'NEW' ? 'Mark Contacted' : 'Mark Partnered'}
                                     </button>
                                   )}
                                 </div>

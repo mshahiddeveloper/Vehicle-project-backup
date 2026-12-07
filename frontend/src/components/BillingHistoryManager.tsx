@@ -34,12 +34,8 @@ import {
 import {
   SubscriptionPaymentRecord,
   getAllSubscriptionPayments,
-  recordSubscriptionPayment,
   getActiveUser,
-  setActiveUser,
   RegisteredUser,
-  getAllRegisteredUsers,
-  saveAllRegisteredUsers,
   syncSubscriptionExpiries,
   UserRole,
 } from '@/data/userAuth';
@@ -73,13 +69,11 @@ export function BillingHistoryManager({
   // Renewal form state
   const [paymentChannel, setPaymentChannel] = useState<'RAAST' | 'MEEZAN' | 'JAZZCASH' | 'EASYPAISA' | 'CARD'>('RAAST');
   const [transactionRef, setTransactionRef] = useState('');
-  const [detectedRef, setDetectedRef] = useState<string | null>(null);
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
   const [slipFileName, setSlipFileName] = useState<string | null>(null);
-  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null);
-  const [renewNotice, setRenewNotice] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [renewNotice] = useState<string | null>(null);
+  const [isSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Refresh user and ledger
@@ -272,7 +266,6 @@ export function BillingHistoryManager({
     }
   };
 
-  // Payment Slip Upload with Instant Auto-Extract Simulation
   const handleSlipFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -282,28 +275,6 @@ export function BillingHistoryManager({
     reader.onload = () => {
       const base64 = reader.result as string;
       setSlipPreview(base64);
-      setIsAutoDetecting(true);
-
-      // Intelligent slip analysis simulation: Detects realistic Transaction Reference
-      setTimeout(() => {
-        const randNum = Math.floor(1000000 + Math.random() * 9000000);
-        let extractedRef = '';
-        if (paymentChannel === 'RAAST') {
-          extractedRef = `RAAST-${randNum}`;
-        } else if (paymentChannel === 'MEEZAN') {
-          extractedRef = `MEZN-${randNum}`;
-        } else if (paymentChannel === 'JAZZCASH') {
-          extractedRef = `JC-${randNum}`;
-        } else if (paymentChannel === 'EASYPAISA') {
-          extractedRef = `EP-${randNum}`;
-        } else {
-          extractedRef = `ONLINE-TRX-${randNum}`;
-        }
-
-        setDetectedRef(extractedRef);
-        setTransactionRef(extractedRef);
-        setIsAutoDetecting(false);
-      }, 500);
     };
     reader.readAsDataURL(file);
   };
@@ -316,144 +287,9 @@ export function BillingHistoryManager({
     }
   };
 
-  const handleRenewSubmit = async (e: React.FormEvent) => {
+  const handleRenewSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-
-    // Check mandatory slip upload for manual channels
-    if (paymentChannel !== 'CARD' && !slipPreview && !transactionRef.trim()) {
-      alert('Please upload your payment screenshot/deposit slip (required for bank and wallet transfers).');
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    const planAmount = currentUser?.subscription?.amountPaid || 12000;
-    const modeLabel =
-      paymentChannel === 'RAAST'
-        ? 'Raast Instant Transfer'
-        : paymentChannel === 'MEEZAN'
-        ? 'Meezan Bank Transfer'
-        : paymentChannel === 'JAZZCASH'
-        ? 'JazzCash Direct'
-        : paymentChannel === 'EASYPAISA'
-        ? 'EasyPaisa Direct'
-        : 'Online Debit/Credit Card';
-
-    const refToSave =
-      transactionRef.trim().toUpperCase() ||
-      detectedRef ||
-      `DEP-${Date.now().toString().slice(-7)}`;
-
-    // For manual transfer: status is PENDING awaiting Super Admin or Agent approval!
-    const isInstantCard = paymentChannel === 'CARD';
-    const newStatus: 'CONFIRMED' | 'PENDING' = isInstantCard ? 'CONFIRMED' : 'PENDING';
-
-    // Persist renewal/subscription request to Neon PostgreSQL database
-    try {
-      const apiRes = await fetch('/api/subscriptions', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planId: currentUser?.subscription?.planId || 'p-standard',
-          planName: activePlanName,
-          paymentMode: modeLabel,
-          paymentReference: refToSave,
-          paymentSlipUrl: slipPreview || undefined,
-        }),
-      });
-      const apiData = await apiRes.json().catch(() => null);
-      if (!apiRes.ok || !apiData?.success) {
-        alert(apiData?.error || `Could not save renewal to server (${apiRes.status}). Please sign in again and retry.`);
-        return;
-      }
-    } catch (err: any) {
-      alert(err?.message || 'Network error while saving renewal. Please try again.');
-      return;
-    }
-
-    const record = recordSubscriptionPayment({
-      userId: currentUser?.id || 'usr-lister-self',
-      userName: currentUser?.name || businessName || 'Salman Rent a Car',
-      businessName: businessName || currentUser?.businessName || 'Salman Rent a Car & Tours',
-      phone: currentUser?.phone || '+92 300 1234567',
-      role: accountRole,
-      planId: currentUser?.subscription?.planId || 'p-standard',
-      planName: activePlanName,
-      amountPaid: planAmount,
-      currency: 'PKR',
-      symbol: 'Rs',
-      paymentMode: modeLabel,
-      paymentRef: refToSave,
-      status: newStatus,
-      recordedBy: isInstantCard ? 'Online Gateway' : 'Vendor Self-Renewal',
-      slipUrl: slipPreview || undefined,
-      notes: isInstantCard
-        ? `Instant Card payment confirmed via sandbox gateway.`
-        : `Manual deposit slip submitted via ${modeLabel}. Proof attached. Awaiting Super Admin or Agent verification.`,
-    });
-
-    // Update user's account in storage so status is PENDING_APPROVAL and listings don't go live prematurely
-    if (currentUser) {
-      const all = getAllRegisteredUsers();
-      const updatedUser = { ...currentUser };
-
-      if (isInstantCard) {
-        updatedUser.subscription = {
-          ...(updatedUser.subscription || {
-            planId: 'p-standard',
-            planName: activePlanName,
-            targetRole: accountRole,
-            amountPaid: planAmount,
-            currency: 'PKR',
-            symbol: 'Rs',
-            quota: 15,
-            usedQuota: 0,
-            renewsOn: nextRenewalDate,
-          }),
-          status: 'ACTIVE',
-          paymentRef: refToSave,
-          approvedAt: new Date().toISOString(),
-        };
-      } else {
-        updatedUser.subscription = {
-          ...(updatedUser.subscription || {
-            planId: 'p-standard',
-            planName: activePlanName,
-            targetRole: accountRole,
-            amountPaid: planAmount,
-            currency: 'PKR',
-            symbol: 'Rs',
-            quota: 15,
-            usedQuota: 0,
-            renewsOn: nextRenewalDate,
-          }),
-          status: 'PENDING_APPROVAL',
-          paymentRef: refToSave,
-          requestedAt: new Date().toISOString(),
-        };
-      }
-
-      saveAllRegisteredUsers(all.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
-      setActiveUser(updatedUser);
-      setCurrentUser(updatedUser);
-    }
-
-    if (isInstantCard) {
-      setRenewNotice('Payment successfully processed! Your subscription is ACTIVE.');
-    } else {
-      setRenewNotice(
-        'Payment slip submitted successfully! Status: PENDING VERIFICATION. Super Admin or City Agent will verify and activate your quota shortly.'
-      );
-    }
-
-    setIsSubmitting(false);
-
-    setTimeout(() => {
-      setShowRenewModal(false);
-      setRenewNotice(null);
-      refreshData();
-    }, 2000);
+    openPaymentModal();
   };
 
   return (
@@ -1393,7 +1229,6 @@ export function BillingHistoryManager({
                     onClick={() => {
                       setPaymentChannel(item.id as any);
                       setTransactionRef('');
-                      setDetectedRef(null);
                     }}
                     className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                       paymentChannel === item.id
@@ -1528,7 +1363,6 @@ export function BillingHistoryManager({
                         onClick={() => {
                           setSlipPreview(null);
                           setSlipFileName(null);
-                          setDetectedRef(null);
                         }}
                         className="p-1 text-slate-400 hover:text-rose-600 transition"
                       >
@@ -1554,23 +1388,12 @@ export function BillingHistoryManager({
                 )}
               </div>
 
-              {/* Transaction ID Input (Auto-filled from receipt image, editable) */}
+              {/* Transaction ID Input */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-700">
                     Transaction Reference ID / TID <span className="text-slate-400 font-normal">(Optional if slip uploaded)</span>
                   </label>
-                  {isAutoDetecting ? (
-                    <span className="text-[10px] text-amber-600 font-bold flex items-center gap-1 animate-pulse">
-                      <RefreshCw className="w-3 h-3 animate-spin" />
-                      <span>Reading slip...</span>
-                    </span>
-                  ) : detectedRef ? (
-                    <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
-                      <Sparkles className="w-2.5 h-2.5" />
-                      <span>✨ Auto-detected from slip</span>
-                    </span>
-                  ) : null}
                 </div>
 
                 <input
@@ -1581,7 +1404,7 @@ export function BillingHistoryManager({
                   className="w-full h-11 px-3 border border-slate-200 rounded-xl text-xs font-mono font-bold bg-white outline-none focus:border-emerald-600 shadow-2xs"
                 />
                 <span className="text-[10px] text-slate-400 block mt-1">
-                  If you upload the slip, the system auto-detects your confirmation reference. You can edit if needed.
+                  Enter the transaction reference from your bank or wallet receipt.
                 </span>
               </div>
 

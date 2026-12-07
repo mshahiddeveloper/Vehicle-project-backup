@@ -4,6 +4,7 @@ import { logAuditEvent } from '@/lib/auditLogServer';
 import { DEFAULT_PARTNER_CITY_POLICY, PartnerCityPolicy } from '@/data/countries';
 import { DEFAULT_LISTING_MODERATION_POLICY, ListingModerationPolicy } from '@/lib/listingModeration';
 import { getClientIp } from '@/lib/rateLimit';
+import { isManualPaymentMethodsInput, publicPaymentMethods } from '@/lib/publicPaymentMethods';
 import {
   NO_STORE_HEADERS,
   jsonError,
@@ -101,7 +102,7 @@ export async function GET() {
       } else if (r.key === 'category_promo_policies') {
         extraSettings.categoryPromoPolicies = r.value;
       } else if (r.key === 'payment_methods') {
-        extraSettings.paymentMethods = r.value;
+        extraSettings.paymentMethods = publicPaymentMethods(r.value);
       } else if (r.key === 'listing_moderation_policy' && r.value) {
         memorySettingsCache.listingModerationPolicy = {
           autoApprovePaidSubscribers: Boolean(r.value.autoApprovePaidSubscribers),
@@ -151,6 +152,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return jsonError('Invalid JSON payload.', 400);
+    }
+    if (body.paymentMethods !== undefined && !isManualPaymentMethodsInput(body.paymentMethods)) {
+      return jsonError('Only manual receiving account details can be saved here. Gateway credentials must not be submitted.', 400);
     }
 
     const nowIso = new Date().toISOString();
@@ -346,8 +350,10 @@ export async function POST(req: NextRequest) {
       didMutate = true;
       await sql`
         INSERT INTO system_settings (key, value, updated_at)
-        VALUES ('payment_methods', ${JSON.stringify(body.paymentMethods)}::jsonb, NOW())
-        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+        VALUES ('payment_methods', ${JSON.stringify(publicPaymentMethods(body.paymentMethods))}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET
+          value = COALESCE(system_settings.value, '{}'::jsonb) || EXCLUDED.value,
+          updated_at = NOW();
       `;
     }
 

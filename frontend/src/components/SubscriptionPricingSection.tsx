@@ -28,11 +28,9 @@ import {
   getAvailablePromosForCountry,
   getLocalizedPlanPricing,
   validatePromoCode,
-  incrementPromoUsage,
 } from '@/data/promoCodes';
 import {
   getActiveUser,
-  submitSubscriptionPayment,
   RegisteredUser,
 } from '@/data/userAuth';
 
@@ -201,55 +199,9 @@ export function SubscriptionPricingSection({
   const totalSaved = Math.max(0, wasPrice - finalPayable);
   const totalSavingsPercentage = wasPrice > 0 ? Math.round((totalSaved / wasPrice) * 100) : 0;
 
-  // Confirm Payment Submission
   const handleConfirmSubscription = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!transactionRef.trim() && !paymentSlipUploaded) {
-      alert('Please enter a transaction ID or attach payment proof.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    setTimeout(() => {
-      if (appliedPromo?.promo) {
-        incrementPromoUsage(appliedPromo.promo.code);
-      }
-
-      const user = getActiveUser();
-      if (user) {
-        submitSubscriptionPayment(
-          user.id,
-          currentPlan,
-          finalPayable,
-          pricing.currency,
-          pricing.symbol,
-          transactionRef,
-          '/bank-slip-sample.jpg',
-          appliedPromo?.promo?.code
-        );
-      }
-
-      setActiveSubscription({
-        planName: currentPlan.name,
-        maxListings: currentPlan.maxListings,
-        amountPaid: finalPayable,
-        symbol: pricing.symbol,
-        currency: pricing.currency,
-        renewsOn: 'Pending Super Admin Approval',
-        status: 'PENDING_APPROVAL',
-      });
-
-      setIsSubmitting(false);
-      setShowPaymentModal(false);
-      setSuccessNotice(
-        `🎉 Payment receipt submitted for "${currentPlan.name}"! Super Admin is verifying your payment proof. Once approved, your ${currentPlan.maxListings} listings quota will go LIVE!`
-      );
-      if (onPlanSubscribed) {
-        onPlanSubscribed(currentPlan, finalPayable, appliedPromo?.promo?.code);
-      }
-
-      setTimeout(() => setSuccessNotice(null), 6000);
-    }, 1200);
+    window.location.href = '/subscription';
   };
 
   return (
@@ -652,12 +604,15 @@ export function SubscriptionPricingSection({
         <div className="pt-2">
           <button
             type="button"
-            onClick={() => setShowPaymentModal(true)}
+            onClick={() => { window.location.href = '/subscription'; }}
             className="w-full py-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold rounded-xl text-sm transition cursor-pointer shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2"
           >
-            <span>Proceed to Payment ({pricing.symbol} {finalPayable.toLocaleString()})</span>
+            <span>Continue to Subscription Page</span>
             <ArrowRight className="w-4 h-4" />
           </button>
+          <p className="mt-2 text-center text-xs text-emerald-100">
+            Select your package again on the subscription page and submit payment for verification.
+          </p>
         </div>
       </div>
 
@@ -814,4 +769,3 @@ export function SubscriptionPricingSection({
     </div>
   );
 }
-

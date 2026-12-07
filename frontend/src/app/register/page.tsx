@@ -45,6 +45,7 @@ import {
   getCountryCitiesList,
   resolveAllowedPartnerCities,
 } from '@/data/countries';
+import { OTHER_CITY, resolveRegistrationCity } from '@/lib/registrationCity';
 
 type SupportedLang = 'en' | 'ur' | 'ar' | 'de';
 type OperationalRole = 'CUSTOMER' | 'LISTER' | 'DRIVER' | 'PICK_DROP' | 'SHIFTING';
@@ -132,16 +133,14 @@ function RegisterForm() {
   const partnerAllowedCities = resolveAllowedPartnerCities(cityPolicy);
   const availableCitiesForRole = accountType === 'customer' ? customerCities : partnerAllowedCities;
 
-  // Keep selected city valid when switching between Customer and Partner or when policy loads
+  // Do not silently substitute a different city when the role or policy changes.
   useEffect(() => {
-    if (accountType === 'partner') {
-      if (!partnerAllowedCities.some((c) => c.toLowerCase() === city.toLowerCase())) {
-        setCity(partnerAllowedCities[0] || 'Karachi');
-      }
-    } else if (!city) {
-      setCity(customerCities[0] || 'Karachi');
-    }
-  }, [accountType, cityPolicy]);
+    if (city === OTHER_CITY && accountType === 'customer') return;
+    const cities = accountType === 'customer'
+      ? getCountryCitiesList(cityPolicy.activeCountry || 'PK')
+      : resolveAllowedPartnerCities(cityPolicy);
+    if (city && !cities.includes(city)) setCity('');
+  }, [accountType, cityPolicy, city]);
 
   // Debounced real-time database pre-check to prevent sending OTP to already registered phone numbers
   useEffect(() => {
@@ -319,6 +318,14 @@ function RegisterForm() {
       return;
     }
 
+    const registrationCity = resolveRegistrationCity(
+      city, customCustomerCity, activeRole === 'CUSTOMER', availableCitiesForRole
+    );
+    if (!registrationCity) {
+      setError('Please select or enter your city.');
+      return;
+    }
+
     if (!phone.trim()) {
       setError('Please enter your phone number.');
       return;
@@ -389,7 +396,7 @@ function RegisterForm() {
           password: password,
           role: mappedRole,
           providerSubtype,
-          city: (city === '__OTHER__' ? customCustomerCity.trim() : city.trim()) || 'Karachi',
+          city: registrationCity,
           businessName: businessName.trim() || undefined,
         }),
       });
@@ -419,7 +426,7 @@ function RegisterForm() {
         licenseLocked: false,
         kycStatus: 'UNVERIFIED',
         email: apiData.user?.email || email.trim() || undefined,
-        city: apiData.user?.city || city.trim() || 'Karachi',
+        city: apiData.user?.city || registrationCity,
         countryCode: 'PK',
         role: mappedRole,
         providerSubtype,
@@ -820,11 +827,13 @@ function RegisterForm() {
                   </span>
                   <select
                     required
-                    value={city === '__OTHER__' ? '__OTHER__' : (availableCitiesForRole.includes(city) ? city : availableCitiesForRole[0] || '')}
+                    value={city === OTHER_CITY && selectedRole === 'CUSTOMER'
+                      ? OTHER_CITY
+                      : availableCitiesForRole.includes(city) ? city : ''}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (val === '__OTHER__') {
-                        setCity('__OTHER__');
+                      if (val === OTHER_CITY) {
+                        setCity(OTHER_CITY);
                       } else {
                         setCity(val);
                         setCustomCustomerCity('');
@@ -832,16 +841,17 @@ function RegisterForm() {
                     }}
                     className="h-11 border border-[#D0D5DD] rounded-xl px-3 text-sm font-semibold outline-none focus:border-[#0B6B4F] bg-white"
                   >
+                    <option value="" disabled>Select a city</option>
                     {availableCitiesForRole.map((cName) => (
                       <option key={cName} value={cName}>
                         {cName}
                       </option>
                     ))}
                     {selectedRole === 'CUSTOMER' && (
-                      <option value="__OTHER__">Other City (Enter Manually)</option>
+                      <option value={OTHER_CITY}>Other City (Enter Manually)</option>
                     )}
                   </select>
-                  {selectedRole === 'CUSTOMER' && city === '__OTHER__' && (
+                  {selectedRole === 'CUSTOMER' && city === OTHER_CITY && (
                     <input
                       type="text"
                       required

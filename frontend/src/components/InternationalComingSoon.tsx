@@ -4,9 +4,8 @@ import React, { useState } from 'react';
 import {
   CountryInfo,
   CurrencyInfo,
-  saveInternationalInquiry,
-  getAdminContactEmail,
 } from '@/data/countries';
+import { submitPartnerInquiry } from '@/lib/partnerInquiries';
 import {
   Sparkles,
   Car,
@@ -36,61 +35,42 @@ export function InternationalComingSoon({
   const [phone, setPhone] = useState(country.dialCode ? `${country.dialCode} ` : '');
   const [email, setEmail] = useState('');
   const [city, setCity] = useState(country.cities[1] || country.defaultCity);
-  const [serviceType, setServiceType] = useState('Car Rental (Self-Drive or with Driver)');
+  const [otherCity, setOtherCity] = useState('');
+  const [serviceType, setServiceType] = useState('Car Rental (Self-Drive)');
   const [fleetDetails, setFleetDetails] = useState('');
   const [notes, setNotes] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const operatingCity = city === '__other__' ? otherCity.trim() : city.trim();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim() || !email.trim()) return;
-
+    if (submitting) return;
+    if (!fullName.trim() || !phone.trim() || !email.trim() || !operatingCity) {
+      setError('Please complete all required fields.');
+      return;
+    }
+    setError('');
     setSubmitting(true);
-
-    // 1. Save to persistent storage & dispatch event
-    const record = saveInternationalInquiry({
+    try {
+      await submitPartnerInquiry({
       name: fullName.trim(),
       phone: phone.trim(),
       email: email.trim(),
       countryCode: country.code,
       countryName: country.name,
-      city: city.trim(),
+      city: operatingCity,
       serviceType,
-      fleetDetails: fleetDetails.trim() || '1 Vehicle',
+      fleetDetails: fleetDetails.trim(),
       notes: notes.trim(),
-    });
-
-    // 2. Fetch Super Admin's configured receiving email
-    const targetAdminEmail = getAdminContactEmail();
-
-    // 3. Format pre-filled mailto
-    const subject = encodeURIComponent(`[Safar Partner] Pre-Registration for ${country.name} (${city}) - ${fullName}`);
-    const body = encodeURIComponent(
-      `Hello Safar Global Operations Team,\n\n` +
-      `I would like to pre-register my vehicle / fleet on the Safar marketplace in ${country.name}.\n\n` +
-      `--- PARTNER DETAILS ---\n` +
-      `Full Name: ${fullName}\n` +
-      `Country: ${country.name} (${country.code})\n` +
-      `City: ${city}\n` +
-      `Phone / WhatsApp: ${phone}\n` +
-      `Email: ${email}\n` +
-      `Service Type: ${serviceType}\n` +
-      `Fleet Details: ${fleetDetails || 'Not specified'}\n` +
-      `Additional Notes: ${notes || 'None'}\n\n` +
-      `Please contact me regarding onboarding and vehicle listing verification.\n\n` +
-      `Thank you,\n${fullName}`
-    );
-
-    const mailtoUrl = `mailto:${targetAdminEmail}?subject=${subject}&body=${body}`;
-
-    // Open user's email client
-    try {
-      window.location.href = mailtoUrl;
-    } catch (e) {}
-
-    setSubmitting(false);
-    setSubmitted(true);
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit your inquiry. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -182,7 +162,7 @@ export function InternationalComingSoon({
           </div>
 
           <div className="text-xs text-slate-400 border-t border-slate-100 pt-3">
-            Inquiries are sent directly to Safar Global Operations (<span className="font-mono text-slate-600">{getAdminContactEmail()}</span>).
+            Inquiries are saved for the Safar Global Operations team.
           </div>
         </div>
 
@@ -198,10 +178,10 @@ export function InternationalComingSoon({
               </h3>
               <p className="text-slate-600 text-sm max-w-md">
                 Thank you, <strong className="text-slate-900">{fullName}</strong>. Your partner pre-registration for{' '}
-                <strong className="text-slate-900">{city}, {country.name}</strong> has been forwarded to our Super Admin operations desk.
+                <strong className="text-slate-900">{operatingCity}, {country.name}</strong> has been received by our operations desk.
               </p>
               <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 max-w-md text-left">
-                ✉️ An email draft addressed to <strong className="font-mono">{getAdminContactEmail()}</strong> was generated for you. Our team will also reach out to your WhatsApp (<strong className="font-mono">{phone}</strong>) within 24 hours.
+                Our team can contact you using the details you provided.
               </div>
               <button
                 type="button"
@@ -233,6 +213,7 @@ export function InternationalComingSoon({
                     <input
                       type="text"
                       required
+                      maxLength={150}
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="e.g. Klaus Schmidt / Tariq Ali"
@@ -250,6 +231,7 @@ export function InternationalComingSoon({
                     <input
                       type="text"
                       required
+                      maxLength={40}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder={country.dialCode ? `${country.dialCode} 123456789` : '+1 234 567 8900'}
@@ -269,6 +251,7 @@ export function InternationalComingSoon({
                     <input
                       type="email"
                       required
+                      maxLength={150}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="host@example.com"
@@ -293,8 +276,20 @@ export function InternationalComingSoon({
                           {c}
                         </option>
                       ))}
-                    <option value="Other Regional City">Other City in {country.name}</option>
+                    <option value="__other__">Other City in {country.name}</option>
                   </select>
+                  {city === '__other__' && (
+                    <input
+                      aria-label="Other city"
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={otherCity}
+                      onChange={(e) => setOtherCity(e.target.value)}
+                      placeholder="Enter your city"
+                      className="w-full h-10 px-3 mt-2 text-xs bg-white border border-slate-200 rounded-xl"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -322,6 +317,7 @@ export function InternationalComingSoon({
                   </label>
                   <input
                     type="text"
+                    maxLength={2000}
                     value={fleetDetails}
                     onChange={(e) => setFleetDetails(e.target.value)}
                     placeholder="e.g. 2 Mercedes C-Class, 1 Van"
@@ -336,6 +332,7 @@ export function InternationalComingSoon({
                 </label>
                 <textarea
                   rows={2}
+                  maxLength={2000}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Tell us about your fleet availability, airport service, or special inquiries..."
@@ -343,6 +340,7 @@ export function InternationalComingSoon({
                 />
               </div>
 
+              {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
               <button
                 type="submit"
                 disabled={submitting}
@@ -353,7 +351,7 @@ export function InternationalComingSoon({
               </button>
 
               <p className="text-[11px] text-slate-400 text-center">
-                Submitting records your inquiry in our admin portal and opens your email client pre-addressed to <strong className="text-slate-600 font-mono">{getAdminContactEmail()}</strong>.
+                Submitting sends your inquiry securely to our operations team.
               </p>
             </form>
           )}
@@ -362,4 +360,3 @@ export function InternationalComingSoon({
     </div>
   );
 }
-
