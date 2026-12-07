@@ -196,8 +196,16 @@ npm run dev
 
 The application will be live at `http://localhost:3000`.
 
+### Vercel deployment
+
+The root `vercel.json` routes traffic to the frontend and NestJS backend services.
+For the production environment, configure `DATABASE_URL`, `SESSION_SECRET`,
+`JWT_SECRET`, and `CLOUDINARY_URL` as secrets. The backend also requires
+`NODE_OPTIONS=--experimental-require-module` on Vercel so its CommonJS
+dependencies can load NestJS ESM packages. Deployments must be rebuilt after
+changing environment variables.
+
 ---
 
 ## 🔒 License & Copyright
 Proprietary software. All rights reserved. Designed and developed for **SafarPK Mobility Systems**.
-

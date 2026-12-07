@@ -11,4 +11,7 @@ async function bootstrap() {
   await app.listen(port);
   console.log(`[NestJS Backend] Marketplace API running on http://localhost:${port}`);
 }
-await bootstrap();
+bootstrap().catch((error: unknown) => {
+  console.error('[NestJS Backend] Failed to start.', error);
+  process.exitCode = 1;
+});
