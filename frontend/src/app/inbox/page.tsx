@@ -21,6 +21,7 @@ import {
   SEVEN_DAYS_MS,
   purgeExpiredMessages,
   getWhatsAppTargetUrl,
+  getAutoReplyWhatsAppPhone,
   generateCustomerFollowUpWhatsAppText,
   generateOwnerFollowUpWhatsAppText,
   BookingMetadata,
@@ -897,6 +898,7 @@ function InboxContent() {
                   const isMe = activeUser
                     ? m.senderId === activeUser.id
                     : m.senderRole === 'CUSTOMER';
+                  const autoReplyPhone = getAutoReplyWhatsAppPhone(m.autoReplyWhatsAppPhone);
 
                   return (
                     <div
@@ -910,7 +912,22 @@ function InboxContent() {
                             : 'bg-white border border-slate-200/80 text-slate-900 rounded-bl-xs'
                         }`}
                       >
+                        {m.id.startsWith('msg-reply-') && (
+                          <span className="mb-1 block text-[10px] font-semibold text-slate-500">Automatic reply</span>
+                        )}
                         <p className="whitespace-pre-wrap">{m.text}</p>
+                        {isViewerCustomer && !isMe && m.id.startsWith('msg-reply-') && autoReplyPhone && (
+                            <a
+                              href={getWhatsAppTargetUrl(autoReplyPhone, followUpWhatsAppText)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => handleDirectHandoff('WHATSAPP')}
+                              className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#0B6B4F] px-3 py-2 font-bold text-white hover:bg-[#08543e]"
+                            >
+                              <WhatsAppIcon className="h-4 w-4" />
+                              WhatsApp {autoReplyPhone}
+                            </a>
+                          )}
                         <div className="flex items-center justify-end gap-1 text-[10px] text-slate-500 mt-1">
                           <span>{m.timeStr}</span>
                           {isMe && (

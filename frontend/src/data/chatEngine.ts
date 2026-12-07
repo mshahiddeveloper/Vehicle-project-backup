@@ -18,6 +18,7 @@ export interface ChatMessage {
   ref?: string;
   expiresAt: number; // 7 days from creation
   deleted?: boolean;
+  autoReplyWhatsAppPhone?: string;
 }
 
 export type ServiceCategory = 'rent_a_car' | 'driver' | 'city_to_city' | 'shuttle' | 'mover';
@@ -108,6 +109,12 @@ export function normalizeWhatsAppPhone(phone: string): string {
     clean = '92' + clean.slice(1);
   }
   return clean;
+}
+
+export function getAutoReplyWhatsAppPhone(phone?: string): string | undefined {
+  const normalized = normalizeWhatsAppPhone(phone || '');
+  if (normalized.length < 10 || normalized.length > 15 || normalized === '923001234567') return undefined;
+  return normalized;
 }
 
 /**
@@ -973,7 +980,8 @@ export function setListerCustomAutoReply(listerId: string, customText: string): 
  * Strictly for Listers / Providers / Drivers responding to Customer inquiries.
  * - If Lister turned OFF auto-reply: No response is sent (100% manual).
  * - On Customer's 1st message: Sends polite greeting acknowledging the listing and provides direct phone & WhatsApp contact.
- * - On subsequent Customer messages: Sends polite short busy message advising direct call/WhatsApp.
+ * - On the second Customer message: Sends a short direct-contact reminder.
+ * - Later messages do not trigger another automatic response.
  */
 export function triggerSmartHostReply({
   conversationId,
@@ -1002,13 +1010,15 @@ export function triggerSmartHostReply({
   // 3. Conversation History & Context
   const convMessages = getConversationMessages(conversationId);
   const customerMsgs = convMessages.filter((m) => m.senderId === senderUser.id);
+  if (customerMsgs.length === 0 || customerMsgs.length > 2) return;
   const allConvs = getAllConversations();
   const conv = allConvs.find((c) => c.id === conversationId);
 
   const roleName = conv?.participantRoles?.[receiverId] || 'LISTER';
   const firstName = senderUser.name ? senderUser.name.split(' ')[0] : 'there';
   const listingName = conv?.bookingMetadata?.itemName || conv?.about || 'this listing';
-  const hostPhone = conv?.bookingMetadata?.providerPhone || conv?.participantPhones?.[receiverId] || '+92 300 1234567';
+  const hostPhone = conv?.bookingMetadata?.providerPhone || conv?.participantPhones?.[receiverId] || '';
+  const whatsappPhone = getAutoReplyWhatsAppPhone(hostPhone);
 
   const customTemplate = getListerCustomAutoReply(receiverId);
   let replyText = '';
@@ -1020,12 +1030,11 @@ export function triggerSmartHostReply({
       .replace(/\{phone\}/gi, hostPhone);
   } else if (customerMsgs.length <= 1) {
     // Turn 1: First message from customer
-    replyText = `Hello ${firstName}! Thank you for your inquiry regarding ${listingName}. We have received your message. If you do not get an immediate response here, you can also reach us directly at our Phone and WhatsApp: ${hostPhone} for urgent booking confirmation. Thanks!`;
+    replyText = `Hello ${firstName}! Thank you for your inquiry regarding ${listingName}. We have received your message.${whatsappPhone ? ` If you do not get an immediate response here, you can contact us directly at ${hostPhone}.` : ''} Thanks!`;
   } else {
-    // Turn 2+: Customer messages again when lister is busy / not online
     replyText = customTemplate
       ? `${customTemplate.replace(/\{customer\}/gi, firstName).replace(/\{listing\}/gi, listingName).replace(/\{phone\}/gi, hostPhone)}`
-      : `Sorry, we are busy at the moment. Please call or WhatsApp us directly at ${hostPhone} for urgent booking.`;
+      : `We may not be available to reply immediately.${whatsappPhone ? ` Please call or WhatsApp us directly at ${hostPhone} for urgent booking.` : ' We will respond as soon as possible.'}`;
   }
 
   const delayMs = 1200 + Math.random() * 600;
@@ -1036,7 +1045,7 @@ export function triggerSmartHostReply({
 
     const replyNow = Date.now();
     const replyMsg: ChatMessage = {
-      id: `msg-reply-${replyNow}`,
+      id: `msg-reply-${replyNow}-${Math.floor(Math.random() * 1000000)}`,
       conversationId,
       senderId: receiverId,
       senderName: receiverName,
@@ -1049,6 +1058,7 @@ export function triggerSmartHostReply({
       read: false,
       ref,
       expiresAt: replyNow + SEVEN_DAYS_MS,
+      autoReplyWhatsAppPhone: whatsappPhone,
     };
 
     const currentMessages = getAllMessages();
@@ -1254,8 +1264,7 @@ export function startOrOpenConversation({
     }).catch(() => {});
   }
 
-  // Trigger simulated host reply only for demo accounts
-  if (partnerId.startsWith('usr-demo-')) {
+  if (currentUser.role === 'CUSTOMER') {
     triggerSmartHostReply({
       conversationId: convId,
       userMessage: finalGreeting,
