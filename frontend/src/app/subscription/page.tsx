@@ -8,6 +8,7 @@ import { MobileNavBar } from '@/components/MobileNavBar';
 import { PROMO_CODES, validatePromoCode, PromoCode } from '@/data/promoCodes';
 import { getActiveUser, setActiveUser, RegisteredUser, UserRole, recordSubscriptionPayment, saveAllRegisteredUsers, getAllRegisteredUsers } from '@/data/userAuth';
 import { getPaymentSlipError } from '@/lib/paymentSlip';
+import { matchPaymentToPrice } from '@/lib/paymentSlipOcr';
 import {
   ShieldCheck,
   Check,
@@ -23,6 +24,7 @@ import {
   ArrowRight,
   Zap,
   CheckCircle2,
+  Loader2,
   ArrowLeft,
   UserCheck,
   HelpCircle,
@@ -196,6 +198,7 @@ export default function SubscriptionPage() {
   const [paymentMethod, setPaymentMethod] = useState<'manual' | 'raast' | 'card' | 'custom'>('manual');
   const [transactionRef, setTransactionRef] = useState('');
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
+  const [slipOcr, setSlipOcr] = useState<{ status: 'reading' | 'done' | 'failed'; amountPkr: number | null; reference: string | null } | null>(null);
   const [slipFileName, setSlipFileName] = useState<string | null>(null);
   const [isUploadingSlip, setIsUploadingSlip] = useState(false);
 
@@ -1385,6 +1388,7 @@ export default function SubscriptionPage() {
                       setSlipPreview(null);
                       setSlipFileName(null);
                       setValidationError('');
+                      setSlipOcr(null);
                       const fileError = getPaymentSlipError(file);
                       if (fileError) {
                         setValidationError(fileError);
@@ -1409,6 +1413,25 @@ export default function SubscriptionPage() {
                         }
                         setSlipPreview(upData.secureUrl);
                         setSlipFileName(file.name);
+                        setSlipOcr({ status: 'reading', amountPkr: null, reference: null });
+                        fetch('/api/payments/slip-ocr', {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ slipUrl: upData.secureUrl }),
+                        })
+                          .then((r) => r.json().catch(() => null))
+                          .then((ocr) => {
+                            if (!ocr?.success) {
+                              setSlipOcr({ status: 'failed', amountPkr: null, reference: null });
+                              return;
+                            }
+                            setSlipOcr({ status: 'done', amountPkr: ocr.amountPkr ?? null, reference: ocr.reference ?? null });
+                            if (ocr.reference && ocr.referenceConfidence === 'HIGH') {
+                              setTransactionRef((prev) => prev || ocr.reference);
+                            }
+                          })
+                          .catch(() => setSlipOcr({ status: 'failed', amountPkr: null, reference: null }));
                       } catch {
                         setValidationError('Network error while uploading the payment slip. Please try again.');
                       } finally {
@@ -1452,6 +1475,53 @@ export default function SubscriptionPage() {
                     </label>
                   )}
                 </div>
+
+                {slipOcr && (
+                  <div className="flex flex-col gap-2">
+                    {slipOcr.status === 'reading' && (
+                      <div className="p-3 rounded-xl border border-[#D0D5DD] bg-[#F9FAFB] text-xs text-[#475467] flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" /> Reading your slip...
+                      </div>
+                    )}
+                    {slipOcr.status === 'failed' && (
+                      <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                        Slip could not be read automatically. Enter the transaction reference below; the admin will verify the amount.
+                      </div>
+                    )}
+                    {slipOcr.status === 'done' && (() => {
+                      const match = matchPaymentToPrice(slipOcr.amountPkr, finalTotal);
+                      if (match.status === 'MATCHED') {
+                        return (
+                          <div className="p-3 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Amount matched: PKR {formatPKR(finalTotal)}
+                          </div>
+                        );
+                      }
+                      if (match.status === 'OVER') {
+                        return (
+                          <div className="p-3 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Payment received
+                          </div>
+                        );
+                      }
+                      if (match.status === 'SHORT') {
+                        return (
+                          <div className="p-3 rounded-xl border border-red-300 bg-red-50 text-xs font-semibold text-red-800 flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 text-red-600" /> Your slip is PKR {formatPKR(match.shortByPkr)} less than the package total. Please pay the remaining amount or upload another slip.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                          Amount could not be detected on the slip. The admin will verify it manually.
+                        </div>
+                      );
+                    })()}
+                    {slipOcr.status === 'done' && slipOcr.reference && (
+                      <span className="text-[10px] text-[#667085]">Reference detected from slip: <span className="font-mono">{slipOcr.reference}</span></span>
+                    )}
+                  </div>
+                )}
 
                 <label className="flex flex-col gap-1 text-xs font-semibold text-[#344054]">
                   <div className="flex items-center justify-between">
