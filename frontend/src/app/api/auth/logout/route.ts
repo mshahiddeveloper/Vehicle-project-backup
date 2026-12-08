@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clearSessionCookie, getSessionFromRequest } from '@/lib/session';
+import { clearBackendTokenCookie } from '@/lib/backendStaffSession';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { NO_STORE_HEADERS, validateCsrfOrigin } from '@/lib/apiSecurity';
 import { getClientIp } from '@/lib/rateLimit';
@@ -34,5 +35,6 @@ export async function POST(req: NextRequest) {
   );
 
   clearSessionCookie(res);
+  clearBackendTokenCookie(res);
   return res;
 }

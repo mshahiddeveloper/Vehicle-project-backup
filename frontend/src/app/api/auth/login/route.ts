@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { BackendApiError, postBackendJson } from '@/lib/backendApi';
 import { getSessionRoleForAccount, setSessionCookie } from '@/lib/session';
 import { authenticateLegacyAccount } from '@/lib/legacyAuth';
+import { setBackendTokenCookie } from '@/lib/backendStaffSession';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
@@ -34,6 +35,7 @@ interface BackendLoginResponse {
       accountStatus: string;
       profile?: BackendProfile | null;
     };
+    accessToken?: string;
   };
 }
 
@@ -167,6 +169,8 @@ export async function POST(req: NextRequest) {
       console.error('Login session could not be established.');
       return jsonError('Authentication could not establish a secure session.', 503);
     }
+
+    if (result.data.accessToken) setBackendTokenCookie(res, result.data.accessToken);
 
     return res;
   } catch {

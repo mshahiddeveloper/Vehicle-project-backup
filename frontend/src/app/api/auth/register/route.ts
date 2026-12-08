@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BackendApiError, postBackendJson } from '@/lib/backendApi';
 import { setSessionCookie, SessionRole } from '@/lib/session';
+import { setBackendTokenCookie } from '@/lib/backendStaffSession';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
 
     let backendResponse: {
       success: boolean;
-      data: { user: { id: string; phone: string; email?: string | null } };
+      data: { user: { id: string; phone: string; email?: string | null }; accessToken?: string };
     };
     try {
       backendResponse = await postBackendJson('/auth/register', {
@@ -183,6 +184,7 @@ export async function POST(req: NextRequest) {
       console.error('Registration session could not be established.');
       return jsonError('Registration could not establish a secure session.', 503);
     }
+    if (backendResponse.data.accessToken) setBackendTokenCookie(res, backendResponse.data.accessToken);
     return res;
   } catch (error) {
     return safeApiError(error, 'Registration failed. Please try again.');

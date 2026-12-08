@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
 import { SubscriptionFollowUpDesk } from '@/components/SubscriptionFollowUpDesk';
+import { PartnerFollowUpPanel } from '@/components/PartnerFollowUpPanel';
 import { isSubscriptionFollowUpEnabled } from '@/data/subscriptionLeads';
 import { getAgentAnalyticsPermission } from '@/data/analyticsEngine';
 import { API_BASE, formatPKR, maskCnic, maskPhone } from '@/lib/api';
@@ -1868,10 +1869,13 @@ export default function AgentDashboardPage() {
 
           {/* TAB: SUBSCRIPTION FOLLOW-UP LEADS (UNSUBSCRIBED REGISTRATIONS) */}
           {activeTab === 'subscription_leads' && (
-            <SubscriptionFollowUpDesk
-              currentRole="AGENT"
-              agentName={currentAgent.name}
-            />
+            <div className="space-y-6">
+              <PartnerFollowUpPanel currentRole="AGENT" agentName={currentAgent.name} />
+              <SubscriptionFollowUpDesk
+                currentRole="AGENT"
+                agentName={currentAgent.name}
+              />
+            </div>
           )}
 
           {/* TAB 0B: ANALYTICS & INTELLIGENCE REPORT */}
