@@ -4,7 +4,7 @@ import path from 'path';
 
 describe('Customer Dashboard UI Polish, Button Standardization & Dynamic Documents', () => {
   const customerPagePath = path.resolve(__dirname, '../src/app/customer/page.tsx');
-  const listerPagePath = path.resolve(__dirname, '../src/app/lister/page.tsx');
+  const listerPagePath = path.resolve(__dirname, '../src/components/lister/ListerOverview.tsx');
   const driverPagePath = path.resolve(__dirname, '../src/app/driver/page.tsx');
   const providerPagePath = path.resolve(__dirname, '../src/app/provider/page.tsx');
 

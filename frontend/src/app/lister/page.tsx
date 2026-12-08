@@ -52,6 +52,9 @@ import { getActiveUser, setActiveUser, RegisteredUser, getUserDashboardPath, syn
 import { DashboardStoreWidget } from '@/components/DashboardStoreWidget';
 import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
 import { ListerAutoReplyPanel } from '@/components/ListerAutoReplyPanel';
+import { ListerOverview } from '@/components/lister/ListerOverview';
+import { ListerBookingRequests } from '@/components/lister/ListerBookingRequests';
+import { ListerAccountSettings } from '@/components/lister/ListerAccountSettings';
 import { useCountry } from '@/app/context/CountryContext';
 import { resolveAllowedPartnerCities, persistPartnerCustomCity } from '@/data/countries';
 import {
@@ -402,12 +405,6 @@ export default function ListerDashboardPage() {
         setListerDriverTeam(userDrivers ? JSON.parse(userDrivers) : []);
       } catch (e) {
         setListerDriverTeam([]);
-      }
-      try {
-        const userRequests = localStorage.getItem(`safarpk_lister_bookings_${user.id}`);
-        setIncomingRequests(userRequests ? JSON.parse(userRequests) : []);
-      } catch (e) {
-        setIncomingRequests([]);
       }
     }
   }, [userSessionTick]);
@@ -795,66 +792,6 @@ export default function ListerDashboardPage() {
     setNewListerDriverPhone('');
     setNewListerDriverCnic('');
   };
-
-  // Incoming Booking Requests
-  const [incomingRequests, setIncomingRequests] = useState<any[]>([
-    {
-      id: 'req-1',
-      bookingRef: 'BKG-8492',
-      vehicleName: 'Toyota Corolla Altis Grande 2024',
-      customerName: 'Hamza Tariq',
-      customerPhone: '+92 300 8472910',
-      customerCnic: '35202-8172910-3',
-      customerLicense: 'LHR-DL-449102',
-      licenseExpiry: '2028-11-20',
-      startDate: '2026-11-12',
-      endDate: '2026-11-15',
-      totalAmount: 25500,
-      withDriver: false,
-      pickupArea: 'DHA Phase 5, Lahore',
-      assignedDriver: 'Self-Drive (Customer Driving)',
-      status: 'CONFIRMED',
-      customerVerified: true,
-    },
-    {
-      id: 'req-2',
-      bookingRef: 'BKG-4412',
-      vehicleName: 'Honda Civic Oriel Turbo 2024',
-      customerName: 'Ayesha Malik',
-      customerPhone: '+92 321 9988771',
-      customerCnic: '35201-8849201-4',
-      customerLicense: 'N/A (Driver Service Requested)',
-      licenseExpiry: '',
-      startDate: '2026-11-20',
-      endDate: '2026-11-22',
-      totalAmount: 34000,
-      withDriver: true,
-      pickupArea: 'Centaurus Mall, F-8, Islamabad',
-      assignedDriver: 'Muhammad Akram',
-      driverPhone: '+92 301 8472910',
-      status: 'CONFIRMED',
-      customerVerified: true,
-    },
-  ]);
-
-  const [selectedCustomerVaultModal, setSelectedCustomerVaultModal] = useState<any | null>(null);
-
-  // Load newly submitted bookings from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('safarpk_lister_bookings');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setIncomingRequests((prev) => {
-            const ids = new Set(parsed.map((p: any) => p.bookingRef));
-            const filteredPrev = prev.filter((p) => !ids.has(p.bookingRef));
-            return [...parsed, ...filteredPrev];
-          });
-        }
-      }
-    } catch (e) {}
-  }, []);
 
   // Seating calculator helper
   const getSuggestedSeats = (modelName: string): number => {
@@ -1390,7 +1327,7 @@ export default function ListerDashboardPage() {
                 { id: 'overview', label: 'Overview', icon: Car },
                 { id: 'fleet', label: 'My Vehicles', icon: Car, badge: fleetList.length },
                 { id: 'add_vehicle', label: '+ Add Car', icon: PlusCircle },
-                { id: 'requests', label: 'Requests', icon: Calendar, badge: incomingRequests.length },
+                { id: 'requests', label: 'Requests', icon: Calendar },
                 { id: 'analytics', label: 'Leads & Clicks', icon: BarChart2 },
                 { id: 'availability', label: 'Calendar', icon: Clock },
                 { id: 'subscription', label: 'Billing & History', icon: Receipt, badge: 'Active' },
@@ -1464,7 +1401,7 @@ export default function ListerDashboardPage() {
               { id: 'fleet', label: 'My Vehicles Roster', icon: Car, badge: fleetList.length },
               { id: 'analytics', label: 'Ad Analytics & Leads', icon: BarChart2, badge: 'Live' },
               { id: 'add_vehicle', label: '+ Add New Vehicle', icon: PlusCircle },
-              { id: 'requests', label: 'Customer Requests', icon: Calendar, badge: incomingRequests.length },
+              { id: 'requests', label: 'Customer Requests', icon: Calendar },
               { id: 'availability', label: 'Availability Calendar', icon: Clock },
               { id: 'subscription', label: 'Billing & Invoices', icon: Receipt, badge: 'Active' },
               { id: 'profile', label: 'Business Profile & Map', icon: Building2 },
@@ -1567,158 +1504,25 @@ export default function ListerDashboardPage() {
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              <div className="p-6 bg-[#101828] text-white rounded-[24px] shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-800">
-                <div>
-                  <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">Lister Control Center</span>
-                  <h2 className="text-lg sm:text-2xl font-black mt-1 text-white">{businessName}</h2>
-                  <p className="text-xs sm:text-sm text-white font-medium mt-1.5 leading-relaxed" style={{ color: '#FFFFFF' }}>
-                    {currentUser?.subscription?.status === 'ACTIVE'
-                      ? `Your fleet is currently LIVE in ${operatingCity}. Direct booking leads and online booking requests appear instantly below.`
-                      : currentUser?.subscription?.status === 'PENDING_APPROVAL'
-                      ? `Your subscription payment receipt is under review. Your vehicles are saved as Draft / Paused until approved.`
-                      : `Your subscription is inactive. Your vehicles are saved as Draft / Paused. Please activate a subscription package to publish your fleet live in ${operatingCity}.`}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setActiveTab('add_vehicle')}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-md whitespace-nowrap self-start sm:self-auto cursor-pointer"
-                >
-                  + Add Another Vehicle
-                </button>
-              </div>
+              <ListerOverview
+                businessName={businessName}
+                operatingCity={operatingCity}
+                statusMessage={
+                  currentUser?.subscription?.status === 'ACTIVE'
+                    ? `Your fleet is currently LIVE in ${operatingCity}. Direct booking leads and online booking requests appear instantly below.`
+                    : currentUser?.subscription?.status === 'PENDING_APPROVAL'
+                    ? 'Your subscription payment receipt is under review. Your vehicles are saved as Draft / Paused until approved.'
+                    : `Your subscription is inactive. Your vehicles are saved as Draft / Paused. Please activate a subscription package to publish your fleet live in ${operatingCity}.`
+                }
+                onNavigate={(tab) => setActiveTab(tab as typeof activeTab)}
+              />
 
-              {/* Shareable Public Storefront Widget */}
               <DashboardStoreWidget
                 type="STORE"
                 identifier={businessName}
                 isSubscribed={currentUser?.subscription?.status === 'ACTIVE'}
                 subtitle="Share your dedicated store link with private clients or on WhatsApp status to let anyone view all your active vehicles in one place without needing to send individual car links."
               />
-
-              {/* KPI Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-                  <span className="text-[11px] text-slate-400 font-semibold block">Total Fleet</span>
-                  <span className="text-2xl font-black text-slate-900 mt-1 block">{fleetList.length} Cars</span>
-                  <span className="text-[10px] text-emerald-600 font-bold mt-1 block">All LIVE & Inspected</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('analytics')}
-                  className="p-4 bg-white hover:bg-emerald-50/50 rounded-2xl border border-slate-200 hover:border-emerald-300 shadow-2xs transition text-left cursor-pointer group"
-                  title="Click to view full Ad Analytics & Customer Leads"
-                >
-                  <span className="text-[11px] text-slate-400 font-semibold block group-hover:text-emerald-700">Monthly Leads</span>
-                  <span className="text-2xl font-black text-emerald-600 mt-1 block">{incomingRequests.length}</span>
-                  <span className="text-[10px] text-emerald-600 font-bold mt-1 flex items-center gap-1">
-                    <span>View Ad Analytics</span>
-                    <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition" />
-                  </span>
-                </button>
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-                  <span className="text-[11px] text-slate-400 font-semibold block">Booking Requests</span>
-                  <span className="text-2xl font-black text-slate-900 mt-1 block">{incomingRequests.length} Active</span>
-                  <span className="text-[10px] text-purple-600 font-bold mt-1 block">Verified Documents</span>
-                </div>
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-                  <span className="text-[11px] text-slate-400 font-semibold block">Quota Status</span>
-                  <span className="text-2xl font-black text-slate-900 mt-1 block">{fleetList.length} / 15</span>
-                  <span className="text-[10px] text-slate-500 mt-1 block">12 Slots Remaining</span>
-                </div>
-              </div>
-
-              {/* Ad Analytics & Customer Leads Banner in Overview */}
-              <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 rounded-2xl border border-emerald-800/60 p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                      Live Vehicle Ad Analytics
-                    </span>
-                  </div>
-                  <h4 className="font-heading font-extrabold text-base text-white">
-                    Track Customer Clicks, Number Reveals & WhatsApp Leads
-                  </h4>
-                  <p className="text-xs text-slate-300 max-w-xl">
-                    View real-time impressions, page views, click-to-reveals, and direct inquiries for all {fleetList.length} cars in your fleet roster.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('analytics')}
-                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
-                >
-                  <BarChart2 className="w-4 h-4" />
-                  <span>Open Ad Analytics →</span>
-                </button>
-              </div>
-
-              {/* Incoming Booking Requests Alert */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                    <h3 className="font-extrabold text-sm text-slate-900">Incoming Customer Requests (Action Required)</h3>
-                  </div>
-                  <button onClick={() => setActiveTab('requests')} className="text-xs font-bold text-emerald-600 hover:underline">
-                    Manage All →
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {incomingRequests.map((r) => (
-                    <div key={r.id} className="p-4 bg-amber-50/60 rounded-2xl border border-amber-200 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-200/60">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-amber-950 bg-white px-2 py-0.5 rounded border border-amber-300">
-                              {r.bookingRef}
-                            </span>
-                            <h4 className="font-bold text-xs text-slate-900">{r.vehicleName}</h4>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">
-                              Pending Keys Handover
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-slate-600 mt-1 block">
-                            Dates: <strong>{r.startDate}</strong> to <strong>{r.endDate}</strong> ({r.pickupArea})
-                          </span>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-sm font-black text-slate-900">PKR {formatPKR(r.totalAmount)}</span>
-                          <span className="text-[10px] text-slate-500 block">Payment: Cash on Handover</span>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">Customer</span>
-                          <span className="font-bold text-slate-800">{r.customerName}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">CNIC (Protected)</span>
-                          <span className="font-mono font-bold text-slate-800">{maskCnic(r.customerCnic)}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">License # (Protected)</span>
-                          <span className="font-mono font-bold text-slate-800">{maskLicense(r.customerLicense)}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">Direct Contact</span>
-                          <a
-                            href={`https://wa.me/${r.customerPhone.replace(/[^0-9]/g, '')}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-bold text-emerald-700 hover:underline flex items-center gap-1"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            <span>{r.customerPhone}</span>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
 
@@ -3647,88 +3451,11 @@ export default function ListerDashboardPage() {
           {/* TAB 4: REQUESTS */}
           {activeTab === 'requests' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
-              <h3 className="font-extrabold text-base text-slate-900">Incoming Customer Booking Requests</h3>
-              <p className="text-xs text-slate-500">Review customer identity credentials before handing over vehicle keys.</p>
-
-              <div className="space-y-3">
-                {incomingRequests.map((r) => (
-                  <div key={r.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                      <div>
-                        <span className="font-mono text-xs font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200">
-                          {r.bookingRef}
-                        </span>
-                        <h4 className="font-bold text-sm text-slate-900 mt-1">{r.vehicleName}</h4>
-                      </div>
-                      <span className="text-sm font-black text-slate-900">PKR {formatPKR(r.totalAmount)}</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      <div>
-                        <span className="text-slate-400 text-[10px] font-semibold block">Customer</span>
-                        <span className="font-bold text-slate-800">{r.customerName}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 text-[10px] font-semibold block">National ID</span>
-                        <span className="font-mono font-bold text-slate-800">{maskCnic(r.customerCnic)}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 text-[10px] font-semibold block">License #</span>
-                        <span className="font-mono font-bold text-slate-800">{maskLicense(r.customerLicense)}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 text-[10px] font-semibold block">Pickup Point</span>
-                        <span className="font-bold text-slate-800">{r.pickupArea}</span>
-                      </div>
-                    </div>
-
-                    {/* Driver Allotment & WhatsApp Dispatch */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200 text-xs">
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 w-full min-w-0">
-                        <span className="font-bold text-slate-700 shrink-0">
-                          {isPakistan ? 'Driver / Captain Allotted:' : 'Captain Allotted:'}
-                        </span>
-                        <select
-                          value={r.assignedDriver || 'Muhammad Akram'}
-                          onChange={(e) => {
-                            setIncomingRequests(
-                              incomingRequests.map((item) => (item.id === r.id ? { ...item, assignedDriver: e.target.value } : item))
-                            );
-                          }}
-                          className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 cursor-pointer w-full sm:w-auto max-w-full truncate outline-none"
-                        >
-                          {listerDriverTeam.map((d) => (
-                            <option key={d.id} value={d.name}>
-                              {d.name} ({d.assignedVehicleTitle})
-                            </option>
-                          ))}
-                          <option value="Self-Drive (Customer Driving)">Self-Drive (Customer Driving)</option>
-                        </select>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCustomerVaultModal(r)}
-                          className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer w-full sm:w-auto text-center"
-                        >
-                          <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span className="truncate">Inspect Vault</span>
-                        </button>
-                        <a
-                          href={`https://wa.me/${r.customerPhone.replace(/[^0-9]/g, '')}?text=Hello%20${encodeURIComponent(r.customerName)}!%20Your%20booking%20${r.bookingRef}%20for%20${encodeURIComponent(r.vehicleName)}%20is%20confirmed.%20Assigned%20Driver:%20${encodeURIComponent(r.assignedDriver || 'Muhammad Akram')}.`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition w-full sm:w-auto text-center"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Confirm Booking</span>
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">Customer booking requests</h3>
+                <p className="text-xs text-slate-500">Confirm or decline requests, message the customer on WhatsApp, or open the in-app chat.</p>
               </div>
+              <ListerBookingRequests />
             </div>
           )}
 
@@ -3935,25 +3662,8 @@ export default function ListerDashboardPage() {
 
           {/* TAB 9: SETTINGS */}
           {activeTab === 'settings' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4 text-xs">
-              <h3 className="font-extrabold text-base text-slate-900">Lister Portal Settings</h3>
-              <p className="text-slate-500">Manage notification preferences, automatic booking confirmations, and bank accounts.</p>
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-bold text-slate-900">Instant Direct Booking Alerts</h4>
-                    <p className="text-slate-500 text-[11px]">Forward booking leads and inquiries directly to your registered phone.</p>
-                  </div>
-                  <input type="checkbox" defaultChecked className="w-4 h-4 text-emerald-600 rounded" />
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                  <div>
-                    <h4 className="font-bold text-slate-900">Auto-Allot Dedicated Drivers</h4>
-                    <p className="text-slate-500 text-[11px]">Automatically include the assigned vehicle driver info on customer requests.</p>
-                  </div>
-                  <input type="checkbox" defaultChecked className="w-4 h-4 text-emerald-600 rounded" />
-                </div>
-              </div>
+            <div className="space-y-6 text-xs">
+              <ListerAccountSettings />
               <ListerAutoReplyPanel listerId={currentUser?.id} />
             </div>
           )}
@@ -4062,151 +3772,6 @@ export default function ListerDashboardPage() {
           </div>
         </div>
       )}
-
-      {/* CUSTOMER CREDENTIALS VAULT (UNMASKED FOR KEY HANDOVER COMPLIANCE) */}
-      {selectedCustomerVaultModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
-          onClick={() => setSelectedCustomerVaultModal(null)}
-        >
-          <div
-            className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-100 my-auto text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
-                  🛡️
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    Customer Identity & License Vault
-                  </h3>
-                  <span className="text-[10px] text-emerald-700 font-bold">
-                    ✓ Unmasked under Mutual Consent for Key Handover
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedCustomerVaultModal(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Customer Contact & Booking Info */}
-            <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-slate-400 block font-semibold">Customer Full Name</span>
-                  <strong className="text-slate-900 text-sm">{selectedCustomerVaultModal.customerName}</strong>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Booking Reference</span>
-                  <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    {selectedCustomerVaultModal.bookingRef}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-[11px] text-slate-600">
-                <span>Phone: <strong className="text-slate-900 font-mono">{selectedCustomerVaultModal.customerPhone}</strong></span>
-                <span>Vehicle: <strong className="text-slate-900">{selectedCustomerVaultModal.vehicleName}</strong></span>
-              </div>
-            </div>
-
-            {/* Driving License & CNIC Unmasked Details */}
-            <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-amber-200 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold text-amber-950 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-amber-700" />
-                  <span>Unmasked Identity Credentials (Key Handover Audit)</span>
-                </span>
-                <span className="text-[10px] font-bold bg-white text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">
-                  Customer Direct Disclosure
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 bg-white rounded-xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">National ID (Unmasked)</span>
-                  <span className="font-mono font-black text-slate-900 text-sm">
-                    {selectedCustomerVaultModal.customerCnic}
-                  </span>
-                  <span className="text-[9px] text-slate-400 block mt-0.5">Match with physical card</span>
-                </div>
-
-                <div className="p-2.5 bg-white rounded-xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Driving License #</span>
-                  <span className="font-mono font-black text-slate-900 text-sm">
-                    {selectedCustomerVaultModal.customerLicense}
-                  </span>
-                  <span className="text-[9px] text-emerald-700 block mt-0.5">Valid Motorcar / LTV</span>
-                </div>
-              </div>
-
-              {/* License Preview */}
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200 flex items-center gap-3">
-                <img
-                  src={selectedCustomerVaultModal.licensePreview || 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400&auto=format&fit=crop&q=80'}
-                  alt="License Scan"
-                  className="w-14 h-10 object-cover rounded-md border shrink-0"
-                />
-                <div>
-                  <span className="font-bold text-xs text-slate-900 block">Driving License Document Scan</span>
-                  <span className="text-[10px] text-emerald-700 font-medium">✓ Uploaded by customer for direct host review</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Handover Security Checklist */}
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5 text-[11px] text-slate-700">
-              <span className="font-bold text-slate-900 block text-xs">Vehicle Handover Verification Checklist:</span>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Physical National ID inspected & matches {selectedCustomerVaultModal.customerCnic}</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Physical original Driving License checked before giving car keys</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Vehicle odometer reading & fuel level recorded in physical rental form</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Refundable security deposit / payment collected directly</span>
-              </label>
-            </div>
-
-            <p className="text-[10px] text-slate-500 leading-tight">
-              * Protected under Pakistan Electronic Crimes Act (PECA 2016) & Electronic Transactions Ordinance (ETO 2002). Customer details are unmasked strictly for key handover security verification.
-            </p>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  alert(`✅ Handover verified! Booking ${selectedCustomerVaultModal.bookingRef} marked as in-progress.`);
-                  setSelectedCustomerVaultModal(null);
-                }}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                ✓ Mark Keys Handed Over & Verified
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedCustomerVaultModal(null)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ========================================================================= */}
       {/* INTERACTIVE FREE MAP LOCATION PICKER MODAL (Matching Reference Image 2)    */}
       {/* ========================================================================= */}
@@ -4636,150 +4201,6 @@ export default function ListerDashboardPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* CUSTOMER CREDENTIALS VAULT (UNMASKED FOR KEY HANDOVER COMPLIANCE) */}
-      {selectedCustomerVaultModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
-          onClick={() => setSelectedCustomerVaultModal(null)}
-        >
-          <div
-            className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-100 my-auto text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
-                  🛡️
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    Customer Identity & License Vault
-                  </h3>
-                  <span className="text-[10px] text-emerald-700 font-bold">
-                    ✓ Unmasked under Mutual Consent for Key Handover
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedCustomerVaultModal(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Customer Contact & Booking Info */}
-            <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-slate-400 block font-semibold">Customer Full Name</span>
-                  <strong className="text-slate-900 text-sm">{selectedCustomerVaultModal.customerName}</strong>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Booking Reference</span>
-                  <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    {selectedCustomerVaultModal.bookingRef}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-[11px] text-slate-600">
-                <span>Phone: <strong className="text-slate-900 font-mono">{selectedCustomerVaultModal.customerPhone}</strong></span>
-                <span>Vehicle: <strong className="text-slate-900">{selectedCustomerVaultModal.vehicleName}</strong></span>
-              </div>
-            </div>
-
-            {/* Driving License & CNIC Unmasked Details */}
-            <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-amber-200 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold text-amber-950 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-amber-700" />
-                  <span>Unmasked Identity Credentials (Key Handover Audit)</span>
-                </span>
-                <span className="text-[10px] font-bold bg-white text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">
-                  Customer Direct Disclosure
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 bg-white rounded-xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">National ID (Unmasked)</span>
-                  <span className="font-mono font-black text-slate-900 text-sm">
-                    {selectedCustomerVaultModal.customerCnic}
-                  </span>
-                  <span className="text-[9px] text-slate-400 block mt-0.5">Match with physical card</span>
-                </div>
-
-                <div className="p-2.5 bg-white rounded-xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Driving License #</span>
-                  <span className="font-mono font-black text-slate-900 text-sm">
-                    {selectedCustomerVaultModal.customerLicense}
-                  </span>
-                  <span className="text-[9px] text-emerald-700 block mt-0.5">Valid Motorcar / LTV</span>
-                </div>
-              </div>
-
-              {/* License Preview */}
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200 flex items-center gap-3">
-                <img
-                  src={selectedCustomerVaultModal.licensePreview || 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400&auto=format&fit=crop&q=80'}
-                  alt="License Scan"
-                  className="w-14 h-10 object-cover rounded-md border shrink-0"
-                />
-                <div>
-                  <span className="font-bold text-xs text-slate-900 block">Driving License Document Scan</span>
-                  <span className="text-[10px] text-emerald-700 font-medium">✓ Uploaded by customer for direct host review</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Handover Security Checklist */}
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5 text-[11px] text-slate-700">
-              <span className="font-bold text-slate-900 block text-xs">Vehicle Handover Verification Checklist:</span>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Physical National ID inspected & matches {selectedCustomerVaultModal.customerCnic}</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Physical original Driving License checked before giving car keys</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Vehicle odometer reading & fuel level recorded in physical rental form</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="w-3.5 h-3.5 text-emerald-600 rounded" />
-                <span>Refundable security deposit / payment collected directly</span>
-              </label>
-            </div>
-
-            <p className="text-[10px] text-slate-500 leading-tight">
-              * Protected under Pakistan Electronic Crimes Act (PECA 2016) & Electronic Transactions Ordinance (ETO 2002). Customer details are unmasked strictly for key handover security verification.
-            </p>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  alert(`✅ Handover verified! Booking ${selectedCustomerVaultModal.bookingRef} marked as in-progress.`);
-                  setSelectedCustomerVaultModal(null);
-                }}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                ✓ Mark Keys Handed Over & Verified
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedCustomerVaultModal(null)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
           </div>
         </div>
       )}
