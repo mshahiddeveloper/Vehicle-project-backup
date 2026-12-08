@@ -63,6 +63,7 @@ import {
 import { AgentPermissionEditor } from '@/components/AgentPermissionEditor';
 import { SubscriptionFollowUpDesk } from '@/components/SubscriptionFollowUpDesk';
 import { PartnerFollowUpPanel } from '@/components/PartnerFollowUpPanel';
+import { SlipVerifyModal } from '@/components/SlipVerifyModal';
 import { AdminBrandingTab } from '@/components/AdminBrandingTab';
 import { AdminSystemControlTab } from '@/components/AdminSystemControlTab';
 import {
@@ -1079,7 +1080,7 @@ export default function SuperAdminDashboardPage() {
   const [kpiToDate, setKpiToDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPaymentRecord[]>([]);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED' | 'FAILED'>('ALL');
-  const [adminSlipModal, setAdminSlipModal] = useState<string | null>(null);
+  const [adminSlipModal, setAdminSlipModal] = useState<{ url: string; amount: number } | null>(null);
 
   // Manual Vendor Portal & Subscription Creation Modal
   const [showManualVendorModal, setShowManualVendorModal] = useState(false);
@@ -3532,7 +3533,7 @@ export default function SuperAdminDashboardPage() {
                             {s.payment_slip_url && (
                               <button
                                 type="button"
-                                onClick={() => setAdminSlipModal(s.payment_slip_url)}
+                                onClick={() => setAdminSlipModal({ url: s.payment_slip_url, amount: Number(s.amount_paid_pkr || s.price_pkr || 0) })}
                                 className="px-2.5 py-1 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition inline-flex items-center gap-1"
                               >
                                 View Slip
@@ -3784,7 +3785,7 @@ export default function SuperAdminDashboardPage() {
                             className="p-3 border border-[#EEF0F2] rounded-xl flex items-center gap-3 flex-wrap"
                           >
                             <div
-                              onClick={() => s.payment_slip_url && setAdminSlipModal(s.payment_slip_url)}
+                              onClick={() => s.payment_slip_url && setAdminSlipModal({ url: s.payment_slip_url, amount: Number(s.amount_paid_pkr || s.price_pkr || 0) })}
                               className={`w-12 h-14 rounded-lg border border-[#E4E7EC] flex items-center justify-center text-[10px] font-bold text-[#667085] shrink-0 cursor-pointer ${s.payment_slip_url ? 'bg-emerald-50 text-[#08513C] hover:opacity-80' : 'bg-[#F2F4F7]'
                                 }`}
                               title={s.payment_slip_url ? 'Click to inspect receipt slip' : 'No receipt attached'}
@@ -4206,38 +4207,13 @@ export default function SuperAdminDashboardPage() {
                   </div>
                 )}
 
-                {/* Slip Preview Modal */}
+                {/* Slip Verification Modal */}
                 {adminSlipModal && (
-                  <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-                    <div className="relative max-w-lg w-full bg-white rounded-3xl overflow-hidden border border-[#E4E7EC] shadow-2xl p-5 space-y-3">
-                      <div className="flex items-center justify-between text-[#101828] pb-2 border-b border-[#F0F2F4]">
-                        <span className="text-xs font-bold font-mono">Subscriber Payment Deposit Slip</span>
-                        <button
-                          type="button"
-                          onClick={() => setAdminSlipModal(null)}
-                          className="p-1 text-[#667085] hover:text-[#101828] rounded-lg cursor-pointer"
-                        >
-                          <X className="w-5 h-5" />
-                        </button>
-                      </div>
-                      <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-slate-50 rounded-2xl p-2">
-                        <img
-                          src={adminSlipModal}
-                          alt="Bank deposit slip"
-                          className="max-h-[65vh] w-auto object-contain rounded-lg shadow-sm"
-                        />
-                      </div>
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setAdminSlipModal(null)}
-                          className="px-4 py-2 bg-[#101828] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition cursor-pointer"
-                        >
-                          Close Slip View
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <SlipVerifyModal
+                    slipUrl={adminSlipModal.url}
+                    expectedAmountPkr={adminSlipModal.amount}
+                    onClose={() => setAdminSlipModal(null)}
+                  />
                 )}
               </div>
             );

@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { AnalyticsReportHub } from '@/components/AnalyticsReportHub';
 import { SubscriptionFollowUpDesk } from '@/components/SubscriptionFollowUpDesk';
+import { SlipVerifyModal } from '@/components/SlipVerifyModal';
 import { PartnerFollowUpPanel } from '@/components/PartnerFollowUpPanel';
 import { isSubscriptionFollowUpEnabled } from '@/data/subscriptionLeads';
 import { getAgentAnalyticsPermission } from '@/data/analyticsEngine';
@@ -762,7 +763,7 @@ export default function AgentDashboardPage() {
 
   // Live Dynamic Subscription Ledger from Storage
   const [subscriptionLedger, setSubscriptionLedger] = useState<SubscriptionPaymentRecord[]>([]);
-  const [agentSlipModal, setAgentSlipModal] = useState<string | null>(null);
+  const [agentSlipModal, setAgentSlipModal] = useState<{ url: string; amount: number } | null>(null);
 
   useEffect(() => {
     const syncLedger = () => {
@@ -2355,7 +2356,7 @@ export default function AgentDashboardPage() {
                           {p.slipUrl ? (
                             <button
                               type="button"
-                              onClick={() => setAgentSlipModal(p.slipUrl!)}
+                              onClick={() => setAgentSlipModal({ url: p.slipUrl!, amount: Number(p.amountPaid || 0) })}
                               className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100 transition flex items-center gap-1 cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5 text-emerald-600" />
@@ -2517,7 +2518,7 @@ export default function AgentDashboardPage() {
                             {p.slipUrl ? (
                               <button
                                 type="button"
-                                onClick={() => setAgentSlipModal(p.slipUrl!)}
+                                onClick={() => setAgentSlipModal({ url: p.slipUrl!, amount: Number(p.amountPaid || 0) })}
                                 className="p-1 text-emerald-700 hover:text-emerald-900 transition"
                                 title="View Slip"
                               >
@@ -2534,38 +2535,13 @@ export default function AgentDashboardPage() {
                 </div>
               </div>
 
-              {/* Agent Slip Preview Modal */}
+              {/* Agent Slip Verification Modal */}
               {agentSlipModal && (
-                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-                  <div className="relative max-w-lg w-full bg-slate-900 rounded-3xl overflow-hidden border border-slate-700 shadow-2xl p-4 space-y-3">
-                    <div className="flex items-center justify-between text-white pb-2 border-b border-slate-800">
-                      <span className="text-xs font-bold font-mono">Lister Deposit Proof Slip</span>
-                      <button
-                        type="button"
-                        onClick={() => setAgentSlipModal(null)}
-                        className="p-1 text-slate-400 hover:text-white rounded-lg"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-                    <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-black/50 rounded-2xl p-2">
-                      <img
-                        src={agentSlipModal}
-                        alt="Deposit slip"
-                        className="max-h-[65vh] w-auto object-contain rounded-lg"
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setAgentSlipModal(null)}
-                        className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition"
-                      >
-                        Close Preview
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <SlipVerifyModal
+                  slipUrl={agentSlipModal.url}
+                  expectedAmountPkr={agentSlipModal.amount}
+                  onClose={() => setAgentSlipModal(null)}
+                />
               )}
             </div>
           )}
