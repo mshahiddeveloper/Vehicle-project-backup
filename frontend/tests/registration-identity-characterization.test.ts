@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   sql: vi.fn(),
   postBackendJson: vi.fn(),
   logAuditEvent: vi.fn(),
+  ensureLegacyUserRow: vi.fn(async () => undefined),
 }));
+
+vi.mock('@/lib/legacyUserMirror', () => ({ ensureLegacyUserRow: mocks.ensureLegacyUserRow }));
 
 vi.mock('@/lib/db', () => ({ getNeonSqlClient: () => mocks.sql }));
 vi.mock('@/lib/backendApi', () => ({
@@ -57,7 +60,7 @@ describe('registration identity mismatch characterization', () => {
     });
   });
 
-  it('creates a session for a Prisma-only ID and restores it without a legacy users row', async () => {
+  it('creates a session for a Prisma-only ID and mirrors it into the legacy users table', async () => {
     mocks.sql.mockResolvedValueOnce([{ has_users: true, has_staff: true }])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{
@@ -69,6 +72,7 @@ describe('registration identity mismatch characterization', () => {
     expect(response.status).toBe(201);
     expect((await response.json()).user.id).toBe(prismaId);
     expect(mocks.sql).not.toHaveBeenCalled();
+    expect(mocks.ensureLegacyUserRow).toHaveBeenCalledWith(expect.objectContaining({ id: prismaId, phone }));
 
     const restored = await me(new NextRequest('http://localhost:3000/api/auth/me', {
       headers: { cookie: response.headers.get('set-cookie')! },
