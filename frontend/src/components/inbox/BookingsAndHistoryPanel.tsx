@@ -5,8 +5,6 @@ import { CalendarDays, Loader2, MessagesSquare } from 'lucide-react';
 import { RegisteredUser } from '@/data/userAuth';
 import { ChatConversation, openBookingChat } from '@/data/chatEngine';
 
-type BookingTab = 'BOOKINGS' | 'HISTORY';
-
 interface BookingRow {
   id: string;
   booking_reference: string;
@@ -63,7 +61,6 @@ export function BookingsAndHistoryPanel({
   conversations: ChatConversation[];
   onOpened: (convId: string) => void;
 }) {
-  const [tab, setTab] = useState<BookingTab>('BOOKINGS');
   const [rows, setRows] = useState<BookingRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -174,21 +171,6 @@ export function BookingsAndHistoryPanel({
 
   return (
     <div className="flex-1 overflow-y-auto p-3 space-y-3">
-      <div className="flex gap-1.5">
-        {(['BOOKINGS', 'HISTORY'] as BookingTab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer ${
-              tab === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
-            }`}
-          >
-            {t === 'BOOKINGS' ? `Bookings (${active.length + past.length})` : `History (${history.length})`}
-          </button>
-        ))}
-      </div>
-
       {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
       {rows === null && !error && (
         <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
@@ -196,7 +178,7 @@ export function BookingsAndHistoryPanel({
         </div>
       )}
 
-      {rows !== null && tab === 'BOOKINGS' && (
+      {rows !== null && (
         <div className="space-y-4">
           <div className="space-y-2">
             <h5 className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1">
@@ -211,8 +193,9 @@ export function BookingsAndHistoryPanel({
         </div>
       )}
 
-      {rows !== null && tab === 'HISTORY' && (
+      {rows !== null && (
         <div className="space-y-2">
+          <h5 className="text-[11px] font-bold uppercase text-slate-500">Contact history</h5>
           <p className="text-[11px] text-slate-500">
             Everyone you have booked or enquired with. Open a chat to continue the discussion.
           </p>

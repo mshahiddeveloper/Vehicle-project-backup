@@ -526,14 +526,14 @@ function InboxContent() {
             </div>
           </div>
 
-          <div className="flex gap-1.5 px-4 pt-3">
+          <div className="flex px-2 bg-white border-b border-slate-200">
             {(['CHATS', 'BOOKINGS'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setListTab(t)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer ${
-                  listTab === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                className={`flex-1 py-2.5 text-xs font-bold border-b-2 cursor-pointer transition ${
+                  listTab === t ? 'border-[#0B6B4F] text-[#0B6B4F]' : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
                 {t === 'CHATS' ? 'Chats' : 'Bookings & history'}
