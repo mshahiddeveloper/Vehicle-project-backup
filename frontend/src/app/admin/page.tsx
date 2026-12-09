@@ -1450,16 +1450,30 @@ export default function SuperAdminDashboardPage() {
   // =========================================================================
   // 1. ALL LISTINGS FULL CRUD
   // =========================================================================
-  const [listings, setListings] = useState<any[]>([
-    { id: 'l-1', ref: 'LST-480853', title: 'Honda Civic Oriel Turbo 2024', city: 'Islamabad', rate: 14000, status: 'LIVE', lister: 'Kashif Autos', category: 'CAR_RENTAL', transmission: 'Automatic' },
-    { id: 'l-2', ref: 'LST-065123', title: 'Toyota Corolla Altis Grande 2024', city: 'Lahore', rate: 8500, status: 'LIVE', lister: 'Salman Rentals', category: 'CAR_RENTAL', transmission: 'CVT Automatic' },
-    { id: 'l-3', ref: 'SHF-2026-001', title: 'Hyundai Shehzore D-100 Shifting Pickup', city: 'Lahore', rate: 4500, status: 'LIVE', lister: 'Al-Makkah Transport', category: 'GOODS_TRANSPORT', transmission: 'Manual 5-Speed' },
-    { id: 'l-4', ref: 'PND-9901', title: 'Toyota HiAce Grand Cabin Office Commute', city: 'Lahore', rate: 8500, status: 'LIVE', lister: 'Metro Commute Services', category: 'PICK_AND_DROP', transmission: 'Automatic' },
-    { id: 'l-5', ref: 'DRV-1029', title: 'Tariq Mahmood - VIP Captain & Highway Pilot', city: 'Lahore', rate: 2500, status: 'LIVE', lister: 'Tariq Mahmood', category: 'DRIVER', transmission: 'Manual / Automatic' },
-    { id: 'l-6', ref: 'C2C-8821', title: 'Karachi ➔ Hyderabad Daily Intercity Carpool & Private Ride', city: 'Karachi', rate: 3000, status: 'LIVE', lister: 'Farhan Executive Fleet', category: 'CITY_TO_CITY', transmission: 'Automatic' },
-  ]);
+  const [listings, setListings] = useState<any[]>([]);
 
   const [editingListing, setEditingListing] = useState<any | null>(null);
+  useEffect(() => {
+    fetch(`/api/listings?includePaused=true&t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.success || !Array.isArray(d.listings)) return;
+        setListings(
+          d.listings.map((l: any) => ({
+            id: String(l.id),
+            ref: String(l.id).slice(0, 8).toUpperCase(),
+            title: l.title,
+            city: l.city,
+            rate: Number(l.daily_rate_pkr || 0),
+            status: l.is_paused ? 'PAUSED' : l.approval_status || 'PENDING_APPROVAL',
+            lister: l.owner_name || '',
+            category: l.category,
+            transmission: l.transmission,
+          }))
+        );
+      })
+      .catch(() => {});
+  }, []);
   const [showAddListingModal, setShowAddListingModal] = useState(false);
   const [newListingForm, setNewListingForm] = useState({
     title: '',
@@ -2096,111 +2110,6 @@ export default function SuperAdminDashboardPage() {
   const [servicesModalUser, setServicesModalUser] = useState<any | null>(null);
   const [selectedServicesForUser, setSelectedServicesForUser] = useState<SafarServiceType[]>([]);
 
-  const mockDirectoryUsers = [
-    {
-      id: 'usr-1',
-      name: 'Salman Rent a Car & Tours',
-      contactPerson: 'Salman Bashir',
-      phone: '+92 300 1234567',
-      role: 'CAR_RENTAL',
-      city: 'Lahore',
-      cnic: '35201-9876543-1',
-      ntnNumber: 'NTN-781920-3',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 15,
-      activeBookingsCount: 8,
-      plan: 'Professional Fleet (15 Vehicles)',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      smartCardScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'usr-2',
-      name: 'Tariq Mahmood',
-      contactPerson: 'Tariq Mahmood (Self)',
-      phone: '+92 301 9821045',
-      role: 'DRIVER',
-      city: 'Lahore',
-      cnic: '35201-4412098-5',
-      licenseNumber: 'LHR-DL-449102',
-      licenseExpiry: '2028-11-20',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 1,
-      activeBookingsCount: 4,
-      plan: 'Independent Captain Pass',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      licenseScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'usr-3',
-      name: 'Metro Commute Shuttles',
-      contactPerson: 'Rana Nadeem',
-      phone: '+92 322 8841920',
-      role: 'PICK_AND_DROP',
-      city: 'Islamabad / Rawalpindi',
-      cnic: '37405-1109283-7',
-      ntnNumber: 'NTN-990142-8',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 4,
-      activeBookingsCount: 42,
-      plan: 'Pick & Drop Shuttle Pass',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      smartCardScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'usr-4',
-      name: 'Al-Makkah Transport & Cargo',
-      contactPerson: 'Haji Abdul Rasheed',
-      phone: '+92 321 4409124',
-      role: 'SHIFTING',
-      city: 'Lahore',
-      cnic: '35202-4410291-5',
-      ntnNumber: 'NTN-660192-4',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 6,
-      activeBookingsCount: 11,
-      plan: 'Home Shifting & Cargo Pass',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      smartCardScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'usr-5',
-      name: 'Hamza Tariq',
-      contactPerson: 'Hamza Tariq (Customer)',
-      phone: '+92 300 8472910',
-      role: 'CUSTOMER',
-      city: 'Lahore',
-      cnic: '35202-8172910-3',
-      licenseNumber: 'LHR-DL-449102',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 0,
-      activeBookingsCount: 2,
-      plan: 'Public Customer Account',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      licenseScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'usr-6',
-      name: 'Kashif Autos & 4x4 Fleet',
-      contactPerson: 'Mian Kashif',
-      phone: '+92 333 4901842',
-      role: 'CAR_RENTAL',
-      city: 'Islamabad',
-      cnic: '37405-9912048-1',
-      ntnNumber: 'NTN-441029-9',
-      kycStatus: 'VERIFIED',
-      activeListingsCount: 8,
-      activeBookingsCount: 5,
-      plan: 'Professional Fleet Hub',
-      status: 'ACTIVE',
-      subscriptionStatus: 'ACTIVE',
-      smartCardScan: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80',
-    },
-  ];
 
   const allMergedDirectoryUsers = dbDirectoryUsers.map((u: any) => {
     const mappedRole =

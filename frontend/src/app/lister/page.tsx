@@ -341,8 +341,7 @@ export default function ListerDashboardPage() {
       setConfirmedMapLocation(user.city ? `${user.city}` : '');
       setListerSecondaryPhone('');
       try {
-        const userFleet = localStorage.getItem(`safarpk_fleet_${user.id}`);
-        setFleetList(userFleet ? JSON.parse(userFleet) : []);
+        setFleetList([]);
       } catch (e) {
         setFleetList([]);
       }
@@ -386,12 +385,8 @@ export default function ListerDashboardPage() {
               img: (Array.isArray(l.image_gallery) && l.image_gallery[0]) || 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
               youtubeUrl: l.youtube_url || undefined,
             }));
-            setFleetList((prev) => {
-              const seen = new Set(dbMapped.map((d: any) => d.id));
-              const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-              // Drop stale UUID items that were deleted from Neon DB
-              const localOnly = prev.filter((p) => !seen.has(p.id) && !uuidRegex.test(String(p.id)));
-              const merged = [...dbMapped, ...localOnly];
+            setFleetList(() => {
+              const merged = dbMapped;
               try {
                 localStorage.setItem(`safarpk_fleet_${user.id}`, JSON.stringify(merged));
               } catch {}
@@ -563,7 +558,7 @@ export default function ListerDashboardPage() {
   const canAddCustomCity = adminAllowsCustomCity && currentUser?.subscription?.status === 'ACTIVE';
 
   // Legacy Contact Info Sync
-  const [listerName, setListerName] = useState('Muhammad Salman');
+  const [listerName, setListerName] = useState('');
   const [listerPhone, setListerPhone] = useState('+92 300 1234567');
   const [listerWhatsApp, setListerWhatsApp] = useState('03102355671');
   const [listerSecondaryPhone, setListerSecondaryPhone] = useState('03219876543');
@@ -670,87 +665,10 @@ export default function ListerDashboardPage() {
   };
 
   // Existing Fleet
-  const [fleetList, setFleetList] = useState<any[]>([
-    {
-      id: 'f-1',
-      title: 'Toyota Corolla Altis Grande 2024',
-      reg: 'LEA-24-9988',
-      city: 'Islamabad',
-      dailyRate: 8500,
-      withDriverRate: 11000,
-      assignedDriver: 'Tariq Mahmood',
-      bookingRequirement: 'REQUIRED_DETAILS',
-      status: 'LIVE',
-      views: 342,
-      leads: 28,
-      img: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'f-2',
-      title: 'Honda Civic Oriel Turbo 2024',
-      reg: 'ISB-24-4412',
-      city: 'Islamabad',
-      dailyRate: 14000,
-      withDriverRate: 17000,
-      assignedDriver: 'Muhammad Akram',
-      bookingRequirement: 'REQUIRED_DETAILS',
-      status: 'LIVE',
-      views: 512,
-      leads: 45,
-      img: 'https://images.unsplash.com/photo-1590362891988-f77804703088?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'f-3',
-      title: 'Toyota Prado TX 2.8D 2023',
-      reg: 'ISB-PR-770',
-      city: 'Islamabad',
-      dailyRate: 35000,
-      withDriverRate: 40000,
-      assignedDriver: 'Sheraz Ali',
-      bookingRequirement: 'REQUIRED_DETAILS',
-      status: 'LIVE',
-      views: 780,
-      leads: 62,
-      img: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=600&auto=format&fit=crop&q=80',
-    },
-  ]);
+  const [fleetList, setFleetList] = useState<any[]>([]);
 
   // Lister Employed Driver / Captain Team
-  const [listerDriverTeam, setListerDriverTeam] = useState<any[]>([
-    {
-      id: 'ldrv-1',
-      name: 'Muhammad Akram',
-      phone: '+92 301 8472910',
-      cnic: '35201-9921045-3',
-      licenseCategory: 'HTV Commercial Captain',
-      assignedVehicleTitle: 'Honda Civic Oriel Turbo 2024 (ISB-24-4412)',
-      status: 'AVAILABLE',
-      rating: 4.9,
-      tripsCompleted: 48,
-    },
-    {
-      id: 'ldrv-2',
-      name: 'Tariq Mahmood',
-      phone: '+92 301 9821045',
-      cnic: '35202-4412098-1',
-      licenseCategory: 'VIP Captain Special',
-      assignedVehicleTitle: 'Toyota Corolla Altis Grande 2024 (LEA-24-9988)',
-      status: 'ON_DUTY',
-      rating: 5.0,
-      tripsCompleted: 76,
-    },
-    {
-      id: 'ldrv-3',
-      name: 'Sheraz Ali',
-      phone: '+92 321 8812049',
-      cnic: '35201-1120498-7',
-      licenseCategory: 'Luxury SUV Specialist',
-      assignedVehicleTitle: 'Toyota Prado TX 2.8D 2023 (ISB-PR-770)',
-      status: 'AVAILABLE',
-      rating: 4.8,
-      tripsCompleted: 34,
-    },
-  ]);
+  const [listerDriverTeam, setListerDriverTeam] = useState<any[]>([]);
 
   const [showAddListerDriverModal, setShowAddListerDriverModal] = useState(false);
   const [newListerDriverName, setNewListerDriverName] = useState('');
@@ -933,7 +851,7 @@ export default function ListerDashboardPage() {
     setTimeout(() => {
       setCnicScanState('SCANNED');
       setOwnerCnic('35201-9876543-1');
-      setOwnerName(personalFullName || 'Muhammad Salman');
+      setOwnerName(personalFullName || '');
     }, 1200);
   };
 

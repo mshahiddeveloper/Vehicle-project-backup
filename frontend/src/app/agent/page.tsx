@@ -563,84 +563,7 @@ export default function AgentDashboardPage() {
   const [selectedCallerModal, setSelectedCallerModal] = useState<any | null>(null);
   const [callerNotice, setCallerNotice] = useState<string | null>(null);
 
-  const [callerDirectory, setCallerDirectory] = useState<any[]>([
-    {
-      id: 'usr-1',
-      name: 'Hamza Tariq',
-      phone: '+92 300 8472910',
-      cnic: '35202-8172910-3',
-      role: 'CUSTOMER',
-      city: 'Lahore',
-      license: 'LHR-DL-449102',
-      recentBookingRef: 'BKG-8492',
-      bookingStatus: 'CONFIRMED',
-      assignedVehicle: 'Toyota Corolla Altis Grande 2024 (LEA-24-9988)',
-      activeComplaint: 'A/C gas check requested for DHA Phase 5 trip',
-      verificationStatus: 'VERIFIED',
-    },
-    {
-      id: 'usr-2',
-      name: 'Salman Tariq (Salman Rent a Car)',
-      phone: '+92 300 1234567',
-      cnic: '35201-1234567-1',
-      role: 'LISTER',
-      city: 'Lahore',
-      businessName: 'Salman Rent a Car & Luxury Fleets',
-      fbrNtn: '7819201-3 (ATL Active)',
-      activeListingsCount: 3,
-      subscriptionPlan: 'Professional Fleet (15 Vehicles)',
-      recentBookingRef: 'BKG-8492',
-      verificationStatus: 'VERIFIED',
-    },
-    {
-      id: 'usr-3',
-      name: 'Tariq Mahmood',
-      phone: '+92 301 9821045',
-      cnic: '35201-4412098-5',
-      role: 'DRIVER',
-      city: 'Lahore',
-      license: 'LHR-DL-449102 (PSV / LTV Commercial)',
-      dailyRate: 2500,
-      tripsCompleted: 142,
-      assignedVehicle: 'Toyota HiAce Grand Cabin (LEA-24-9988)',
-      verificationStatus: 'VERIFIED',
-    },
-    {
-      id: 'usr-4',
-      name: 'Al-Makkah Commute Express',
-      phone: '+92 321 4409124',
-      cnic: '35202-5561029-7',
-      role: 'SHUTTLE',
-      city: 'Lahore',
-      route: 'Johar Town ➔ Gulberg Main Blvd (14 Seats)',
-      monthlyFare: 8500,
-      activeVehicle: 'Toyota HiAce Grand Cabin (LEA-24-9988)',
-      verificationStatus: 'VERIFIED',
-    },
-    {
-      id: 'usr-5',
-      name: 'Pak Movers & Shifting Logistics',
-      phone: '+92 300 9988776',
-      cnic: '35201-7788192-3',
-      role: 'CARGO',
-      city: 'Lahore',
-      vehicle: 'Hyundai Shehzore D-100 Shifting Truck',
-      capacityTons: 2.5,
-      verificationStatus: 'VERIFIED',
-    },
-    {
-      id: 'usr-6',
-      name: 'Ayesha Malik',
-      phone: '+92 321 9988771',
-      cnic: '35201-8849201-4',
-      role: 'CUSTOMER',
-      city: 'Islamabad',
-      recentBookingRef: 'BKG-4412',
-      bookingStatus: 'CONFIRMED',
-      assignedVehicle: 'Honda Civic Oriel Turbo 2024 (ISB-24-4412)',
-      verificationStatus: 'VERIFIED',
-    },
-  ]);
+  const [callerDirectory, setCallerDirectory] = useState<any[]>([]);
 
   // Persistent Resolved Callers & Disputes Registry (persists across page reloads & sessions)
   const [resolvedCallerIds, setResolvedCallerIds] = useState<Record<string, { resolvedAt: string; resolvedBy: string }>>({});
@@ -724,42 +647,7 @@ export default function AgentDashboardPage() {
   };
 
   // Pending Vehicle Listings Queue
-  const [pendingListings, setPendingListings] = useState<any[]>([
-    {
-      id: 'lst-pend-1',
-      listingRef: 'LST-992104',
-      vehicleTitle: 'Toyota Corolla Altis Grande 2024',
-      listerName: 'Salman Rent a Car & Tours',
-      listerPhone: '+923001234567',
-      city: 'Islamabad',
-      regNumber: 'LEA-24-9988',
-      chassisNumber: 'NZE141-9081245',
-      engineNumber: '1NZ-FE-829104',
-      ownerCnic: '35201-9876543-1',
-      dailyRate: 8500,
-      submittedAt: '2026-11-10T08:30:00Z',
-      photosCount: 6,
-      documentsStatus: 'ALL_ATTACHED',
-      img: 'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'lst-pend-2',
-      listingRef: 'LST-551029',
-      vehicleTitle: 'Hyundai Shehzore D-100 Shifting Pickup',
-      listerName: 'Al-Makkah Transport Logistics',
-      listerPhone: '+923214409124',
-      city: 'Lahore',
-      regNumber: 'LHR-SH-202',
-      chassisNumber: 'HY-SH-4491024',
-      engineNumber: 'D4BB-88910',
-      ownerCnic: '35202-4410291-5',
-      dailyRate: 4500,
-      submittedAt: '2026-11-10T09:15:00Z',
-      photosCount: 4,
-      documentsStatus: 'ALL_ATTACHED',
-      img: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=600&auto=format&fit=crop&q=80',
-    },
-  ]);
+  const [pendingListings, setPendingListings] = useState<any[]>([]);
 
   // Live Dynamic Subscription Ledger from Storage
   const [subscriptionLedger, setSubscriptionLedger] = useState<SubscriptionPaymentRecord[]>([]);
