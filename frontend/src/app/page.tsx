@@ -1182,7 +1182,7 @@ export default function HomePage() {
     <div className="min-h-screen bg-white font-sans text-[#101828] flex flex-col antialiased">
       {/* Mobile App View: Authentic Native iOS/Android experience as requested */}
       <div className="md:hidden flex-1 flex flex-col">
-        <MobileHomeNativeView liveCars={dbCars} liveDrivers={dbDrivers} liveRides={dbRides} liveShuttles={dbShuttles} liveMovers={dbMovers} />
+        <MobileHomeNativeView liveCars={dbCars} liveDrivers={dbDrivers} liveRides={dbRides} liveShuttles={dbShuttles} liveMovers={dbMovers} liveLoading={loadingDbCars} />
       </div>
 
       {/* Desktop Web Experience */}

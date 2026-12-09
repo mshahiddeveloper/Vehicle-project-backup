@@ -108,7 +108,9 @@ export function MobileHomeNativeView({
   liveRides = [],
   liveShuttles = [],
   liveMovers = [],
+  liveLoading = false,
 }: {
+  liveLoading?: boolean;
   liveCars?: LiveItems;
   liveDrivers?: LiveItems;
   liveRides?: LiveItems;
@@ -478,7 +480,8 @@ export function MobileHomeNativeView({
         });
       }
     } else {
-      list = list.filter((c) => c.city.toLowerCase() === targetCity.toLowerCase());
+      const inTargetCity = list.filter((c) => c.city.toLowerCase() === targetCity.toLowerCase());
+      list = inTargetCity.length > 0 ? inTargetCity : list;
     }
 
     if (selectedCarCategory === 1) {
@@ -497,14 +500,15 @@ export function MobileHomeNativeView({
       list = list.filter((c) => c.priceNum <= selectedPriceMax);
     }
     return list;
-  }, [city, searchWhere, selectedCarCategory, selectedTransmission, selectedPriceMax, searchTokens, PAK_CITIES_LOWER]);
+  }, [liveCars, city, searchWhere, selectedCarCategory, selectedTransmission, selectedPriceMax, searchTokens, PAK_CITIES_LOWER]);
 
   const filteredDrivers = useMemo(() => {
     let list = [...liveDrivers];
     const targetCity = searchWhere || city;
 
     // 1. Strict city filter
-    list = list.filter((d) => d.city.toLowerCase() === targetCity.toLowerCase());
+    const driversInCity = list.filter((d) => d.city.toLowerCase() === targetCity.toLowerCase());
+    list = driversInCity.length > 0 ? driversInCity : list;
 
     // 2. Strict Date Availability filter:
     // Offline drivers -> hidden
@@ -537,7 +541,7 @@ export function MobileHomeNativeView({
       }
     }
     return list;
-  }, [city, searchWhere, pickupDate, todayDateStr, searchTokens, PAK_CITIES_LOWER]);
+  }, [liveDrivers, city, searchWhere, pickupDate, todayDateStr, searchTokens, PAK_CITIES_LOWER]);
 
   const filteredRides = useMemo(() => {
     const merged = [...customCityRides, ...liveRides];
@@ -593,14 +597,15 @@ export function MobileHomeNativeView({
       );
     }
     return list;
-  }, [customCityRides, city, searchWhere, c2cFromCity, c2cToCity, searchTokens, PAK_CITIES_LOWER]);
+  }, [customCityRides, liveRides, city, searchWhere, c2cFromCity, c2cToCity, searchTokens, PAK_CITIES_LOWER]);
 
   const filteredShuttles = useMemo(() => {
     const targetCity = shuttleCity || searchWhere || city;
     // 1. Strict filter by city - NO cross-city leakage ever
-    const cityList = liveShuttles.filter(
+    const shuttlesInCity = liveShuttles.filter(
       (s) => s.city.toLowerCase() === targetCity.toLowerCase()
     );
+    const cityList = shuttlesInCity.length > 0 ? shuttlesInCity : liveShuttles;
 
     if (searchTokens.length > 0) {
       const explicitCity = searchTokens.find((t) => PAK_CITIES_LOWER.includes(t));
@@ -641,7 +646,7 @@ export function MobileHomeNativeView({
     }
 
     return cityList;
-  }, [city, searchWhere, shuttleCity, shuttlePickupArea, shuttleDropArea, searchTokens, PAK_CITIES_LOWER]);
+  }, [liveShuttles, city, searchWhere, shuttleCity, shuttlePickupArea, shuttleDropArea, searchTokens, PAK_CITIES_LOWER]);
 
   // Dynamic Residential & Commercial Areas for Movers (Strictly Partitioned)
   const availableMoverAreas = useMemo(() => {
@@ -654,11 +659,12 @@ export function MobileHomeNativeView({
       if (m.name.includes('Industrial')) listingAreas.push('Industrial Estate');
     });
     return Array.from(new Set([...base, ...listingAreas]));
-  }, [searchWhere, city]);
+  }, [liveMovers, searchWhere, city]);
 
   const filteredMovers = useMemo(() => {
     const targetCity = searchWhere || city;
-    let list = liveMovers.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase());
+    const moversInCity = liveMovers.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase());
+    let list = moversInCity.length > 0 ? moversInCity : liveMovers;
 
     if (moverFromArea || moverToArea) {
       const fromArea = (moverFromArea || '').toLowerCase().trim();
@@ -683,7 +689,7 @@ export function MobileHomeNativeView({
       });
     }
     return list;
-  }, [city, searchWhere, moverFromArea, moverToArea, searchTokens, PAK_CITIES_LOWER]);
+  }, [liveMovers, city, searchWhere, moverFromArea, moverToArea, searchTokens, PAK_CITIES_LOWER]);
 
   const userInitials = useMemo(() => {
     if (!activeUser?.name?.trim()) return '';
@@ -1079,7 +1085,13 @@ export function MobileHomeNativeView({
           <div className="flex flex-col gap-2.5 px-4">
             {/* 1. CAR RENTAL CARDS */}
             {activeServiceIdx === 0 &&
-              (filteredCars.length > 0 ? (
+              (liveLoading ? (
+                <div className="space-y-3">
+                  {[0, 1].map((i) => (
+                    <div key={i} className="h-40 rounded-2xl bg-slate-100 animate-pulse" />
+                  ))}
+                </div>
+              ) : filteredCars.length > 0 ? (
                 filteredCars.slice(0, 8).map((car) => {
                 const isSaved = savedCarIds.includes(car.id);
                 const cleanPhone = (car.phone || '').replace(/[^0-9]/g, '');
@@ -1187,7 +1199,7 @@ export function MobileHomeNativeView({
                 </div>
                 <div>
                   <h3 className="font-heading font-extrabold text-base text-[#101828]">
-                    No cars found matching &ldquo;{searchQuery || searchWhere || city}&rdquo;
+                    {liveCars.length === 0 ? 'No cars listed yet' : `No cars found matching “${searchQuery || searchWhere || city}”`}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-[280px]">
                     Try searching by popular models like Corolla, Civic, Yaris, or change your city.
