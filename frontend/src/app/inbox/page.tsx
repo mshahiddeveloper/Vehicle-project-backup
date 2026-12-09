@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { NotificationBellButton } from '@/components/NotificationBellButton';
 import { containsLink } from '@/lib/chatPolicy';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -463,6 +464,23 @@ function InboxContent() {
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-100 font-sans text-[#101828] flex flex-col antialiased overflow-hidden">
+      <header className="h-14 shrink-0 bg-white border-b border-slate-200 flex items-center justify-between px-3 sm:px-5">
+        <div className="flex items-center gap-2 min-w-0">
+          <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : (window.location.href = '/'))} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer">
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <a href="/" className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#0B6B4F] text-white font-extrabold flex items-center justify-center">S</span>
+            <span className="font-heading font-extrabold text-base text-slate-900 truncate">SafarPK</span>
+          </a>
+        </div>
+        <div className="flex items-center gap-1">
+          <NotificationBellButton activeUser={activeUser} />
+          <a href="/settings" aria-label="Profile" className="w-9 h-9 rounded-full bg-emerald-100 text-[#0B6B4F] font-extrabold text-xs flex items-center justify-center">
+            {(activeUser?.name || '?').slice(0, 2).toUpperCase()}
+          </a>
+        </div>
+      </header>
       {/* Purged Notification Toast if 7-day retention cleaned old messages */}
       {purgedNotification !== null && purgedNotification > 0 && (
         <div className="bg-emerald-700 text-white text-xs font-semibold py-2 px-4 text-center flex items-center justify-center gap-2">
@@ -486,7 +504,6 @@ function InboxContent() {
           {/* Header */}
           <div className="p-4 border-b border-slate-200 flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <a href="/" className="text-[11px] font-bold text-[#0B6B4F] hover:underline">← Back to SafarPK</a>
               <h1 className="font-heading font-extrabold text-xl sm:text-2xl text-slate-900">
                 Messages
               </h1>
@@ -1072,11 +1089,6 @@ function InboxContent() {
           )}
         </section>
       </main>
-
-      {/* Footer (Hidden in active chat mode) */}
-      <div className={mobileView === 'CHAT' ? 'hidden' : 'hidden md:block'}>
-        <AppFooter />
-      </div>
 
       {/* Bottom Nav Bar (Hidden in active chat mode so input bar stays at bottom) */}
       <div className={mobileView === 'CHAT' ? 'hidden' : 'block'}>
