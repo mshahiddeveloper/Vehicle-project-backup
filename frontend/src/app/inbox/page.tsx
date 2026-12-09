@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { containsLink } from '@/lib/chatPolicy';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
@@ -19,7 +20,7 @@ import {
   ChatConversation,
   ChatMessage,
   formatMessageTime,
-  SEVEN_DAYS_MS,
+  RETENTION_MS,
   purgeExpiredMessages,
   getWhatsAppTargetUrl,
   getAutoReplyWhatsAppPhone,
@@ -69,6 +70,21 @@ function InboxContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileView, setMobileView] = useState<'LIST' | 'CHAT'>('LIST');
   const [listTab, setListTab] = useState<'CHATS' | 'BOOKINGS'>('CHATS');
+  const [chatPolicy, setChatPolicy] = useState<{ suspendedUntil: string | null; notice: string | null }>({ suspendedUntil: null, notice: null });
+
+  useEffect(() => {
+    const onPolicy = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.code === 'CHAT_SUSPENDED') {
+        setChatPolicy({ suspendedUntil: d.until || new Date(Date.now() + 24 * 3600 * 1000).toISOString(), notice: d.error || null });
+        return;
+      }
+      setChatPolicy((prev) => ({ ...prev, notice: d.error || 'Message was not sent.' }));
+      setTimeout(() => setChatPolicy((prev) => ({ ...prev, notice: null })), 4000);
+    };
+    window.addEventListener('safarpk_chat_policy', onPolicy);
+    return () => window.removeEventListener('safarpk_chat_policy', onPolicy);
+  }, []);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showDetailsDrawer, setShowDetailsDrawer] = useState(false);
   const [purgedNotification, setPurgedNotification] = useState<number | null>(null);
@@ -321,6 +337,11 @@ function InboxContent() {
   // Handle Send Message
   const handleSendMessage = () => {
     if (!inputText.trim() || !activeConv || !activeUser) return;
+    if (containsLink(inputText)) {
+      setChatPolicy((prev) => ({ ...prev, notice: 'Links are not allowed in chat messages. Please share details as plain text.' }));
+      setTimeout(() => setChatPolicy((prev) => ({ ...prev, notice: null })), 4000);
+      return;
+    }
 
     sendChatMessage({
       conversationId: activeConv.id,
@@ -441,45 +462,31 @@ function InboxContent() {
   }
 
   return (
-    <div
-      className={`bg-slate-50 font-sans text-[#101828] flex flex-col antialiased ${
-        mobileView === 'CHAT' ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
-      }`}
-    >
-      {/* 1. Global Navigation Header (Hidden in active mobile chat to give 100% app experience) */}
-      <div className={mobileView === 'CHAT' ? 'hidden md:block' : 'block'}>
-        <AppHeader />
-      </div>
-
+    <div className="fixed inset-0 z-[60] bg-slate-100 font-sans text-[#101828] flex flex-col antialiased overflow-hidden">
       {/* Purged Notification Toast if 7-day retention cleaned old messages */}
       {purgedNotification !== null && purgedNotification > 0 && (
         <div className="bg-emerald-700 text-white text-xs font-semibold py-2 px-4 text-center flex items-center justify-center gap-2">
           <ShieldCheck className="w-4 h-4" />
           <span>
-            7-Day Retention: Cleaned {purgedNotification} expired message(s) to optimize storage.
+            90-Day Retention: Cleaned {purgedNotification} expired message(s) to optimize storage.
           </span>
         </div>
       )}
 
       {/* Main Container */}
-      <main
-        className={`flex-1 max-w-[1280px] w-full mx-auto flex flex-col md:flex-row min-w-0 ${
-          mobileView === 'CHAT'
-            ? 'h-[100dvh] md:h-[calc(100vh-130px)] overflow-hidden'
-            : 'min-h-[640px]'
-        }`}
-      >
+      <main className="flex-1 w-full flex flex-col md:flex-row min-w-0 min-h-0 overflow-hidden">
         {/* ===================================================================== */}
         {/* 1. THREADS SIDEBAR (List of conversations)                             */}
         {/* ===================================================================== */}
         <aside
-          className={`w-full md:w-80 lg:w-96 border-r border-slate-200 flex flex-col bg-white shrink-0 ${
+          className={`w-full md:w-[300px] lg:w-[340px] border-r border-slate-200 flex flex-col bg-white shrink-0 min-h-0 ${
             mobileView === 'CHAT' ? 'hidden md:flex' : 'flex flex-1'
           }`}
         >
           {/* Header */}
           <div className="p-4 border-b border-slate-200 flex flex-col gap-3">
             <div className="flex items-center justify-between">
+              <a href="/" className="text-[11px] font-bold text-[#0B6B4F] hover:underline">← Back to SafarPK</a>
               <h1 className="font-heading font-extrabold text-xl sm:text-2xl text-slate-900">
                 Messages
               </h1>
@@ -632,7 +639,7 @@ function InboxContent() {
         {/* ===================================================================== */}
         <section
           className={`flex-1 flex flex-col bg-white min-w-0 relative ${
-            mobileView === 'LIST' ? 'hidden md:flex' : 'flex h-[100dvh] md:h-full'
+            mobileView === 'LIST' ? 'hidden md:flex' : 'flex h-full'
           }`}
         >
           {activeConv ? (
@@ -1006,6 +1013,14 @@ function InboxContent() {
               {/* =============================================================== */}
               {/* 2E. STICKY BOTTOM INPUT BAR (Lightweight Text-Only, Zero DB Files) */}
               {/* =============================================================== */}
+              {chatPolicy.notice && (
+                <div className="px-3 py-2 bg-amber-50 border-t border-amber-200 text-[11px] font-semibold text-amber-900">{chatPolicy.notice}</div>
+              )}
+              {chatPolicy.suspendedUntil && new Date(chatPolicy.suspendedUntil).getTime() > Date.now() ? (
+                <div className="p-3 bg-red-50 border-t border-red-200 text-xs font-semibold text-red-800 text-center shrink-0">
+                  Messaging is suspended until {new Date(chatPolicy.suspendedUntil).toLocaleString()} because of a policy violation.
+                </div>
+              ) : (
               <div className="p-2.5 sm:p-3 bg-white border-t border-slate-200 flex items-center gap-2 pb-safe shrink-0 shadow-lg">
                 <input
                   type="text"
@@ -1030,6 +1045,7 @@ function InboxContent() {
                   <Send className="w-4 h-4 ml-0.5" />
                 </button>
               </div>
+              )}
             </>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-500 space-y-3">

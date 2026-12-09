@@ -16,7 +16,7 @@ export interface ChatMessage {
   timeStr: string;
   read: boolean;
   ref?: string;
-  expiresAt: number; // 7 days from creation
+  expiresAt: number; // retention window from creation
   deleted?: boolean;
   autoReplyWhatsAppPhone?: string;
 }
@@ -58,8 +58,8 @@ export interface ChatConversation {
   updatedAt: number;
 }
 
-// 7-Day Retention Limit in Milliseconds
-export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+// 90-Day Retention Limit in Milliseconds
+export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 const STORAGE_KEY_MESSAGES = 'safarpk_chat_messages_v2';
 const STORAGE_KEY_CONVERSATIONS = 'safarpk_chat_conversations_v2';
@@ -253,7 +253,7 @@ export function generateOwnerFollowUpWhatsAppText(meta: BookingMetadata): string
 }
 
 /**
- * Automatically purges any message older than 7 days from storage
+ * Automatically purges any message older than the retention window from storage
  * so the database and browser storage remain lightweight.
  */
 export function purgeExpiredMessages(): number {
@@ -266,9 +266,9 @@ export function purgeExpiredMessages(): number {
     const allMessages: ChatMessage[] = JSON.parse(raw);
     const now = Date.now();
 
-    // Keep only messages less than 7 days old and not marked deleted
+    // Keep only messages within the retention window and not marked deleted
     const validMessages = allMessages.filter(
-      (m) => now - m.timestamp <= SEVEN_DAYS_MS && !m.deleted
+      (m) => now - m.timestamp <= RETENTION_MS && !m.deleted
     );
 
     const purged = allMessages.length - validMessages.length;
@@ -401,7 +401,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo - 10 * 60 * 1000),
         read: true,
         ref: 'SF-24817',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       },
       {
         id: `m-init-2`,
@@ -416,7 +416,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo),
         read: false,
         ref: 'SF-24817',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       }
     );
 
@@ -477,7 +477,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(oneDayAgo - 30 * 60 * 1000),
         read: true,
         ref: 'SF-19042',
-        expiresAt: oneDayAgo + SEVEN_DAYS_MS,
+        expiresAt: oneDayAgo + RETENTION_MS,
       },
       {
         id: `m-init-4`,
@@ -492,7 +492,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(oneDayAgo),
         read: true,
         ref: 'SF-19042',
-        expiresAt: oneDayAgo + SEVEN_DAYS_MS,
+        expiresAt: oneDayAgo + RETENTION_MS,
       }
     );
   } else if (user.role === 'LISTER') {
@@ -554,7 +554,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo - 20 * 60 * 1000),
         read: true,
         ref: 'SF-28910',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       },
       {
         id: `m-init-6`,
@@ -569,7 +569,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo - 5 * 60 * 1000),
         read: true,
         ref: 'SF-28910',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       },
       {
         id: `m-init-7`,
@@ -584,7 +584,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo),
         read: false,
         ref: 'SF-28910',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       }
     );
   } else if (user.role === 'DRIVER') {
@@ -645,7 +645,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo - 15 * 60 * 1000),
         read: true,
         ref: 'DR-44019',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       },
       {
         id: `m-init-9`,
@@ -660,7 +660,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
         timeStr: formatMessageTime(twoHoursAgo),
         read: true,
         ref: 'DR-44019',
-        expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+        expiresAt: twoHoursAgo + RETENTION_MS,
       }
     );
   } else if (user.role === 'PROVIDER') {
@@ -720,7 +720,7 @@ export function seedDefaultConversationsForUser(user: RegisteredUser): ChatConve
       timeStr: formatMessageTime(twoHoursAgo),
       read: false,
       ref: 'MV-91024',
-      expiresAt: twoHoursAgo + SEVEN_DAYS_MS,
+      expiresAt: twoHoursAgo + RETENTION_MS,
     });
   }
 
@@ -822,7 +822,7 @@ export function sendChatMessage({
     timeStr,
     read: false,
     ref,
-    expiresAt: now + SEVEN_DAYS_MS,
+    expiresAt: now + RETENTION_MS,
   };
 
   // 1. Save Message
@@ -883,7 +883,19 @@ export function sendChatMessage({
         message: newMsg,
         conversation: conv,
       }),
-    }).catch(() => {});
+    })
+      .then(async (res) => {
+        if (res.ok) return;
+        const data = await res.json().catch(() => null);
+        saveAllMessages(getAllMessages().filter((m) => m.id !== newMsg.id));
+        window.dispatchEvent(
+          new CustomEvent('safarpk_chat_policy', {
+            detail: { code: data?.code ?? null, error: data?.error ?? 'Message was not sent.', until: data?.until ?? null, conversationId },
+          })
+        );
+        window.dispatchEvent(new CustomEvent('safarpk_chat_updated', { detail: { conversationId } }));
+      })
+      .catch(() => {});
 
     window.dispatchEvent(
       new CustomEvent('safarpk_chat_updated', {
@@ -1057,7 +1069,7 @@ export function triggerSmartHostReply({
       timeStr: formatMessageTime(replyNow),
       read: false,
       ref,
-      expiresAt: replyNow + SEVEN_DAYS_MS,
+      expiresAt: replyNow + RETENTION_MS,
       autoReplyWhatsAppPhone: whatsappPhone,
     };
 
@@ -1243,7 +1255,7 @@ export function startOrOpenConversation({
     timeStr: formatMessageTime(now),
     read: false,
     ref: refCode,
-    expiresAt: now + SEVEN_DAYS_MS,
+    expiresAt: now + RETENTION_MS,
   };
   const msgs = getAllMessages();
   msgs.push(msg);
@@ -1368,7 +1380,7 @@ export function recordChatDirectHandoff({
     timestamp: now,
     timeStr: formatMessageTime(now),
     read: true,
-    expiresAt: now + SEVEN_DAYS_MS,
+    expiresAt: now + RETENTION_MS,
   };
 
   const allMsgs = getAllMessages();
@@ -1435,7 +1447,7 @@ export function acceptChatBooking(conversationId: string, listerName: string): C
     timestamp: now,
     timeStr: formatMessageTime(now),
     read: true,
-    expiresAt: now + SEVEN_DAYS_MS,
+    expiresAt: now + RETENTION_MS,
   };
 
   const allMsgs = getAllMessages();

@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({ sql: vi.fn(), session: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getNeonSqlClient: () => mocks.sql }));
 vi.mock('@/lib/session', () => ({ getSessionFromRequest: mocks.session }));
+vi.mock('@/lib/chatSuspension', () => ({ getChatSuspensionUntil: vi.fn(async () => null), suspendChat: vi.fn(async () => undefined) }));
 import { POST } from '../src/app/api/chat/route';
 
 const sender = '83c22abc-1b13-46c1-8c3a-165f1f230111';

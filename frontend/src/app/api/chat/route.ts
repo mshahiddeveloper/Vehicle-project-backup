@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { containsLink, containsMarkup, CHAT_SUSPENSION_HOURS } from '@/lib/chatPolicy';
+import { logAuditEvent } from '@/lib/auditLogServer';
+import { getChatSuspensionUntil, suspendChat } from '@/lib/chatSuspension';
 import { getNeonSqlClient } from '@/lib/db';
 import { SessionPayload } from '@/lib/session';
 import {
@@ -86,7 +89,7 @@ export async function GET(req: NextRequest) {
         timeStr: m.time_str,
         read: Boolean(m.read),
         ref: m.ref,
-        expiresAt: Number(m.expires_at || Date.now() + 7 * 86400000),
+        expiresAt: Number(m.expires_at || Date.now() + 90 * 86400000),
       }));
       return NextResponse.json({ success: true, messages: mapped }, { headers: NO_STORE_HEADERS });
     }
@@ -214,7 +217,7 @@ export async function POST(req: NextRequest) {
               ${sanitizePlainText(initialMsg.timeStr, 40)},
               false,
               ${initialMsg.ref ? sanitizePlainText(initialMsg.ref, 100) : null},
-              ${Number(initialMsg.expiresAt || Date.now() + 7 * 86400000)}
+              ${Number(initialMsg.expiresAt || Date.now() + 90 * 86400000)}
             )
             ON CONFLICT (id) DO NOTHING
             RETURNING id;
@@ -250,6 +253,34 @@ export async function POST(req: NextRequest) {
     const msg = body.message;
     if (!msg?.conversationId || !msg?.text) {
       return jsonError('conversationId and text are required.', 400);
+    }
+
+    const suspendedUntil = await getChatSuspensionUntil(session.id);
+    if (suspendedUntil) {
+      return jsonError(
+        `Messaging is suspended until ${suspendedUntil.toISOString()} because of a policy violation.`,
+        403,
+        { code: 'CHAT_SUSPENDED', until: suspendedUntil.toISOString() }
+      );
+    }
+    const rawText = String(msg.text);
+    if (containsMarkup(rawText)) {
+      await suspendChat(session.id, 'Script or markup in chat message');
+      void logAuditEvent({
+        actorId: session.id,
+        actorRole: session.role,
+        actionType: 'CHAT_SECURITY_VIOLATION',
+        targetResource: 'CHAT',
+        resourceId: String(msg.conversationId).slice(0, 120),
+      });
+      return jsonError(
+        `Your message was blocked because it contains code or scripts, which SafarPK does not allow. Messaging is suspended for ${CHAT_SUSPENSION_HOURS} hours.`,
+        403,
+        { code: 'CHAT_SUSPENDED' }
+      );
+    }
+    if (containsLink(rawText)) {
+      return jsonError('Links are not allowed in chat messages. Please share details as plain text.', 400, { code: 'CHAT_LINK_BLOCKED' });
     }
 
     const convId = sanitizePlainText(msg.conversationId, 120);
@@ -324,7 +355,7 @@ export async function POST(req: NextRequest) {
         ${sanitizePlainText(msg.timeStr, 40)},
         false,
         ${msg.ref ? sanitizePlainText(msg.ref, 100) : null},
-        ${Number(msg.expiresAt || Date.now() + 7 * 86400000)}
+        ${Number(msg.expiresAt || Date.now() + 90 * 86400000)}
       )
       ON CONFLICT (id) DO NOTHING
       RETURNING id
