@@ -1474,66 +1474,83 @@ export default function SuperAdminDashboardPage() {
       })
       .catch(() => {});
   }, []);
-  const [showAddListingModal, setShowAddListingModal] = useState(false);
-  const [newListingForm, setNewListingForm] = useState({
-    title: '',
-    city: 'Lahore',
-    rate: 7000,
-    lister: 'SafarPK Direct Override',
-    category: 'CAR_RENTAL',
-    transmission: 'Automatic',
-    status: 'LIVE',
-  });
 
-  const handleSaveListingEdit = () => {
+  const handleSaveListingEdit = async () => {
     if (!editingListing) return;
-    setListings(listings.map((l) => (l.id === editingListing.id ? { ...editingListing } : l)));
+    const moderationStatus = editingListing.status === 'LIVE' ? 'APPROVED' : editingListing.status === 'SUSPENDED' ? 'SUSPENDED' : undefined;
+    try {
+      const res = await fetch(`/api/listings/${encodeURIComponent(editingListing.id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editingListing.title,
+          city: editingListing.city,
+          dailyRatePkr: Number(editingListing.rate),
+          category: editingListing.category,
+          transmission: editingListing.transmission,
+          moderationStatus,
+        }),
+      });
+      if (!res.ok) {
+        setAdminNotice('Could not save the listing. Please try again.');
+        setTimeout(() => setAdminNotice(null), 3000);
+        return;
+      }
+    } catch {
+      setAdminNotice('Network error while saving the listing.');
+      setTimeout(() => setAdminNotice(null), 3000);
+      return;
+    }
+    setListings((prev) => prev.map((l) => (l.id === editingListing.id ? { ...editingListing } : l)));
     setAdminNotice(`Listing ${editingListing.ref} (${editingListing.title}) successfully updated.`);
     setEditingListing(null);
     setTimeout(() => setAdminNotice(null), 3000);
   };
 
-  const handleDeleteListing = (id: string, ref: string) => {
-    if (confirm(`Are you sure you want to permanently delete listing ${ref}? This action is irreversible.`)) {
-      setListings(listings.filter((l) => l.id !== id));
-      setAdminNotice(`Listing ${ref} permanently deleted from platform.`);
+  const handleDeleteListing = async (id: string, ref: string) => {
+    if (!confirm(`Are you sure you want to permanently delete listing ${ref}? This action is irreversible.`)) return;
+    try {
+      const res = await fetch(`/api/listings/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
+      if (!res.ok) {
+        setAdminNotice('Could not delete the listing. Please try again.');
+        setTimeout(() => setAdminNotice(null), 3000);
+        return;
+      }
+    } catch {
+      setAdminNotice('Network error while deleting the listing.');
       setTimeout(() => setAdminNotice(null), 3000);
+      return;
     }
+    setListings((prev) => prev.filter((l) => l.id !== id));
+    setAdminNotice(`Listing ${ref} permanently deleted from platform.`);
+    setTimeout(() => setAdminNotice(null), 3000);
   };
 
-  const handleCreateOverrideListing = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newId = `l-${Date.now()}`;
-    const newRef = `LST-${Math.floor(100000 + Math.random() * 900000)}`;
-    const created = {
-      id: newId,
-      ref: newRef,
-      ...newListingForm,
-    };
-    setListings([created, ...listings]);
-    setShowAddListingModal(false);
-    setNewListingForm({
-      title: '',
-      city: 'Lahore',
-      rate: 7000,
-      lister: 'SafarPK Direct Override',
-      category: 'CAR_RENTAL',
-      transmission: 'Automatic',
-      status: 'LIVE',
-    });
-    setAdminNotice(`Direct listing ${newRef} created and published LIVE.`);
-    setTimeout(() => setAdminNotice(null), 3500);
-  };
 
-  const toggleListingStatus = (id: string) => {
+  const toggleListingStatus = async (id: string) => {
     const target = listings.find((l) => l.id === id);
-    const res = toggleListingPause(id, 'Super Admin', target?.ref);
-    setListings(
-      listings.map((l) =>
-        l.id === id ? { ...l, status: res.isPaused ? 'SUSPENDED' : 'LIVE' } : l
-      )
-    );
-    setAdminNotice(res.message);
+    if (!target) return;
+    const pauseNow = target.status !== 'SUSPENDED';
+    try {
+      const res = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isPaused: pauseNow, pauseReason: pauseNow ? 'Paused by Super Admin' : null }),
+      });
+      if (!res.ok) {
+        setAdminNotice('Could not change listing status. Please try again.');
+        setTimeout(() => setAdminNotice(null), 3000);
+        return;
+      }
+    } catch {
+      setAdminNotice('Network error while changing listing status.');
+      setTimeout(() => setAdminNotice(null), 3000);
+      return;
+    }
+    setListings((prev) => prev.map((l) => (l.id === id ? { ...l, status: pauseNow ? 'SUSPENDED' : 'LIVE' } : l)));
+    setAdminNotice(pauseNow ? `Listing ${target.ref} paused.` : `Listing ${target.ref} is live again.`);
     setTimeout(() => setAdminNotice(null), 3000);
   };
 
@@ -4206,14 +4223,6 @@ export default function SuperAdminDashboardPage() {
                       Super Admin master control: Edit any vehicle listing, alter daily rates, suspend fraud listings, or add override listings.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddListingModal(true)}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>➕ Add Direct Override Listing</span>
-                  </button>
                 </div>
 
                 {/* Service Category Filters */}
@@ -9791,106 +9800,6 @@ export default function SuperAdminDashboardPage() {
       {/* ========================================================================= */}
       {/* MODAL 5: ADD DIRECT OVERRIDE LISTING                                      */}
       {/* ========================================================================= */}
-      {showAddListingModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-hidden"
-          onClick={() => setShowAddListingModal(false)}
-        >
-          <div
-            className="bg-slate-950 border border-slate-800 w-full max-w-lg rounded-3xl p-6 text-xs space-y-4 text-slate-200 max-h-[90vh] overflow-y-auto shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h4 className="font-black text-sm text-white">Create Direct Override Listing</h4>
-                <p className="text-[11px] text-slate-400">Super Admin direct publish without agent queue</p>
-              </div>
-              <button onClick={() => setShowAddListingModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateOverrideListing} className="space-y-3">
-              <div>
-                <label className="font-bold text-slate-300 block mb-1">Vehicle / Route Title *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Toyota Prado TX L-Package 2024"
-                  value={newListingForm.title}
-                  onChange={(e) => setNewListingForm({ ...newListingForm, title: e.target.value })}
-                  className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-300 block mb-1">Service Channel</label>
-                  <select
-                    value={newListingForm.category}
-                    onChange={(e) => setNewListingForm({ ...newListingForm, category: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
-                  >
-                    <option value="CAR_RENTAL">Car Rental</option>
-                    <option value="PICK_AND_DROP">Pick & Drop Shuttle</option>
-                    <option value="CITY_TO_CITY">City to City Intercity</option>
-                    <option value="GOODS_TRANSPORT">Cargo Moving & Shifting</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-300 block mb-1">Operating City</label>
-                  <input
-                    type="text"
-                    required
-                    value={newListingForm.city}
-                    onChange={(e) => setNewListingForm({ ...newListingForm, city: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-300 block mb-1">Rent Rate (PKR / Day)</label>
-                  <input
-                    type="number"
-                    required
-                    value={newListingForm.rate}
-                    onChange={(e) => setNewListingForm({ ...newListingForm, rate: Number(e.target.value) })}
-                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-300 block mb-1">Assigned Lister Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newListingForm.lister}
-                    onChange={(e) => setNewListingForm({ ...newListingForm, lister: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddListingModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer"
-                >
-                  Publish LIVE Immediately
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================================= */}
       {/* MODAL 6: CREATE SAFARPK VERIFICATION STAFF / AGENT                        */}
