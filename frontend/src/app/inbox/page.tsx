@@ -9,6 +9,7 @@ import { MobileNavBar } from '@/components/MobileNavBar';
 import { WhatsAppIcon } from '@/components/WhatsAppIcon';
 import { ListerAutoReplyPanel } from '@/components/ListerAutoReplyPanel';
 import { getActiveUser, RegisteredUser, DEMO_USERS } from '@/data/userAuth';
+import { BookingsAndHistoryPanel } from '@/components/inbox/BookingsAndHistoryPanel';
 import {
   getUserConversations,
   getConversationMessages,
@@ -67,6 +68,7 @@ function InboxContent() {
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileView, setMobileView] = useState<'LIST' | 'CHAT'>('LIST');
+  const [listTab, setListTab] = useState<'CHATS' | 'BOOKINGS'>('CHATS');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showDetailsDrawer, setShowDetailsDrawer] = useState(false);
   const [purgedNotification, setPurgedNotification] = useState<number | null>(null);
@@ -511,8 +513,36 @@ function InboxContent() {
             </div>
           </div>
 
+          <div className="flex gap-1.5 px-4 pt-3">
+            {(['CHATS', 'BOOKINGS'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setListTab(t)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer ${
+                  listTab === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                {t === 'CHATS' ? 'Chats' : 'Bookings & history'}
+              </button>
+            ))}
+          </div>
+
+          {listTab === 'BOOKINGS' && activeUser && (
+            <BookingsAndHistoryPanel
+              user={activeUser}
+              conversations={conversations}
+              onOpened={(convId) => {
+                setConversations(getUserConversations(activeUser));
+                setActiveConvId(convId);
+                setListTab('CHATS');
+                setMobileView('CHAT');
+              }}
+            />
+          )}
+
           {/* Conversation List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 no-scrollbar">
+          <div className={`${listTab === 'BOOKINGS' ? 'hidden ' : ''}flex-1 overflow-y-auto divide-y divide-slate-100 no-scrollbar`}>
             {filteredConversations.length > 0 ? (
               filteredConversations.map((c) => {
                 const selected = c.id === activeConvId;
