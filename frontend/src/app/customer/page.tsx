@@ -47,59 +47,6 @@ import {
 
 import { getSavedWishlistItems } from '@/data/wishlist';
 
-const DEMO_CUSTOMER_BOOKINGS = [
-  {
-    id: 'bkg-101',
-    bookingRef: 'BKG-8492',
-    vehicleName: 'Toyota Corolla Altis Grande 2024',
-    assignedVehicleReg: 'LEA-24-9988',
-    city: 'Lahore',
-    startDate: '2026-11-12',
-    endDate: '2026-11-15',
-    dailyRate: 8500,
-    totalAmount: 25500,
-    withDriver: true,
-    pickupArea: 'DHA Phase 5, Lahore',
-    listerPhone: '+923001234567',
-    listerBusinessName: 'Salman Rent a Car & Luxury Fleets',
-    assignedDriver: {
-      name: 'Tariq Mahmood',
-      phone: '+92 301 9821045',
-      cnic: '35201-4412098-5',
-      license: 'VIP Captain (LTV/HTV)',
-      avatar: '👨‍✈️',
-    },
-    status: 'CONFIRMED',
-    paymentStatus: 'PAY_ON_PICKUP',
-    serviceType: 'CAR_RENTAL',
-    vehicleSmartCard: {
-      registrationNo: 'LEA-24-9988',
-      chassisNo: 'NZE140-5019821',
-      engineNo: '2ZR-FE-9812401',
-      ownerName: 'Salman Rent a Car & Luxury Fleets (Pvt) Ltd',
-      taxpayerNtn: '7819201-3',
-      fitnessValidTill: '2026-12-31',
-      tokenTax: 'Paid Lifetime',
-    },
-  },
-  {
-    id: 'bkg-102',
-    bookingRef: 'BKG-4412',
-    vehicleName: 'Honda Civic Oriel Turbo 2024',
-    assignedVehicleReg: 'ISB-24-4412',
-    city: 'Islamabad',
-    startDate: '2026-11-20',
-    endDate: '2026-11-22',
-    dailyRate: 14000,
-    totalAmount: 28000,
-    withDriver: false,
-    pickupArea: 'Centaurus Mall, F-8, Islamabad',
-    listerPhone: '+923007654321',
-    status: 'REQUESTED',
-    paymentStatus: 'PENDING',
-    serviceType: 'CAR_RENTAL',
-  },
-];
 
 const DEMO_LEADS_HISTORY = [
   {
@@ -238,35 +185,11 @@ export default function CustomerDashboardPage() {
 
     const isDemo = user.id === 'usr-demo-customer';
 
-    // 1. Bookings: Real user starts with empty array unless they have saved bookings
-    let userBookings: any[] = [];
-    try {
-      const saved =
-        localStorage.getItem(`safarpk_customer_bookings_${user.id}`) ||
-        localStorage.getItem('safarpk_customer_bookings');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          userBookings = parsed;
-        }
-      }
-    } catch (e) {}
-
-    if (userBookings.length === 0 && isDemo) {
-      userBookings = DEMO_CUSTOMER_BOOKINGS;
-      setLicenseDocPreview('https://images.unsplash.com/photo-1544717305-2782549b5136?w=400&auto=format&fit=crop&q=80');
-      setLicenseFileName('punjab_driving_license.jpg');
-      setCustomerCnic('35202-8172910-3');
-      setCustomerLicense('LHR-DL-449102');
-      setCustomerLicenseExpiry('2028-11-20');
-    }
-    setBookings(userBookings);
-
-    // Fetch live Neon DB bookings for cross-device customer portal sync
+    // Bookings come only from the database
     fetch('/api/bookings', { cache: 'no-store', credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.success && Array.isArray(data.bookings) && data.bookings.length > 0) {
+        if (data?.success && Array.isArray(data.bookings)) {
           const dbMapped: any[] = data.bookings.map((b: any) => {
             const ref = b.booking_reference || b.id;
             const title =
@@ -284,8 +207,8 @@ export default function CustomerDashboardPage() {
               bookingRef: ref,
               vehicleName: title,
               vehicleTitle: title,
-              listerName: b.lister_name || 'Verified Host',
-              listerPhone: b.lister_phone || '+92 300 1234567',
+              listerName: b.lister_name || 'Host',
+              listerPhone: b.lister_phone || '',
               city: area,
               pickupArea: area,
               pickupDate: start,
@@ -299,10 +222,7 @@ export default function CustomerDashboardPage() {
               requestedAt: b.created_at ? new Date(b.created_at).toLocaleDateString('en-GB') : 'Recent',
             };
           });
-          setBookings((prev) => {
-            const seen = new Set(dbMapped.map((x) => x.bookingRef || x.id));
-            return [...dbMapped, ...prev.filter((p) => !seen.has(p.bookingRef || p.id))];
-          });
+          setBookings(dbMapped);
         }
       })
       .catch(() => {});
