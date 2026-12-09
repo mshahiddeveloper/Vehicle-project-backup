@@ -998,22 +998,6 @@ export default function ListingDetailPage() {
       ctaType: 'IN_APP_CHAT',
       city: car.city,
     });
-    fetch('/api/bookings', {
-      method: 'POST',
-      credentials: 'include',
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        listerId: car.ownerId,
-        vehicleId: car.id,
-        serviceType: 'RENT_A_CAR',
-        startDate: pickupDate,
-        endDate: returnDate,
-        pickupLocation: car.city,
-        dropoffLocation: car.city,
-        totalAmountPkr: calculateTotal(),
-      }),
-    }).catch(() => {});
     recordClickEvent({
       clickType: 'CHAT_CLICK',
       targetId: car.id,
@@ -1094,8 +1078,12 @@ export default function ListingDetailPage() {
     window.open(url, '_blank');
   };
 
-  const handleConfirmBookingAndChat = (openWhatsAppAlso: boolean = false) => {
+  const handleConfirmBookingAndChat = async (openWhatsAppAlso: boolean = false) => {
     if (!car) return;
+    if (!getActiveUser()) {
+      router.push('/login');
+      return;
+    }
     if (!customerName.trim()) {
       setValidationError('Please enter your full name');
       return;
@@ -1134,29 +1122,6 @@ export default function ListingDetailPage() {
 
     setValidationError('');
 
-    // Persist customer profile details so customer does not have to fill again
-    try {
-      localStorage.setItem(
-        'safarpk_saved_customer_info',
-        JSON.stringify({
-          name: customerName.trim(),
-          phone: customerPhone.trim(),
-          cnic: cnicNumber,
-          licence: ocrLicenceNumber,
-          licenceExpiry: ocrExpiry,
-        })
-      );
-      const user = getActiveUser();
-      if (user) {
-        user.name = customerName.trim();
-        user.phone = customerPhone.trim();
-        if (cnicNumber) user.nationalId = cnicNumber;
-        if (ocrLicenceNumber) user.licenseNumber = ocrLicenceNumber;
-        setActiveUser(user);
-      }
-    } catch (e) {}
-
-    const bookingRef = `BKG-${Math.floor(1000 + Math.random() * 9000)}`;
     const totalAmt = calculateTotal();
     const totalCostStr = formatPrice(totalAmt);
     const durationStr = `${daysCount} ${daysCount === 1 ? 'day' : 'days'}`;
@@ -1164,45 +1129,34 @@ export default function ListingDetailPage() {
     const pickFormatted = formatDisplayDate(pickupDate);
     const returnFormatted = formatDisplayDate(returnDate);
 
-    // 1. Build Booking Record for Dashboards
-    const newBookingRecord = {
-      id: `bkg-${Date.now()}`,
-      bookingRef,
-      vehicleName: car.title,
-      assignedVehicleReg: car.ref || 'Direct Reservation',
-      city: car.city,
-      startDate: pickupDate,
-      endDate: returnDate,
-      dailyRate: withDriver ? car.dailyRateWithDriver : car.dailyRate,
-      totalAmount: totalAmt,
-      withDriver,
-      pickupArea: `${car.city} Fleet Station`,
-      listerPhone: car.hostPhone,
-      listerBusinessName: car.hostName,
-      customerName: customerName.trim() || 'Valued Customer',
-      customerPhone: customerPhone.trim() || '+92 300 0000000',
-      customerCnic: cnicNumber || 'Pending At Pickup',
-      customerLicense: ocrLicenceNumber || (withDriver ? 'Captain Included' : 'Pending At Pickup'),
-      status: 'PENDING',
-      paymentStatus: 'PAY_ON_PICKUP',
-      serviceType: 'CAR_RENTAL',
-      assignedDriver: withDriver ? 'Designated VIP Captain' : 'Self-Drive (Customer Driving)',
-      createdAt: new Date().toISOString(),
-    };
-
-    // 2. Save into Customer Dashboard (safarpk_customer_bookings)
+    let bookingRef: string;
     try {
-      const existingCust = JSON.parse(localStorage.getItem('safarpk_customer_bookings') || '[]');
-      const updatedCust = [newBookingRecord, ...existingCust.filter((b: any) => b.bookingRef !== bookingRef)];
-      localStorage.setItem('safarpk_customer_bookings', JSON.stringify(updatedCust));
-    } catch (e) {}
-
-    // 3. Save into Lister Dashboard (safarpk_lister_bookings)
-    try {
-      const existingList = JSON.parse(localStorage.getItem('safarpk_lister_bookings') || '[]');
-      const updatedList = [newBookingRecord, ...existingList.filter((b: any) => b.bookingRef !== bookingRef)];
-      localStorage.setItem('safarpk_lister_bookings', JSON.stringify(updatedList));
-    } catch (e) {}
+      const bookingRes = await fetch('/api/bookings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          listerId: car.ownerId,
+          vehicleId: car.id,
+          serviceType: 'CAR_RENTAL',
+          startDate: pickupDate,
+          endDate: returnDate,
+          pickupLocation: car.city,
+          dropoffLocation: car.city,
+          totalAmountPkr: totalAmt,
+          specialRequests: withDriver ? 'With professional captain' : 'Self-drive',
+        }),
+      });
+      const bookingData = await bookingRes.json().catch(() => null);
+      if (!bookingRes.ok || !bookingData?.success) {
+        setValidationError(bookingData?.error || 'Could not place your booking. Please try again.');
+        return;
+      }
+      bookingRef = String(bookingData.booking.booking_reference);
+    } catch {
+      setValidationError('Network error while placing your booking. Please try again.');
+      return;
+    }
 
     // 4. Record Lead & Analytics
     recordLead({
