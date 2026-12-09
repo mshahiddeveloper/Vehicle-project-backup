@@ -62,7 +62,6 @@ import {
 } from 'lucide-react';
 import { AgentPermissionEditor } from '@/components/AgentPermissionEditor';
 import { SubscriptionFollowUpDesk } from '@/components/SubscriptionFollowUpDesk';
-import { PartnerFollowUpPanel } from '@/components/PartnerFollowUpPanel';
 import { SlipVerifyModal } from '@/components/SlipVerifyModal';
 import { AdminBrandingTab } from '@/components/AdminBrandingTab';
 import { AdminSystemControlTab } from '@/components/AdminSystemControlTab';
@@ -7144,13 +7143,10 @@ export default function SuperAdminDashboardPage() {
           {/* TAB: SUBSCRIPTION FOLLOW-UP LEADS (SUPER ADMIN & AGENT SALES DESK)       */}
           {/* ========================================================================= */}
           {activeTab === 'subscription_leads' && (
-            <div className="space-y-6">
-              <PartnerFollowUpPanel currentRole="SUPER_ADMIN" agentName="Super Admin" />
-              <SubscriptionFollowUpDesk
-                currentRole="SUPER_ADMIN"
-                agentName="Super Admin"
-              />
-            </div>
+            <SubscriptionFollowUpDesk
+              currentRole="SUPER_ADMIN"
+              agentName="Super Admin"
+            />
           )}
 
           {/* ========================================================================= */}
