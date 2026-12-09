@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Car,
   Clock,
-  Wallet,
   Eye,
   MessageCircle,
   Phone,
@@ -16,8 +15,8 @@ import {
   ArrowRight,
   Loader2,
 } from 'lucide-react';
-import { formatPKR } from '@/lib/api';
 import { ListerBookingRequests } from '@/components/lister/ListerBookingRequests';
+import { ConfirmedBookingTotal } from '@/components/lister/ConfirmedBookingTotal';
 
 interface DashboardData {
   profile: { name: string | null; businessName: string | null; city: string | null; phone: string | null };
@@ -180,13 +179,7 @@ export function ListerOverview({ businessName, operatingCity, statusMessage, onN
               tone="bg-blue-100 text-blue-700"
               onClick={() => onNavigate('requests')}
             />
-            <StatCard
-              label="Confirmed revenue"
-              value={`PKR ${formatPKR(data.bookings.revenueCollected)}`}
-              hint="From confirmed, active & completed bookings"
-              icon={Wallet}
-              tone="bg-violet-100 text-violet-700"
-            />
+            <ConfirmedBookingTotal />
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
