@@ -1,20 +1,28 @@
 import { getNeonSqlClient } from '@/lib/db';
-import type { SessionPayload } from '@/lib/session';
 
 const UNUSABLE_PASSWORD_HASH = '!';
 
-export async function ensureLegacyUserRow(session: SessionPayload): Promise<void> {
+export interface MirroredUser {
+  id: string;
+  phone: string;
+  name: string;
+  role: string;
+  providerSubtype?: string | null;
+  city?: string | null;
+}
+
+export async function ensureLegacyUserRow(user: MirroredUser): Promise<void> {
   const sql = getNeonSqlClient();
   await sql`
     INSERT INTO users (id, phone, password_hash, full_name, role, provider_subtype, city, country_code)
     VALUES (
-      ${session.id}::uuid,
-      ${session.phone},
+      ${user.id}::uuid,
+      ${user.phone},
       ${UNUSABLE_PASSWORD_HASH},
-      ${session.name || session.phone},
-      ${session.role}::user_role_enum,
-      ${session.providerSubtype || null}::provider_subtype_enum,
-      ${session.city || 'Karachi'},
+      ${user.name || user.phone},
+      ${user.role}::user_role_enum,
+      ${user.providerSubtype || null}::provider_subtype_enum,
+      ${user.city || 'Karachi'},
       'PK'
     )
     ON CONFLICT DO NOTHING;

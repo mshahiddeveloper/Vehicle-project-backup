@@ -3,6 +3,7 @@ import { BackendApiError, postBackendJson } from '@/lib/backendApi';
 import { getSessionRoleForAccount, setSessionCookie } from '@/lib/session';
 import { authenticateLegacyAccount } from '@/lib/legacyAuth';
 import { setBackendTokenCookie } from '@/lib/backendStaffSession';
+import { ensureLegacyUserRow } from '@/lib/legacyUserMirror';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
@@ -171,6 +172,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (result.data.accessToken) setBackendTokenCookie(res, result.data.accessToken);
+    await ensureLegacyUserRow({ id: matchedUser.id, phone: matchedUser.phone, name: matchedUser.name, role: matchedUser.role, providerSubtype: matchedUser.providerSubtype, city: matchedUser.city }).catch(() => {});
 
     return res;
   } catch {

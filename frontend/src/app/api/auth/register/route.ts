@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { BackendApiError, postBackendJson } from '@/lib/backendApi';
 import { setSessionCookie, SessionRole } from '@/lib/session';
 import { setBackendTokenCookie } from '@/lib/backendStaffSession';
+import { ensureLegacyUserRow } from '@/lib/legacyUserMirror';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import {
@@ -185,6 +186,7 @@ export async function POST(req: NextRequest) {
       return jsonError('Registration could not establish a secure session.', 503);
     }
     if (backendResponse.data.accessToken) setBackendTokenCookie(res, backendResponse.data.accessToken);
+    await ensureLegacyUserRow({ id: userId, phone: userPayload.phone, name: cleanName, role: cleanRole, providerSubtype: cleanSubtype, city: cleanCity }).catch(() => {});
     return res;
   } catch (error) {
     return safeApiError(error, 'Registration failed. Please try again.');
