@@ -9,6 +9,7 @@ import { PROMO_CODES, validatePromoCode, PromoCode } from '@/data/promoCodes';
 import { getActiveUser, setActiveUser, RegisteredUser, UserRole, recordSubscriptionPayment, saveAllRegisteredUsers, getAllRegisteredUsers } from '@/data/userAuth';
 import { getPaymentSlipError } from '@/lib/paymentSlip';
 import { matchPaymentToPrice } from '@/lib/paymentSlipOcr';
+import { readPaymentSlip } from '@/lib/slipOcrBrowser';
 import {
   ShieldCheck,
   Check,
@@ -1414,21 +1415,11 @@ export default function SubscriptionPage() {
                         setSlipPreview(upData.secureUrl);
                         setSlipFileName(file.name);
                         setSlipOcr({ status: 'reading', amountPkr: null, reference: null });
-                        fetch('/api/payments/slip-ocr', {
-                          method: 'POST',
-                          credentials: 'include',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ slipUrl: upData.secureUrl }),
-                        })
-                          .then((r) => r.json().catch(() => null))
+                        readPaymentSlip(file)
                           .then((ocr) => {
-                            if (!ocr?.success) {
-                              setSlipOcr({ status: 'failed', amountPkr: null, reference: null });
-                              return;
-                            }
                             setSlipOcr({ status: 'done', amountPkr: ocr.amountPkr ?? null, reference: ocr.reference ?? null });
                             if (ocr.reference && ocr.referenceConfidence === 'HIGH') {
-                              setTransactionRef((prev) => prev || ocr.reference);
+                              setTransactionRef((prev) => prev || ocr.reference || '');
                             }
                           })
                           .catch(() => setSlipOcr({ status: 'failed', amountPkr: null, reference: null }));

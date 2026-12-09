@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ensureLegacyUserRow } from '@/lib/legacyUserMirror';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
 import { logAuditEvent } from '@/lib/auditLogServer';
@@ -184,6 +185,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
   if (auth.error) return auth.error;
   const { session } = auth;
+  await ensureLegacyUserRow(session).catch(() => {});
 
   try {
     const body = await req.json().catch(() => null);

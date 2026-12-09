@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
 import { formatPKR } from '@/lib/api';
 import { matchPaymentToPrice } from '@/lib/paymentSlipOcr';
+import { readPaymentSlip } from '@/lib/slipOcrBrowser';
 
 interface SlipVerifyModalProps {
   slipUrl: string;
@@ -23,24 +24,14 @@ export function SlipVerifyModal({ slipUrl, expectedAmountPkr, onClose }: SlipVer
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/payments/slip-ocr', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slipUrl }),
-    })
-      .then((r) => r.json().catch(() => null))
-      .then((data) => {
+    readPaymentSlip(slipUrl)
+      .then((result) => {
         if (cancelled) return;
-        if (!data?.success) {
-          setOcr({ status: 'failed', amountPkr: null, reference: null, referenceConfidence: null });
-          return;
-        }
         setOcr({
           status: 'done',
-          amountPkr: data.amountPkr ?? null,
-          reference: data.reference ?? null,
-          referenceConfidence: data.referenceConfidence ?? null,
+          amountPkr: result.amountPkr,
+          reference: result.reference,
+          referenceConfidence: result.referenceConfidence,
         });
       })
       .catch(() => {
