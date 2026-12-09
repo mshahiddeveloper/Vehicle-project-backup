@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { encryptPii } from '@/lib/piiCrypto';
 import { getNeonSqlClient } from '@/lib/db';
 import { logAuditEvent } from '@/lib/auditLogServer';
 import { getClientIp } from '@/lib/rateLimit';
@@ -259,9 +260,9 @@ export async function PATCH(req: NextRequest) {
         UPDATE users
         SET
           kyc_status = 'VERIFIED'::kyc_status_enum,
-          cnic_number = CASE WHEN ${isCnic} AND ${Boolean(doc.document_number)} THEN ${doc.document_number} ELSE cnic_number END,
+          cnic_number = CASE WHEN ${isCnic} AND ${Boolean(doc.document_number)} THEN ${encryptPii(doc.document_number)} ELSE cnic_number END,
           cnic_locked = CASE WHEN ${isCnic} THEN true ELSE cnic_locked END,
-          license_number = CASE WHEN ${isLicense} AND ${Boolean(doc.document_number)} THEN ${doc.document_number} ELSE license_number END,
+          license_number = CASE WHEN ${isLicense} AND ${Boolean(doc.document_number)} THEN ${encryptPii(doc.document_number)} ELSE license_number END,
           license_locked = CASE WHEN ${isLicense} THEN true ELSE license_locked END,
           ntn_number = CASE WHEN ${isNtn} AND ${Boolean(doc.document_number)} THEN ${doc.document_number} ELSE ntn_number END,
           updated_at = NOW()

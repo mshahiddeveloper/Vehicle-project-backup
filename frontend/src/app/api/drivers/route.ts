@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { encryptPii, decryptPii } from '@/lib/piiCrypto';
 import { getNeonSqlClient } from '@/lib/db';
 import { getSessionFromRequest } from '@/lib/session';
 import { syncFeaturedColumnsAndExpiry, checkPartnerFeaturedQuota } from '@/lib/featuredHelper';
@@ -139,8 +140,8 @@ export async function GET(req: NextRequest) {
 
       return {
         ...d,
-        cnic_number: canSeeUnmasked ? d.cnic_number : maskSensitiveDocNumber(d.cnic_number),
-        license_number: canSeeUnmasked ? d.license_number : maskSensitiveDocNumber(d.license_number),
+        cnic_number: canSeeUnmasked ? decryptPii(d.cnic_number) : maskSensitiveDocNumber(decryptPii(d.cnic_number)),
+        license_number: canSeeUnmasked ? decryptPii(d.license_number) : maskSensitiveDocNumber(decryptPii(d.license_number)),
       };
     });
 
@@ -247,8 +248,8 @@ export async function POST(req: NextRequest) {
           unavailable_dates = COALESCE(${cleanUnavailable}, unavailable_dates),
           with_customer_car = COALESCE(${typeof withCustomerCar === 'boolean' ? withCustomerCar : null}, with_customer_car),
           outstation_available = COALESCE(${typeof outstationAvailable === 'boolean' ? outstationAvailable : null}, outstation_available),
-          cnic_number = COALESCE(${cnicNumber ? sanitizePlainText(cnicNumber, 30) : null}, cnic_number),
-          license_number = COALESCE(${licenseNumber ? sanitizePlainText(licenseNumber, 50) : null}, license_number),
+          cnic_number = COALESCE(${cnicNumber ? encryptPii(sanitizePlainText(cnicNumber, 30)) : null}, cnic_number),
+          license_number = COALESCE(${licenseNumber ? encryptPii(sanitizePlainText(licenseNumber, 50)) : null}, license_number),
           license_category = COALESCE(${licenseCategory ? sanitizePlainText(licenseCategory, 20) : null}, license_category),
           updated_at = NOW()
         WHERE id = ${existing[0].id}

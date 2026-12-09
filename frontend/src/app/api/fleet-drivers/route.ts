@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { encryptPii, decryptPii } from '@/lib/piiCrypto';
 import { getNeonSqlClient } from '@/lib/db';
 import {
   NO_STORE_HEADERS,
@@ -20,6 +21,10 @@ const VALID_FLEET_DRIVER_STATUSES = ['ACTIVE', 'ON_TRIP', 'OFF_DUTY', 'SUSPENDED
 /**
  * GET /api/fleet-drivers - List fleet driver roster for authenticated Lister/Provider/Staff
  */
+function revealFleetDriver(row: Record<string, unknown>) {
+  return { ...row, cnic: decryptPii(row.cnic as string | null), license_number: decryptPii(row.license_number as string | null) };
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireRoles(req, ['LISTER', 'PROVIDER', 'SUPER_ADMIN', 'AGENT']);
   if (auth.error) return auth.error;
@@ -45,7 +50,7 @@ export async function GET(req: NextRequest) {
             LIMIT 100;
           `;
 
-    return NextResponse.json({ success: true, drivers: rows, count: rows.length }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, drivers: rows.map(revealFleetDriver), count: rows.length }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to fetch fleet drivers.');
   }
@@ -107,8 +112,8 @@ export async function POST(req: NextRequest) {
         ${resolvedOwnerId}::uuid,
         ${cleanName},
         ${normPhone.waStandard},
-        ${cnic ? sanitizePlainText(cnic, 30) : null},
-        ${licenseNumber ? sanitizePlainText(licenseNumber, 50) : null},
+        ${cnic ? encryptPii(sanitizePlainText(cnic, 30)) : null},
+        ${licenseNumber ? encryptPii(sanitizePlainText(licenseNumber, 50)) : null},
         ${licenseCategory ? sanitizePlainText(licenseCategory, 20) : null},
         ${assignedVehicleId ? sanitizePlainText(assignedVehicleId, 100) : null},
         ${assignedVehicleLabel ? sanitizePlainText(assignedVehicleLabel, 150) : null},
@@ -117,7 +122,7 @@ export async function POST(req: NextRequest) {
       RETURNING *;
     `;
 
-    return NextResponse.json({ success: true, driver: inserted[0] }, { status: 201, headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, driver: revealFleetDriver(inserted[0]) }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to add fleet driver.');
   }
@@ -177,8 +182,8 @@ export async function PATCH(req: NextRequest) {
       SET
         full_name = COALESCE(${fullName ? sanitizePlainText(fullName, 150) : null}, full_name),
         phone = COALESCE(${cleanPhone}, phone),
-        cnic = COALESCE(${cnic !== undefined ? sanitizePlainText(cnic, 30) : null}, cnic),
-        license_number = COALESCE(${licenseNumber !== undefined ? sanitizePlainText(licenseNumber, 50) : null}, license_number),
+        cnic = COALESCE(${cnic !== undefined ? encryptPii(sanitizePlainText(cnic, 30)) : null}, cnic),
+        license_number = COALESCE(${licenseNumber !== undefined ? encryptPii(sanitizePlainText(licenseNumber, 50)) : null}, license_number),
         license_category = COALESCE(${licenseCategory !== undefined ? sanitizePlainText(licenseCategory, 20) : null}, license_category),
         assigned_vehicle_id = COALESCE(${assignedVehicleId !== undefined ? sanitizePlainText(assignedVehicleId, 100) : null}, assigned_vehicle_id),
         assigned_vehicle_label = COALESCE(${assignedVehicleLabel !== undefined ? sanitizePlainText(assignedVehicleLabel, 150) : null}, assigned_vehicle_label),
@@ -193,7 +198,7 @@ export async function PATCH(req: NextRequest) {
       return jsonError('Fleet driver not found or unauthorized.', 404);
     }
 
-    return NextResponse.json({ success: true, driver: updated[0] }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, driver: revealFleetDriver(updated[0]) }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to update fleet driver.');
   }

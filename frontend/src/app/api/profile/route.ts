@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { decryptPii } from '@/lib/piiCrypto';
 import { getNeonSqlClient } from '@/lib/db';
 import { clearSessionCookie } from '@/lib/session';
 import { hashPasswordV2, verifyPasswordServer } from '@/lib/passwordServer';
@@ -21,6 +22,10 @@ export const runtime = 'nodejs';
 /**
  * GET /api/profile - Fetch authenticated user's profile & preferences (no password_hash)
  */
+function revealProfileIdentity(row: Record<string, unknown>) {
+  return { ...row, cnic_number: decryptPii(row.cnic_number as string | null), license_number: decryptPii(row.license_number as string | null) };
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireSession(req);
   if (auth.error) return auth.error;
@@ -46,7 +51,7 @@ export async function GET(req: NextRequest) {
       return jsonError('User profile not found.', 404);
     }
 
-    return NextResponse.json({ success: true, profile: rows[0] }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, profile: revealProfileIdentity(rows[0]) }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to fetch user profile.');
   }
@@ -167,7 +172,7 @@ export async function PATCH(req: NextRequest) {
       return jsonError('User profile not found.', 404);
     }
 
-    return NextResponse.json({ success: true, profile: updated[0] }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ success: true, profile: revealProfileIdentity(updated[0]) }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to update user profile.');
   }
