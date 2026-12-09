@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { MessageCircle, MessagesSquare, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { formatPKR } from '@/lib/api';
 import { getActiveUser } from '@/data/userAuth';
-import { getWhatsAppTargetUrl, startOrOpenConversation } from '@/data/chatEngine';
+import { getWhatsAppTargetUrl, openBookingChat } from '@/data/chatEngine';
 
 export interface ListerBookingRow {
   id: string;
@@ -165,7 +165,7 @@ export function ListerBookingRequests({ limit, showFilters = true, onChanged }: 
   const openChat = (row: ListerBookingRow) => {
     const user = getActiveUser();
     if (!user || !row.customer_id) return;
-    const convId = startOrOpenConversation({
+    const convId = openBookingChat({
       currentUser: user,
       partnerId: row.customer_id,
       partnerName: row.customer_name || 'Customer',

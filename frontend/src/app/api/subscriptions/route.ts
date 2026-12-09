@@ -594,6 +594,17 @@ export async function PATCH(req: NextRequest) {
           WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
         `.catch(() => {});
 
+        await sql`
+          INSERT INTO notifications (user_id, type, title, message, link_url)
+          VALUES (
+            ${updated[0].user_id}::uuid,
+            'SUBSCRIPTION_UPDATE',
+            'Subscription activated',
+            'Your subscription is approved and active. Your listings can go live now.',
+            '/subscription'
+          );
+        `.catch(() => {});
+
         // Auto-reactivate ONLY previously approved, unedited, non-rejected/non-suspended listings
         // (New drafts or never-approved listings are NEVER auto-published on subscription approval)
         const reactivated = await sql`
@@ -657,8 +668,8 @@ export async function PATCH(req: NextRequest) {
           INSERT INTO notifications (user_id, type, title, message, link_url)
           VALUES (
             ${updated[0].user_id}::uuid,
-            'SUBSCRIPTION_EXPIRING',
-            'Subscription Payment Rejected ⚠️',
+            'SUBSCRIPTION_UPDATE',
+            'Subscription payment rejected',
             ${`Your subscription payment was rejected: ${reason}. Please submit a valid payment proof.`},
             '/subscription'
           );

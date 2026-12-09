@@ -1464,3 +1464,52 @@ export function acceptChatBooking(conversationId: string, listerName: string): C
 
   return conv;
 }
+
+export function openBookingChat({
+  currentUser,
+  partnerId,
+  partnerName,
+  partnerRole,
+  partnerPhone,
+  about,
+  bookingRef,
+}: {
+  currentUser: RegisteredUser;
+  partnerId: string;
+  partnerName: string;
+  partnerRole: string;
+  partnerPhone: string;
+  about: string;
+  bookingRef: string;
+}): string {
+  const convId = `booking-${bookingRef}`;
+  const allConvs = getAllConversations();
+  const now = Date.now();
+  if (!allConvs.find((c) => c.id === convId)) {
+    const conv: ChatConversation = {
+      id: convId,
+      participantIds: [currentUser.id, partnerId],
+      participantNames: { [currentUser.id]: currentUser.name, [partnerId]: partnerName },
+      participantRoles: { [currentUser.id]: currentUser.role, [partnerId]: partnerRole },
+      participantPhones: { [currentUser.id]: currentUser.phone, [partnerId]: partnerPhone },
+      about,
+      bookingRef,
+      bookingStatus: 'Waiting for owner',
+      lastMessageText: '',
+      lastMessageTimestamp: now,
+      unreadCountFor: {},
+      updatedAt: now,
+    };
+    allConvs.push(conv);
+    saveAllConversations(allConvs);
+    if (typeof window !== 'undefined') {
+      fetch('/api/chat', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start_or_open', conversation: conv }),
+      }).catch(() => {});
+    }
+  }
+  return convId;
+}

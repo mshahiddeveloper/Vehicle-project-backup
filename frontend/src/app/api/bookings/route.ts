@@ -285,7 +285,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ success: true, booking: inserted[0] }, { status: 201, headers: NO_STORE_HEADERS });
+    const created = inserted[0];
+    if (created.lister_id) {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (
+          ${created.lister_id}::uuid,
+          'BOOKING_REQUEST',
+          ${`New booking request ${created.booking_reference}`},
+          ${`${created.customer_name || 'A customer'} requested ${created.listing_title || 'your vehicle'} from ${String(created.start_date).slice(0, 10)} to ${String(created.end_date).slice(0, 10)}.`},
+          '/lister?tab=requests'
+        );
+      `.catch(() => {});
+    }
+
+    return NextResponse.json({ success: true, booking: created }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
     return safeApiError(error, 'Failed to create booking.');
   }

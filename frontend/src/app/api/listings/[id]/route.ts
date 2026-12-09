@@ -430,16 +430,29 @@ export async function PATCH(
       return jsonError('Listing not found or unauthorized.', 404);
     }
 
+    if (cleanModStatus === 'APPROVED' && updated[0].owner_id) {
+      await sql`
+        INSERT INTO notifications (user_id, type, title, message, link_url)
+        VALUES (
+          ${updated[0].owner_id}::uuid,
+          'LISTING_UPDATE',
+          ${`Listing approved: ${updated[0].title || 'Vehicle'}`},
+          'Your vehicle is now live on the marketplace.',
+          '/lister?tab=fleet'
+        );
+      `.catch(() => { });
+    }
+
     if (cleanModStatus === 'REJECTED' && updated[0].owner_id) {
       const reasonText = cleanModerationNote || 'Listing did not meet marketplace guidelines.';
       await sql`
-        INSERT INTO notifications (user_id, title, body, category, is_read)
+        INSERT INTO notifications (user_id, type, title, message, link_url)
         VALUES (
           ${updated[0].owner_id}::uuid,
-          ${`Listing Cancelled: ${updated[0].title || 'Vehicle'}`},
-          ${`Your listing was rejected by ${session.role === 'AGENT' ? 'Agent' : 'Super Admin'}. Reason: ${reasonText}`},
-          'LISTING',
-          false
+          'LISTING_UPDATE',
+          ${`Listing rejected: ${updated[0].title || 'Vehicle'}`},
+          ${`Reason: ${reasonText}. You can edit and resubmit your listing.`},
+          '/lister?tab=fleet'
         );
       `.catch(() => { });
     }
