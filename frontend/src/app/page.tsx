@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -41,7 +42,10 @@ import {
 } from '@/data/wishlist';
 import { AppFooter } from '@/components/AppFooter';
 import { MobileNavBar } from '@/components/MobileNavBar';
-import { MobileHomeNativeView } from '@/components/MobileHomeNativeView';
+const MobileHomeNativeView = dynamic(
+  () => import('@/components/MobileHomeNativeView').then((m) => m.MobileHomeNativeView),
+  { ssr: false }
+);
 import { recordClickEvent, recordLead } from '@/data/activityTracker';
 import { useCountry } from '@/app/context/CountryContext';
 import { COUNTRIES, resolveAnyCountry } from '@/data/countries';
