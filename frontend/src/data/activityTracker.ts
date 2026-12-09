@@ -179,214 +179,7 @@ export interface GlobalListerInquiryStats {
   listerBreakdowns: ListerFleetInquiryStats[];
 }
 
-export const INITIAL_IP_INQUIRIES: IpInquiryRecord[] = [
-  {
-    id: 'inq-seed-1',
-    clientIp: '119.160.67.12',
-    ctaType: 'BOOK_VEHICLE',
-    listingId: 'l-corolla1',
-    listingTitle: 'Toyota Corolla Altis Grande 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: 'usr-cust-1',
-    userRole: 'CUSTOMER',
-    timestamp: '2026-11-21T10:14:00Z',
-  },
-  {
-    id: 'inq-seed-2',
-    clientIp: '182.185.142.89',
-    ctaType: 'WHATSAPP',
-    listingId: 'l-corolla1',
-    listingTitle: 'Toyota Corolla Altis Grande 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-21T11:22:00Z',
-  },
-  {
-    id: 'inq-seed-3',
-    clientIp: '39.40.112.54',
-    ctaType: 'CALL',
-    listingId: 'l-corolla1',
-    listingTitle: 'Toyota Corolla Altis Grande 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-21T13:45:00Z',
-  },
-  {
-    id: 'inq-seed-4',
-    clientIp: '111.92.128.45',
-    ctaType: 'IN_APP_CHAT',
-    listingId: 'l-civic1',
-    listingTitle: 'Honda Civic Oriel Turbo 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: 'usr-cust-2',
-    userRole: 'CUSTOMER',
-    timestamp: '2026-11-21T14:10:00Z',
-  },
-  {
-    id: 'inq-seed-5',
-    clientIp: '202.163.114.78',
-    ctaType: 'BOOK_VEHICLE',
-    listingId: 'l-civic1',
-    listingTitle: 'Honda Civic Oriel Turbo 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-22T08:30:00Z',
-  },
-  {
-    id: 'inq-seed-6',
-    clientIp: '175.107.210.33',
-    ctaType: 'WHATSAPP',
-    listingId: 'l-alto1',
-    listingTitle: 'Suzuki Alto VXR 660cc AGS 2024',
-    listerPhone: '+92 321 8472910',
-    listerName: 'Kashif Motors Hub',
-    listerId: 'usr-demo-kashif',
-    city: 'Lahore',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-22T09:15:00Z',
-  },
-  {
-    id: 'inq-seed-7',
-    clientIp: '118.107.132.20',
-    ctaType: 'CALL',
-    listingId: 'l-alto1',
-    listingTitle: 'Suzuki Alto VXR 660cc AGS 2024',
-    listerPhone: '+92 321 8472910',
-    listerName: 'Kashif Motors Hub',
-    listerId: 'usr-demo-kashif',
-    city: 'Lahore',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-22T10:05:00Z',
-  },
-  {
-    id: 'inq-seed-8',
-    clientIp: '39.40.112.54',
-    ctaType: 'IN_APP_CHAT',
-    listingId: 'l-tucson',
-    listingTitle: 'Hyundai Tucson GLS 2023',
-    listerPhone: '+92 300 8472910',
-    listerName: 'Zubair Car Rentals',
-    listerId: 'usr-demo-zubair',
-    city: 'Lahore',
-    userId: 'usr-cust-3',
-    userRole: 'CUSTOMER',
-    timestamp: '2026-11-22T11:40:00Z',
-  },
-  {
-    id: 'inq-seed-9',
-    clientIp: '182.185.142.89',
-    ctaType: 'BOOK_VEHICLE',
-    listingId: 'drv-tariq',
-    listingTitle: 'Tariq Mahmood (Executive Chauffeur)',
-    listerPhone: '+92 301 9821045',
-    listerName: 'Tariq Mahmood',
-    listerId: 'usr-demo-driver',
-    city: 'Lahore',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-22T12:55:00Z',
-  },
-  {
-    id: 'inq-seed-10',
-    clientIp: '119.160.67.12',
-    ctaType: 'WHATSAPP',
-    listingId: 'l-1',
-    listingTitle: 'Honda Civic Oriel Turbo 2024',
-    listerPhone: '+92 300 1234567',
-    listerName: 'Salman Rent a Car & Tours',
-    listerId: 'usr-demo-lister',
-    city: 'Islamabad',
-    userId: '',
-    userRole: 'GUEST',
-    timestamp: '2026-11-22T14:20:00Z',
-  },
-];
 
-export const INITIAL_LEADS: MarketplaceLead[] = [
-  {
-    id: 'lead-101',
-    leadType: 'WHATSAPP',
-    customerName: 'Ayesha Malik',
-    customerPhone: '+92 321 9988771',
-    customerCity: 'Islamabad',
-    targetId: 'l-corolla1',
-    targetTitle: 'Toyota Corolla Altis Grande 2024',
-    targetRole: 'LISTER',
-    targetOwnerName: 'Salman Rent a Car & Tours',
-    targetOwnerPhone: '+92 300 1234567',
-    targetOwnerId: 'usr-demo-lister',
-    assignedAgentId: 'ag-1',
-    assignedAgentName: 'Kashif Raza',
-    amount: 25500,
-    startDate: '2026-11-15',
-    endDate: '2026-11-18',
-    status: 'NEW',
-    createdAt: '2026-11-11T09:30:00Z',
-    notes: 'Inquired for 3 days self-drive in Islamabad / Murree',
-  },
-  {
-    id: 'lead-102',
-    leadType: 'DIRECT_CALL',
-    customerName: 'Chaudhry Bilal',
-    customerPhone: '+92 300 5512901',
-    customerCity: 'Lahore',
-    targetId: 'drv-1',
-    targetTitle: 'Tariq Mahmood (Executive Chauffeur)',
-    targetRole: 'DRIVER',
-    targetOwnerName: 'Tariq Mahmood',
-    targetOwnerPhone: '+92 301 9821045',
-    targetOwnerId: 'usr-demo-driver',
-    assignedAgentId: 'ag-1',
-    assignedAgentName: 'Kashif Raza',
-    amount: 7600,
-    startDate: '2026-11-14',
-    endDate: '2026-11-16',
-    status: 'CONTACTED',
-    createdAt: '2026-11-10T16:45:00Z',
-    notes: 'Lahore to Murree round trip executive driver requirement',
-  },
-  {
-    id: 'lead-103',
-    leadType: 'CARGO_QUOTE',
-    customerName: 'Dr. Usman Farooq',
-    customerPhone: '+92 333 4410291',
-    customerCity: 'Rawalpindi',
-    targetId: 'crg-1',
-    targetTitle: 'Home Shifting & Mazda Cargo Fleet',
-    targetRole: 'PROVIDER',
-    targetOwnerName: 'Al-Makkah Shifting Transport',
-    targetOwnerPhone: '+92 333 5599182',
-    targetOwnerId: 'usr-demo-provider-cargo',
-    assignedAgentId: 'ag-3',
-    assignedAgentName: 'Ayesha Khan',
-    amount: 18500,
-    startDate: '2026-11-18',
-    endDate: '2026-11-18',
-    status: 'NEW',
-    createdAt: '2026-11-11T08:15:00Z',
-    notes: '3-BHK house shifting from Rawalpindi Bahria Town to Islamabad F-11',
-  },
-];
 
 // Baseline catalog metrics for demo showcase items
 const BASE_LISTING_METRICS: Record<string, DeduplicatedStats> = {
@@ -743,17 +536,12 @@ export function resetActivityTrackerForTesting(): void {
  * Get all marketplace leads
  */
 export function getAllLeads(): MarketplaceLead[] {
-  if (typeof window === 'undefined') return INITIAL_LEADS;
+  if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(STORAGE_LEADS_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_LEADS_KEY, JSON.stringify(INITIAL_LEADS));
-      return INITIAL_LEADS;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_LEADS;
-  } catch (e) {
-    return INITIAL_LEADS;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_LEADS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((lead: MarketplaceLead) => !/^lead-\d{1,4}$/.test(String(lead.id))) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -1119,17 +907,12 @@ export function setClientDetectedIp(ip: string): void {
  * Retrieves all stored IP inquiry records
  */
 export function getAllIpInquiries(): IpInquiryRecord[] {
-  if (typeof window === 'undefined') return INITIAL_IP_INQUIRIES;
+  if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(STORAGE_IP_INQUIRIES_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_IP_INQUIRIES_KEY, JSON.stringify(INITIAL_IP_INQUIRIES));
-      return INITIAL_IP_INQUIRIES;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_IP_INQUIRIES;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_IP_INQUIRIES_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item: IpInquiryRecord) => !String(item.id).startsWith('inq-seed-')) : [];
   } catch {
-    return INITIAL_IP_INQUIRIES;
+    return [];
   }
 }
 
