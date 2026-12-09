@@ -1,22 +1,13 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  describe,
+  it,
+  expect,
+  beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  CARS_DATA,
-  DRIVERS_DATA,
-  CITY_RIDES_DATA,
-  SHUTTLES_DATA,
-  MOVERS_DATA,
-  MAJOR_HUBS,
-  INTERCITY_CITIES,
-  CITY_COMMUTE_AREAS,
-  matchesShuttleRoute,
-  VehicleCardItem,
-  DriverCardItem,
-  CityRideItem,
-  ShuttleItem,
-  MoverItem,
-} from '@/data/marketplaceData';
+import { MAJOR_HUBS, INTERCITY_CITIES, CITY_COMMUTE_AREAS, matchesShuttleRoute, VehicleCardItem, DriverCardItem, CityRideItem, ShuttleItem, MoverItem } from '@/data/marketplaceData';
+import { CARS_DATA } from './fixtures/marketplaceFixtures';
+import { DRIVERS_DATA, CITY_RIDES_DATA, SHUTTLES_DATA, MOVERS_DATA } from './fixtures/marketplaceFixtures';
 
 const FRONTEND_DIR = path.resolve(__dirname, '..');
 const APP_HEADER_PATH = path.join(FRONTEND_DIR, 'src', 'components', 'AppHeader.tsx');

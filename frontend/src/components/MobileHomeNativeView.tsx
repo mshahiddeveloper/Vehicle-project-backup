@@ -34,11 +34,6 @@ import {
   Star,
 } from 'lucide-react';
 import {
-  CARS_DATA,
-  DRIVERS_DATA,
-  CITY_RIDES_DATA,
-  SHUTTLES_DATA,
-  MOVERS_DATA,
   MAJOR_HUBS,
   INTERCITY_CITIES,
   CITY_COMMUTE_AREAS,
@@ -105,7 +100,21 @@ export const formatDateDisplay = (dateStr: string) => {
   return dateStr;
 };
 
-export function MobileHomeNativeView() {
+type LiveItems = any[];
+
+export function MobileHomeNativeView({
+  liveCars = [],
+  liveDrivers = [],
+  liveRides = [],
+  liveShuttles = [],
+  liveMovers = [],
+}: {
+  liveCars?: LiveItems;
+  liveDrivers?: LiveItems;
+  liveRides?: LiveItems;
+  liveShuttles?: LiveItems;
+  liveMovers?: LiveItems;
+}) {
   const router = useRouter();
   const [activeUser, setActiveUser] = useState<RegisteredUser | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -294,7 +303,7 @@ export function MobileHomeNativeView() {
 
   const toggleSaveCar = (carId: string, carName: string) => {
     const currentUser = getActiveUser();
-    const foundCar = filteredCars.find((c) => c.id === carId) || CARS_DATA.find((c) => c.id === carId);
+    const foundCar = filteredCars.find((c) => c.id === carId) || liveCars.find((c) => c.id === carId);
 
     if (!currentUser) {
       const currentUrl = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '/';
@@ -445,7 +454,7 @@ export function MobileHomeNativeView() {
 
   // Dynamic Service Datasets Filtered by Search Query & Location
   const filteredCars = useMemo(() => {
-    let list = [...CARS_DATA];
+    let list = [...liveCars];
     const targetCity = searchWhere || city;
 
     if (searchTokens.length > 0) {
@@ -491,7 +500,7 @@ export function MobileHomeNativeView() {
   }, [city, searchWhere, selectedCarCategory, selectedTransmission, selectedPriceMax, searchTokens, PAK_CITIES_LOWER]);
 
   const filteredDrivers = useMemo(() => {
-    let list = [...DRIVERS_DATA];
+    let list = [...liveDrivers];
     const targetCity = searchWhere || city;
 
     // 1. Strict city filter
@@ -531,7 +540,7 @@ export function MobileHomeNativeView() {
   }, [city, searchWhere, pickupDate, todayDateStr, searchTokens, PAK_CITIES_LOWER]);
 
   const filteredRides = useMemo(() => {
-    const merged = [...customCityRides, ...CITY_RIDES_DATA];
+    const merged = [...customCityRides, ...liveRides];
     const seen = new Set<string>();
     let list = merged.filter((r) => {
       if (seen.has(r.id)) return false;
@@ -589,7 +598,7 @@ export function MobileHomeNativeView() {
   const filteredShuttles = useMemo(() => {
     const targetCity = shuttleCity || searchWhere || city;
     // 1. Strict filter by city - NO cross-city leakage ever
-    const cityList = SHUTTLES_DATA.filter(
+    const cityList = liveShuttles.filter(
       (s) => s.city.toLowerCase() === targetCity.toLowerCase()
     );
 
@@ -597,7 +606,7 @@ export function MobileHomeNativeView() {
       const explicitCity = searchTokens.find((t) => PAK_CITIES_LOWER.includes(t));
       let baseList = cityList;
       if (explicitCity && explicitCity !== targetCity.toLowerCase()) {
-        baseList = SHUTTLES_DATA.filter((s) => s.city.toLowerCase() === explicitCity);
+        baseList = liveShuttles.filter((s) => s.city.toLowerCase() === explicitCity);
       }
       return baseList.filter((s) => {
         const searchable = `${s.op} ${s.city} ${s.from} ${s.to} ${(s.stops || []).join(' ')} ${s.van} ${(s.tags || []).join(' ')} ${s.category}`.toLowerCase();
@@ -627,7 +636,7 @@ export function MobileHomeNativeView() {
         }
       }
 
-      // Priority 3: Strictly return [] (empty list) - NEVER leak SHUTTLES_DATA across Pakistan!
+      // Priority 3: Strictly return [] (empty list) - NEVER leak liveShuttles across Pakistan!
       return [];
     }
 
@@ -639,7 +648,7 @@ export function MobileHomeNativeView() {
     const targetCity = searchWhere || city || 'Karachi';
     const base = CITY_MOVERS_AREAS[targetCity] || CITY_MOVERS_AREAS['Karachi'] || [];
     const listingAreas: string[] = [];
-    MOVERS_DATA.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase()).forEach((m) => {
+    liveMovers.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase()).forEach((m) => {
       if (m.name.includes('Port')) listingAreas.push('Karachi Port & Kemari');
       if (m.name.includes('Capital')) listingAreas.push('Islamabad Capital Zone');
       if (m.name.includes('Industrial')) listingAreas.push('Industrial Estate');
@@ -649,7 +658,7 @@ export function MobileHomeNativeView() {
 
   const filteredMovers = useMemo(() => {
     const targetCity = searchWhere || city;
-    let list = MOVERS_DATA.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase());
+    let list = liveMovers.filter((m) => m.city.toLowerCase() === targetCity.toLowerCase());
 
     if (moverFromArea || moverToArea) {
       const fromArea = (moverFromArea || '').toLowerCase().trim();
@@ -666,7 +675,7 @@ export function MobileHomeNativeView() {
     if (searchTokens.length > 0) {
       const explicitCity = searchTokens.find((t) => PAK_CITIES_LOWER.includes(t));
       if (explicitCity && explicitCity !== targetCity.toLowerCase()) {
-        list = MOVERS_DATA.filter((m) => m.city.toLowerCase() === explicitCity);
+        list = liveMovers.filter((m) => m.city.toLowerCase() === explicitCity);
       }
       list = list.filter((m) => {
         const searchable = `${m.name} ${m.city} ${m.trucks} ${m.base} ${m.helper} ${(m.tags || []).join(' ')}`.toLowerCase();

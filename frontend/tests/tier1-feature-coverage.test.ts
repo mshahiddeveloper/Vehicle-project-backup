@@ -49,7 +49,7 @@ import {
   confirmDriverBooking,
   createDriverBooking,
 } from '@/data/driverBookings';
-import { CARS_DATA } from '@/data/marketplaceData';
+import { CARS_DATA } from './fixtures/marketplaceFixtures';
 import {
   getAgentAnalyticsPermission,
   setAgentAnalyticsPermission,

@@ -64,78 +64,7 @@ export const STORAGE_AUDIT_LOGS_KEY = 'safarpk_stealth_audit_logs_v1';
 export const LEGACY_STORAGE_AUDIT_LOGS_KEY = 'safarpk_stealth_audit_logs';
 export const MAX_AUDIT_LOGS = 200;
 
-export const DEFAULT_AUDIT_LOGS: AuditLogEntry[] = [
-  {
-    id: 'stl-1',
-    timestamp: '2026-11-10T09:42:00.000Z',
-    actor: {
-      id: 'AG-102',
-      name: 'Bilal Ahmed',
-      role: 'STAFF_AGENT',
-      branch: 'Islamabad HQ Operations',
-      ipAddress: '192.168.10.42 (Terminal-ISB-02)',
-    },
-    action: 'MANUAL_LISTER_CREATE',
-    targetType: 'LISTING',
-    targetId: 'LST-9021',
-    diff: [
-      { field: 'officialTariff', before: 12000, after: 7000 },
-      { field: 'feeReported', before: 12000, after: 7000 },
-    ],
-    reason:
-      'CRITICAL TARIFF DEFICIT (-PKR 5,000): Agent submitted PKR 7,000 against scheduled PKR 12,000 fee. Potential unapproved discount or offline cash diversion.',
-    isSuspicious: true,
-    agentName: 'Bilal Ahmed',
-    staffId: 'AG-102',
-    branch: 'Islamabad HQ Operations',
-    ipAddress: '192.168.10.42 (Terminal-ISB-02)',
-    actionType: 'MANUAL_LISTER_CREATE',
-    actionDesc: 'Created Lister Profile: "Pak Punjab Tours & Fleet" (Sheikhupura)',
-    targetEntity: 'Lister: Pak Punjab Tours (LST-9021)',
-    officialTariff: 12000,
-    feeReported: 7000,
-    suspicionReason:
-      'CRITICAL TARIFF DEFICIT (-PKR 5,000): Agent submitted PKR 7,000 against scheduled PKR 12,000 fee. Potential unapproved discount or offline cash diversion.',
-    paymentMethod: 'JAZZCASH_TILL',
-    trnRef: 'JC-8921849102-PK',
-    paymentProofUrl:
-      'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=600&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'stl-2',
-    timestamp: '2026-11-10T08:15:00.000Z',
-    actor: {
-      id: 'AG-101',
-      name: 'Kashif Raza',
-      role: 'STAFF_AGENT',
-      branch: 'Lahore Regional Desk',
-      ipAddress: '192.168.1.18 (Terminal-LHR-01)',
-    },
-    action: 'SUBSCRIPTION_APPROVAL',
-    targetType: 'SUBSCRIPTION',
-    targetId: 'usr-demo-lister',
-    diff: [
-      { field: 'subscription.status', before: 'PENDING_APPROVAL', after: 'ACTIVE' },
-      { field: 'subscription.quota', before: 0, after: 15 },
-    ],
-    reason: 'Tariff Reconciled (100% schedule match)',
-    isSuspicious: false,
-    agentName: 'Kashif Raza',
-    staffId: 'AG-101',
-    branch: 'Lahore Regional Desk',
-    ipAddress: '192.168.1.18 (Terminal-LHR-01)',
-    actionType: 'SUBSCRIPTION_APPROVAL',
-    actionDesc: 'Approved Subscription: "Salman Rent a Car & Tours"',
-    targetEntity: 'Lister: Salman Rentals (p-2)',
-    officialTariff: 12000,
-    feeReported: 12000,
-    suspicionReason: 'Tariff Reconciled (100% schedule match)',
-    paymentMethod: 'MEEZAN_BANK_TRANSFER',
-    trnRef: 'TX-MEEZAN-99210',
-    paymentProofUrl:
-      'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=600&auto=format&fit=crop&q=80',
-  },
-];
+export const DEFAULT_AUDIT_LOGS: AuditLogEntry[] = [];
 
 /**
  * Retrieve all stealth audit logs from storage or initialize with defaults

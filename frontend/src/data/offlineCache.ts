@@ -1,22 +1,16 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import {
-  CARS_DATA,
-  DRIVERS_DATA,
-  SHUTTLES_DATA,
-  MOVERS_DATA,
-  CITY_RIDES_DATA,
-} from './marketplaceData';
+import type { VehicleCardItem, DriverCardItem, ShuttleItem, MoverItem, CityRideItem } from './marketplaceData';
 
 const CACHE_KEY = 'safarpk_offline_marketplace_cache';
 
 export interface OfflineMarketplaceCache {
-  vehicles: typeof CARS_DATA;
-  drivers: typeof DRIVERS_DATA;
-  shuttles: typeof SHUTTLES_DATA;
-  movers: typeof MOVERS_DATA;
-  cityRides: typeof CITY_RIDES_DATA;
+  vehicles: VehicleCardItem[];
+  drivers: DriverCardItem[];
+  shuttles: ShuttleItem[];
+  movers: MoverItem[];
+  cityRides: CityRideItem[];
   cachedAt: string;
 }
 
@@ -40,11 +34,11 @@ export function checkIsAppInstalled(): boolean {
 export function initOfflineDataCache(): OfflineMarketplaceCache {
   if (typeof window === 'undefined') {
     return {
-      vehicles: CARS_DATA,
-      drivers: DRIVERS_DATA,
-      shuttles: SHUTTLES_DATA,
-      movers: MOVERS_DATA,
-      cityRides: CITY_RIDES_DATA,
+      vehicles: [],
+      drivers: [],
+      shuttles: [],
+      movers: [],
+      cityRides: [],
       cachedAt: new Date().toISOString(),
     };
   }
@@ -53,11 +47,11 @@ export function initOfflineDataCache(): OfflineMarketplaceCache {
     const existing = localStorage.getItem(CACHE_KEY);
     if (!existing) {
       const payload: OfflineMarketplaceCache = {
-        vehicles: CARS_DATA,
-        drivers: DRIVERS_DATA,
-        shuttles: SHUTTLES_DATA,
-        movers: MOVERS_DATA,
-        cityRides: CITY_RIDES_DATA,
+        vehicles: [],
+        drivers: [],
+        shuttles: [],
+        movers: [],
+        cityRides: [],
         cachedAt: new Date().toISOString(),
       };
       localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
@@ -67,11 +61,11 @@ export function initOfflineDataCache(): OfflineMarketplaceCache {
   } catch (err) {
     console.warn('Offline storage error:', err);
     return {
-      vehicles: CARS_DATA,
-      drivers: DRIVERS_DATA,
-      shuttles: SHUTTLES_DATA,
-      movers: MOVERS_DATA,
-      cityRides: CITY_RIDES_DATA,
+      vehicles: [],
+      drivers: [],
+      shuttles: [],
+      movers: [],
+      cityRides: [],
       cachedAt: new Date().toISOString(),
     };
   }

@@ -36,12 +36,7 @@ import {
   MOCK_CUSTOMER,
   MOCK_LISTER,
 } from './helpers/mockData';
-import {
-  CITY_RIDES_DATA,
-  SHUTTLES_DATA,
-  MOVERS_DATA,
-  CARS_DATA,
-} from '@/data/marketplaceData';
+import { CITY_RIDES_DATA, SHUTTLES_DATA, MOVERS_DATA, CARS_DATA } from './fixtures/marketplaceFixtures';
 import {
   getAgentAnalyticsPermission,
   setAgentAnalyticsPermission,

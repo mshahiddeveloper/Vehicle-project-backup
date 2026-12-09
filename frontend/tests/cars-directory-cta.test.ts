@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CARS_DATA } from '../src/data/marketplaceData';
+import { CARS_DATA } from './fixtures/marketplaceFixtures';
 import { isListingPaused, toggleListingPause } from '../src/data/userAuth';
 
 describe('Cars Directory & Marketplace CTAs Verification', () => {

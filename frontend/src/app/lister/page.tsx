@@ -838,39 +838,25 @@ export default function ListerDashboardPage() {
   };
 
   // CNIC File Upload & Extraction
-  const handleCnicFileUpload = (file?: File) => {
+  const handleCnicFileUpload = (file: File) => {
     setCnicScanState('SCANNING');
-    setCnicFileName(file ? file.name : 'national_id_card.jpg');
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setCnicDocPreview(url);
-    } else {
-      setCnicDocPreview('https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=400&auto=format&fit=crop&q=80');
-    }
+    setCnicFileName(file.name);
+    setCnicDocPreview(URL.createObjectURL(file));
 
     setTimeout(() => {
       setCnicScanState('SCANNED');
-      setOwnerCnic('35201-9876543-1');
       setOwnerName(personalFullName || '');
     }, 1200);
   };
 
   // Vehicle Smart Card Upload & Extraction
-  const handleSmartCardFileUpload = (file?: File) => {
+  const handleSmartCardFileUpload = (file: File) => {
     setSmartCardScanState('SCANNING');
-    setSmartCardFileName(file ? file.name : 'excise_smart_card_doc.jpg');
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setSmartCardDocPreview(url);
-    } else {
-      setSmartCardDocPreview('https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=400&auto=format&fit=crop&q=80');
-    }
+    setSmartCardFileName(file.name);
+    setSmartCardDocPreview(URL.createObjectURL(file));
 
     setTimeout(() => {
       setSmartCardScanState('SCANNED');
-      setRegNumber('LEA-24-9988');
-      setEngineNumber('1NZ-FE-829104');
-      setChassisNumber('NZE141-9081245');
     }, 1200);
   };
 
@@ -3019,20 +3005,13 @@ export default function ListerDashboardPage() {
                                 <span className="font-bold text-xs text-slate-900">
                                   Owner National ID {isCnicMandatory && <span className="text-rose-600">*</span>}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCnicFileUpload()}
-                                  className="text-emerald-700 font-bold hover:underline flex items-center gap-1"
-                                >
-                                  <Scan className="w-3.5 h-3.5" />
-                                  <span>⚡ Scan Demo CNIC</span>
-                                </button>
+                                
                               </div>
                               {cnicDocPreview ? (
                                 <div className="flex items-center gap-2 p-2 bg-emerald-50 rounded-lg">
                                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                                   <span className="text-xs font-mono font-bold text-emerald-950">
-                                    CNIC: {ownerCnic || '35201-9876543-1'}
+                                    CNIC: {ownerCnic}
                                   </span>
                                 </div>
                               ) : (
@@ -3059,23 +3038,13 @@ export default function ListerDashboardPage() {
                                 <span className="font-bold text-xs text-slate-900">
                                   Vehicle Excise Smart Card / Registration {isOwnerCardMandatory && <span className="text-rose-600">*</span>}
                                 </span>
-                                {!smartCardDocPreview && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSmartCardFileUpload()}
-                                    className="text-emerald-700 font-bold hover:underline flex items-center gap-1"
-                                  >
-                                    <Scan className="w-3.5 h-3.5" />
-                                    <span>⚡ Scan Demo Smart Card</span>
-                                  </button>
-                                )}
                               </div>
                               {smartCardDocPreview ? (
                                 <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 space-y-2">
                                   <div className="flex items-center justify-between">
                                     <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
                                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                      <span>Excise Registration Authenticated</span>
+                                      <span>Excise document attached</span>
                                     </span>
                                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-200/80 text-emerald-900">
                                       🔒 Locked Record

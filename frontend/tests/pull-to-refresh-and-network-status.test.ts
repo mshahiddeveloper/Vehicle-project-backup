@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { initOfflineDataCache, useNetworkStatus } from '../src/data/offlineCache';
-import { CARS_DATA, DRIVERS_DATA } from '../src/data/marketplaceData';
 
 describe('Global Pull-to-Refresh & Network Status Indicator Tests', () => {
   beforeEach(() => {
@@ -11,9 +10,8 @@ describe('Global Pull-to-Refresh & Network Status Indicator Tests', () => {
   it('T1: initOfflineDataCache warms up and preserves marketplace data in offline storage', () => {
     const cache = initOfflineDataCache();
     expect(cache).toBeDefined();
-    expect(cache.vehicles.length).toBeGreaterThan(0);
-    expect(cache.drivers.length).toBeGreaterThan(0);
-    expect(cache.vehicles[0].id).toBe(CARS_DATA[0].id);
+    expect(cache.vehicles).toEqual([]);
+    expect(cache.drivers).toEqual([]);
 
     // Verify localStorage has cached data
     const raw = localStorage.getItem('safarpk_offline_marketplace_cache');
@@ -27,8 +25,8 @@ describe('Global Pull-to-Refresh & Network Status Indicator Tests', () => {
     localStorage.setItem('safarpk_offline_marketplace_cache', 'invalid-json-corrupt');
     const cache = initOfflineDataCache();
     expect(cache).toBeDefined();
-    expect(cache.vehicles.length).toBe(CARS_DATA.length);
-    expect(cache.drivers.length).toBe(DRIVERS_DATA.length);
+    expect(cache.vehicles.length).toBe(0);
+    expect(cache.drivers.length).toBe(0);
   });
 
   it('T3: Network Status responds to offline and online transition events', () => {
@@ -78,9 +76,9 @@ describe('Global Pull-to-Refresh & Network Status Indicator Tests', () => {
     window.dispatchEvent(new CustomEvent('safarpk_pull_refresh'));
     expect(refreshReceived).toBe(true);
 
-    // Verify cache was re-warmed
+    // Verify cache is rebuilt from storage without throwing
     const cache = initOfflineDataCache();
-    expect(cache.drivers.length).toBeGreaterThan(0);
+    expect(Array.isArray(cache.drivers)).toBe(true);
 
     window.removeEventListener('safarpk_pull_refresh', handleRefresh);
     window.removeEventListener('safarpk_pull_distance', handleDistance);

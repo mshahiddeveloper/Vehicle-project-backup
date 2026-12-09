@@ -136,7 +136,7 @@ export function getDriverSlug(nameOrId: string): string {
 }
 
 /**
- * Base mock store profiles to enrich UI
+ * Optional manual overrides for store profiles; empty so live partner data is shown
  */
 const KNOWN_STORES: Record<
   string,
@@ -148,71 +148,7 @@ const KNOWN_STORES: Record<
     bannerImage: string;
     memberSince: string;
   }
-> = {
-  'kashif-motors': {
-    about:
-      'Premier independent car rental fleet operator in Islamabad & Rawalpindi. Offering meticulously maintained self-drive and chauffeur-driven sedans and 4x4 SUVs since 2019.',
-    city: 'Islamabad',
-    phone: '+92 300 1234567',
-    whatsapp: '923001234567',
-    bannerImage: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2021',
-  },
-  'zubair-car-rentals': {
-    about:
-      'Trusted private car rental provider based in Gulberg, Lahore. Specialized in self-drive family sedans and chauffeur-driven luxury sedans with transparent direct pricing.',
-    city: 'Lahore',
-    phone: '+92 300 8472910',
-    whatsapp: '923008472910',
-    bannerImage: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2020',
-  },
-  'lahore-premier-car-rentals': {
-    about:
-      'Lahore Premier Car Rentals operates an extensive fleet of economy hatchbacks, executive sedans, and Toyota Fortuners across Lahore, DHA, and Allama Iqbal Airport.',
-    city: 'Lahore',
-    phone: '+92 300 8472910',
-    whatsapp: '923008472910',
-    bannerImage: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2019',
-  },
-  'ahmed-executive-motors': {
-    about:
-      'Karachi premier rental service catering to Clifton, DHA, and corporate business executives. Affordable daily, weekly, and monthly rates with zero hidden charges.',
-    city: 'Karachi',
-    phone: '+92 321 4455667',
-    whatsapp: '923214455667',
-    bannerImage: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2022',
-  },
-  'pak-movers-packers': {
-    about:
-      'Professional home shifting and commercial logistics carrier. Fleet includes Suzuki Ravi 1-Ton pickups and Shehzore 2.5-Ton containers with experienced loading labor.',
-    city: 'Lahore',
-    phone: '+92 300 1234567',
-    whatsapp: '923001234567',
-    bannerImage: 'https://images.unsplash.com/photo-1600518464441-9154a4dea21b?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2020',
-  },
-  'al-makkah-shifting-transport': {
-    about:
-      'Dedicated goods transport and home relocation service covering Lahore, Gujranwala, Faisalabad, and nationwide intercity shifting with covered containers.',
-    city: 'Lahore',
-    phone: '+92 333 5599182',
-    whatsapp: '923335599182',
-    bannerImage: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2018',
-  },
-  'noor-shuttles': {
-    about:
-      'Safe, reliable daily pick & drop commuter routes for school, college, and working women across Lahore with dual AC HiAce vans and vetted drivers.',
-    city: 'Lahore',
-    phone: '+92 300 9876543',
-    whatsapp: '923009876543',
-    bannerImage: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=1200&auto=format&fit=crop&q=80',
-    memberSince: '2021',
-  },
-};
+> = {};
 
 /**
  * Retrieve a public Store by its unique slug, secure token, or business identifier

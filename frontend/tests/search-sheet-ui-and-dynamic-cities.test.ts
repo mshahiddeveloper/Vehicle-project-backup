@@ -1,13 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import {
-  CARS_DATA,
-  DRIVERS_DATA,
-  MOVERS_DATA,
-  FAMOUS_PAKISTAN_CITIES,
-  formatShortDate,
-} from '../src/data/marketplaceData';
+import { FAMOUS_PAKISTAN_CITIES, formatShortDate } from '../src/data/marketplaceData';
+import { CARS_DATA, DRIVERS_DATA, MOVERS_DATA } from './fixtures/marketplaceFixtures';
 import { getAllRegisteredUsers, saveAllRegisteredUsers, RegisteredUser } from '../src/data/userAuth';
 
 describe('Search Sheet UI, Default City & Dynamic Partner Cities Tests', () => {

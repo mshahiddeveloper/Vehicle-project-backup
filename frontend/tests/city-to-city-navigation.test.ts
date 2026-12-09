@@ -1,13 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  CITY_RIDES_DATA,
-  INTERCITY_CITIES,
-  saveCustomCityRide,
-  getCustomCityRides,
-  CityRideItem,
-} from '../src/data/marketplaceData';
+import { INTERCITY_CITIES, saveCustomCityRide, getCustomCityRides, CityRideItem } from '../src/data/marketplaceData';
+import { CITY_RIDES_DATA } from './fixtures/marketplaceFixtures';
 import { getStoreDataBySlug } from '../src/data/storefrontEngine';
 import { RegisteredUser } from '../src/data/userAuth';
 

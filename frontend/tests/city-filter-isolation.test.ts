@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  SHUTTLES_DATA,
-  CARS_DATA,
-  DRIVERS_DATA,
-  CITY_RIDES_DATA,
-  MOVERS_DATA,
-  matchesShuttleRoute,
-} from '../src/data/marketplaceData';
+import { matchesShuttleRoute } from '../src/data/marketplaceData';
+import { SHUTTLES_DATA, CARS_DATA, DRIVERS_DATA, CITY_RIDES_DATA, MOVERS_DATA } from './fixtures/marketplaceFixtures';
 
 describe('Strict City Filter Isolation & Route Corridor Matching', () => {
   it('has a direct corridor connecting DHA Phase 5 & 6 to Bahria Town Lahore', () => {
