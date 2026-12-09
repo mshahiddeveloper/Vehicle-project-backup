@@ -673,7 +673,7 @@ export async function PATCH(req: NextRequest) {
             'SUBSCRIPTION_UPDATE',
             'Subscription payment rejected',
             ${`Your subscription payment was rejected: ${reason}. Please submit a valid payment proof.`},
-            '/subscription'
+            ${`/subscription?editId=${updated[0].id}`}
           );
         `.catch((error: unknown) => {
           console.error('Failed to create subscription rejection notification:', error);
@@ -805,8 +805,10 @@ export async function PUT(req: NextRequest) {
       SET payment_mode = COALESCE(${cleanMode}, payment_mode),
           payment_reference = COALESCE(${cleanRef}, payment_reference),
           payment_slip_url = COALESCE(${cleanSlip}, payment_slip_url),
+          status = CASE WHEN status = 'REJECTED'::subscription_status_enum THEN 'PENDING_APPROVAL'::subscription_status_enum ELSE status END,
+          rejection_reason = CASE WHEN status = 'REJECTED'::subscription_status_enum THEN NULL ELSE rejection_reason END,
           updated_at = NOW()
-      WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid AND status = 'PENDING_APPROVAL'::subscription_status_enum
+      WHERE id = ${id}::uuid AND user_id = ${session.id}::uuid AND status IN ('PENDING_APPROVAL'::subscription_status_enum, 'REJECTED'::subscription_status_enum)
       RETURNING *;
     `;
 
@@ -815,8 +817,9 @@ export async function PUT(req: NextRequest) {
       SET payment_mode = COALESCE(${cleanMode}, payment_mode),
           payment_reference = COALESCE(${cleanRef}, payment_reference),
           slip_url = COALESCE(${cleanSlip}, slip_url),
+          status = CASE WHEN status = 'REJECTED' THEN 'PENDING_APPROVAL' ELSE status END,
           updated_at = NOW()
-      WHERE subscription_id = ${id}::uuid AND status = 'PENDING_APPROVAL';
+      WHERE subscription_id = ${id}::uuid AND status IN ('PENDING_APPROVAL', 'REJECTED');
     `.catch(() => {});
 
     return NextResponse.json({ success: true, subscription: updated[0] }, { headers: NO_STORE_HEADERS });

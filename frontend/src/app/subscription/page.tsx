@@ -234,7 +234,7 @@ export default function SubscriptionPage() {
             const editParam = new URLSearchParams(window.location.search).get('editId');
             if (editParam) {
               const target = data.subscriptions.find(
-                (s: any) => s.id === editParam && s.status === 'PENDING_APPROVAL'
+                (s: any) => s.id === editParam && (s.status === 'PENDING_APPROVAL' || s.status === 'REJECTED')
               );
               if (target) {
                 setEditingSubId(target.id);
