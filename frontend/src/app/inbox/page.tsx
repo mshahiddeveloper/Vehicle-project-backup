@@ -497,12 +497,12 @@ function InboxContent() {
         {/* 1. THREADS SIDEBAR (List of conversations)                             */}
         {/* ===================================================================== */}
         <aside
-          className={`w-full md:w-[300px] lg:w-[340px] border-r border-slate-200 flex flex-col bg-white shrink-0 min-h-0 ${
+          className={`w-full md:w-[360px] lg:w-[400px] md:flex-none border-r border-slate-200 flex flex-col bg-white shrink-0 min-h-0 ${
             mobileView === 'CHAT' ? 'hidden md:flex' : 'flex flex-1'
           }`}
         >
           {/* Header */}
-          <div className="p-4 border-b border-slate-200 flex flex-col gap-3">
+          <div className="px-4 pt-3 pb-2.5 bg-[#F0F2F5] border-b border-slate-200 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <h1 className="font-heading font-extrabold text-xl sm:text-2xl text-slate-900">
                 Messages
@@ -512,17 +512,6 @@ function InboxContent() {
               </span>
             </div>
 
-            {/* Current Active Account Indicator */}
-            {activeUser && (
-              <div className="flex items-center justify-between text-xs py-1.5 px-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-slate-600 truncate">
-                  Logged in as <strong>{activeUser.name}</strong>
-                </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase">
-                  {activeUser.role}
-                </span>
-              </div>
-            )}
 
             {/* Search */}
             <div className="flex items-center gap-2 px-3 h-10 rounded-xl bg-slate-100 border border-slate-200/80">
@@ -664,7 +653,7 @@ function InboxContent() {
               {/* =============================================================== */}
               {/* 2A. NATIVE CHAT TOP APP BAR                                     */}
               {/* =============================================================== */}
-              <div className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+              <div className="sticky top-0 z-30 bg-[#F0F2F5] border-b border-slate-200 px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
                 {/* Left: Back Arrow (mobile) + Partner Avatar & Info */}
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                   <button
