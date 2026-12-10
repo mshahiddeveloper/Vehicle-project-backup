@@ -71,7 +71,7 @@ export function SubscriptionPricingSection({
     amountPaid: role === 'DRIVER' ? 1500 : 12000,
     symbol: country.symbol || 'Rs',
     currency: country.currency || 'PKR',
-    renewsOn: '10 Dec 2026',
+    renewsOn: '10 Dec 2027',
     status: 'UNSUBSCRIBED',
   });
 

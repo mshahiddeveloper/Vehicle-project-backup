@@ -507,7 +507,7 @@ export const DEMO_USERS: RegisteredUser[] = [
       amountPaid: 12000,
       currency: 'PKR',
       symbol: 'Rs',
-      renewsOn: '10 Dec 2026',
+      renewsOn: '10 Dec 2027',
     },
   },
   {
@@ -565,7 +565,7 @@ export const DEMO_USERS: RegisteredUser[] = [
       amountPaid: 2000,
       currency: 'PKR',
       symbol: 'Rs',
-      renewsOn: '15 Dec 2026',
+      renewsOn: '15 Dec 2027',
     },
   },
   {
@@ -605,7 +605,7 @@ export const DEMO_USERS: RegisteredUser[] = [
       amountPaid: 6000,
       currency: 'PKR',
       symbol: 'Rs',
-      renewsOn: '20 Dec 2026',
+      renewsOn: '20 Dec 2027',
     },
   },
   {
@@ -645,7 +645,7 @@ export const DEMO_USERS: RegisteredUser[] = [
       amountPaid: 5000,
       currency: 'PKR',
       symbol: 'Rs',
-      renewsOn: '25 Dec 2026',
+      renewsOn: '25 Dec 2027',
     },
   },
   {
@@ -685,7 +685,7 @@ export const DEMO_USERS: RegisteredUser[] = [
       amountPaid: 8000,
       currency: 'PKR',
       symbol: 'Rs',
-      renewsOn: '18 Dec 2026',
+      renewsOn: '18 Dec 2027',
     },
   },
   {

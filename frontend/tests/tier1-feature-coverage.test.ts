@@ -510,7 +510,7 @@ describe('Tier 1: Feature Coverage (54 Happy-Path & Contract Tests)', () => {
 
       const updated = getAllRegisteredUsers().find((u) => u.id === 'usr-demo-lister');
       expect(updated?.subscription.status).toBe('ACTIVE');
-      expect(updated?.subscription.renewsOn).toContain('Jan 2027');
+      expect(updated?.subscription.renewsOn).toContain('Jan 2028');
     });
 
     it('T1.5.4: Active Subscription Multi-Month Extension (+3 Months)', () => {
@@ -522,7 +522,7 @@ describe('Tier 1: Feature Coverage (54 Happy-Path & Contract Tests)', () => {
       expect(success).toBe(true);
 
       const updated = getAllRegisteredUsers().find((u) => u.id === 'usr-demo-lister');
-      expect(updated?.subscription.renewsOn).toContain('Mar 2027');
+      expect(updated?.subscription.renewsOn).toContain('Mar 2028');
     });
 
     it('T1.5.5: Subscription Extension Audit Event Emission', () => {

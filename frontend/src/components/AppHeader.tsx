@@ -37,6 +37,7 @@ import { COUNTRIES, CountryInfo, SUPPORTED_CURRENCIES, CurrencyInfo } from '@/da
 import { getActiveUser, RegisteredUser, logoutActiveUser, getUserDashboardPath } from '@/data/userAuth';
 import { getUserUnreadMessageCount } from '@/data/chatEngine';
 import { useCountry } from '@/app/context/CountryContext';
+import { useSettings } from '@/app/context/SettingsContext';
 import { getSiteBranding, SiteBranding } from '@/data/branding';
 import { checkIsAppInstalled } from '@/data/offlineCache';
 import { MobilePullToRefresh } from '@/components/MobilePullToRefresh';
@@ -94,6 +95,8 @@ export function AppHeader({
     currency: ctxCurrency,
     setCurrency: ctxSetCurrency,
   } = useCountry();
+  const { isCategoryActive } = useSettings();
+
   const [activeUser, setActiveUserState] = useState<RegisteredUser | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [mounted, setMounted] = useState(false);
@@ -256,12 +259,12 @@ export function AppHeader({
   const isPakistan = selectedCountry?.code === 'PK';
 
   const navLinks = [
-    { label: 'Rent a car', href: '/cars', icon: Car },
-    { label: isPakistan ? 'Hire a driver' : 'Hire a captain', href: '/drivers', icon: UserCheck },
-    { label: 'City to city', href: '/city-to-city', icon: Car },
-    { label: 'Pick & drop', href: '/shuttles', icon: Bus },
-    { label: isPakistan ? 'Home shifting' : 'Moving & cargo', href: '/movers', icon: Truck },
-  ];
+    { label: 'Rent a car', href: '/cars', icon: Car, category: 'carRental' as const },
+    { label: isPakistan ? 'Hire a driver' : 'Hire a captain', href: '/drivers', icon: UserCheck, category: 'hireDriver' as const },
+    { label: 'City to city', href: '/city-to-city', icon: Car, category: 'cityToCity' as const },
+    { label: 'Pick & drop', href: '/shuttles', icon: Bus, category: 'pickAndDrop' as const },
+    { label: isPakistan ? 'Home shifting' : 'Moving & cargo', href: '/movers', icon: Truck, category: 'homeShifting' as const },
+  ].filter((link) => isCategoryActive(link.category));
 
   // Dynamic Role-Aware Listing Action Button Config
   const getListingButtonConfig = () => {
@@ -916,6 +919,7 @@ export function MobileNavigationDrawer({
     currency: ctxCurrency,
     setCurrency: ctxSetCurrency,
   } = useCountry();
+  const { isCategoryActive } = useSettings();
   const [mounted, setMounted] = useState(false);
   const [activeUser, setActiveUserState] = useState<RegisteredUser | null>(propActiveUser ?? null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -1005,12 +1009,12 @@ export function MobileNavigationDrawer({
   const isPakistan = currentCountry?.code === 'PK';
 
   const navLinks = [
-    { label: 'Rent a car', href: '/cars', icon: Car },
-    { label: 'Drivers', href: '/drivers', icon: UserCheck },
-    { label: 'City to city', href: '/city-to-city', icon: Car },
-    { label: 'Pick & drop', href: '/shuttles', icon: Bus },
-    { label: isPakistan ? 'Home shifting' : 'Moving & cargo', href: '/movers', icon: Truck },
-  ];
+    { label: 'Rent a car', href: '/cars', icon: Car, category: 'carRental' as const },
+    { label: 'Drivers', href: '/drivers', icon: UserCheck, category: 'hireDriver' as const },
+    { label: 'City to city', href: '/city-to-city', icon: Car, category: 'cityToCity' as const },
+    { label: 'Pick & drop', href: '/shuttles', icon: Bus, category: 'pickAndDrop' as const },
+    { label: isPakistan ? 'Home shifting' : 'Moving & cargo', href: '/movers', icon: Truck, category: 'homeShifting' as const },
+  ].filter((link) => isCategoryActive(link.category));
 
   const firstName = activeUser?.name ? activeUser.name.trim().split(/\s+/)[0] : '';
   const getRoleBadge = (role?: string) => {

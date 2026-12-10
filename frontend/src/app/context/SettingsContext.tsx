@@ -33,6 +33,7 @@ export interface PlatformSettings {
     badge: string;
     style: 'MARQUEE_TICKER' | 'BANNER_STRIP' | 'POPUP_MODAL';
     enabled: boolean;
+    updatedAt?: string;
   };
 }
 
@@ -124,7 +125,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
     message: 'Direct connections with local fleet owners, private chauffeurs, commuter shuttles, and cargo movers. Connect directly with hosts.',
     badge: '⚡ FLASH ANNOUNCEMENT',
     style: 'MARQUEE_TICKER',
-    enabled: true,
+    enabled: false,
   },
 };
 
@@ -152,36 +153,43 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
   const [settings, setSettingsState] = useState<PlatformSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const stored = localStorage.getItem('safarpk_country_settings');
-      if (stored) {
-        setSettingsState((prev) => ({ ...prev, ...JSON.parse(stored) }));
-      }
-    } catch (e) {}
-
-    const handleSync = () => {
-      try {
-        const updated = localStorage.getItem('safarpk_country_settings');
-        if (updated) setSettingsState((prev) => ({ ...prev, ...JSON.parse(updated) }));
-      } catch (e) {}
-    };
-
-    window.addEventListener('safarpk_country_settings_changed', handleSync);
-    window.addEventListener('storage', handleSync);
+    let cancelled = false;
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const s = data?.settings;
+        if (cancelled || !s) return;
+        setSettingsState((prev) => ({
+          ...prev,
+          globalCardUploadPolicy: s.countryRules?.GLOBAL?.cardUploadPolicy ?? prev.globalCardUploadPolicy,
+          countryRules: s.countryRules ? { ...prev.countryRules, ...s.countryRules } : prev.countryRules,
+          categorySwitches: s.moduleSwitches ? { ...prev.categorySwitches, ...s.moduleSwitches } : prev.categorySwitches,
+          // Without a saved announcement in the database nothing is shown publicly.
+          announcement: s.promoAnnouncement
+            ? { ...prev.announcement, ...s.promoAnnouncement }
+            : { ...prev.announcement, enabled: false },
+        }));
+      })
+      .catch(() => {});
     return () => {
-      window.removeEventListener('safarpk_country_settings_changed', handleSync);
-      window.removeEventListener('storage', handleSync);
+      cancelled = true;
     };
   }, []);
 
-  const saveSettings = (newSettings: PlatformSettings) => {
+  const persistSettings = (newSettings: PlatformSettings, payload: Record<string, unknown>) => {
     setSettingsState(newSettings);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('safarpk_country_settings', JSON.stringify(newSettings));
-      window.dispatchEvent(new CustomEvent('safarpk_country_settings_changed', { detail: newSettings }));
-    }
+    fetch('/api/settings', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
   };
+
+  const saveSettings = (newSettings: PlatformSettings) => {
+    persistSettings(newSettings, { countryRules: newSettings.countryRules });
+  };
+
 
   const getCardPolicy = (countryCode?: string): CardUploadPolicy => {
     if (countryCode && settings.countryRules[countryCode.toUpperCase()]) {
@@ -227,7 +235,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         [category]: !settings.categorySwitches[category],
       },
     };
-    saveSettings(updated);
+    persistSettings(updated, { moduleSwitches: updated.categorySwitches });
   };
 
   const updateAnnouncement = (patch: Partial<PlatformSettings['announcement']>) => {
@@ -238,7 +246,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         ...patch,
       },
     };
-    saveSettings(updated);
+    persistSettings(updated, { promoAnnouncement: updated.announcement });
   };
 
   const getSetting = (key: string, countryCode?: string): any => {

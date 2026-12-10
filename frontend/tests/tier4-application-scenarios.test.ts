@@ -428,7 +428,7 @@ describe('Tier 4: Real-World End-to-End Application Journeys across All 5 Servic
     // Step 2: Super Admin Plan Extension Calendar Month Math
     // 2a: Active Plan Extension (+1 Month)
     const activeLister = getAllRegisteredUsers().find((u) => u.id === 'usr-demo-lister')!;
-    activeLister.subscription.renewsOn = '10 Dec 2026';
+    activeLister.subscription.renewsOn = '10 Dec 2027';
     saveAllRegisteredUsers(getAllRegisteredUsers());
 
     extendUserSubscription('usr-demo-lister', 1, 'Loyalty extension', {
@@ -438,7 +438,7 @@ describe('Tier 4: Real-World End-to-End Application Journeys across All 5 Servic
     });
 
     const extendedActive = getAllRegisteredUsers().find((u) => u.id === 'usr-demo-lister')!;
-    expect(extendedActive.subscription.renewsOn).toContain('Jan 2027');
+    expect(extendedActive.subscription.renewsOn).toContain('Jan 2028');
 
     // 2b: Expired Plan Extension (Calculates starting from today)
     const expiredUser: RegisteredUser = {

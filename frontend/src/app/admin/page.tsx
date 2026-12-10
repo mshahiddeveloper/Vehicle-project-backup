@@ -972,6 +972,22 @@ export default function SuperAdminDashboardPage() {
     },
   });
 
+  const saveCountryRules = async (updated: typeof countryRules, successNotice: string) => {
+    setCountryRules(updated);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ countryRules: updated }),
+      });
+      setAdminNotice(res.ok ? `✅ ${successNotice}` : '⚠️ Country rules could not be saved. Please try again.');
+    } catch {
+      setAdminNotice('⚠️ Network error. Country rules were not saved.');
+    }
+    setTimeout(() => setAdminNotice(null), 3500);
+  };
+
   const handleUpdateCountryPolicy = (countryCode: string, policy: 'REQUIRED' | 'OPTIONAL' | 'HIDDEN') => {
     const updated = {
       ...countryRules,
@@ -980,17 +996,7 @@ export default function SuperAdminDashboardPage() {
         cardUploadPolicy: policy,
       },
     };
-    setCountryRules(updated);
-    if (typeof window !== 'undefined') {
-      const payload = {
-        globalCardUploadPolicy: updated.GLOBAL.cardUploadPolicy,
-        countryRules: updated,
-      };
-      localStorage.setItem('safarpk_country_settings', JSON.stringify(payload));
-      window.dispatchEvent(new CustomEvent('safarpk_country_settings_changed', { detail: payload }));
-    }
-    setAdminNotice(`✅ Document/Card Upload Policy for ${countryCode} updated to ${policy}.`);
-    setTimeout(() => setAdminNotice(null), 3500);
+    saveCountryRules(updated, `Document/Card Upload Policy for ${countryCode} updated to ${policy}.`);
   };
 
   const handleToggleCountryCategory = (countryCode: string, category: 'carRental' | 'pickAndDrop' | 'cityToCity' | 'homeShifting' | 'hireDriver') => {
@@ -1006,50 +1012,13 @@ export default function SuperAdminDashboardPage() {
         },
       },
     };
-    setCountryRules(updated);
-    if (typeof window !== 'undefined') {
-      const payload = {
-        globalCardUploadPolicy: updated.GLOBAL.cardUploadPolicy,
-        countryRules: updated,
-      };
-      localStorage.setItem('safarpk_country_settings', JSON.stringify(payload));
-      window.dispatchEvent(new CustomEvent('safarpk_country_settings_changed', { detail: payload }));
-    }
-    setAdminNotice(`✅ Category ${category} in ${countryCode} set to ${!currentCat ? 'ACTIVE' : 'DISABLED'}.`);
-    setTimeout(() => setAdminNotice(null), 3000);
+    saveCountryRules(updated, `Category ${category} in ${countryCode} set to ${!currentCat ? 'ACTIVE' : 'DISABLED'}.`);
   };
 
   // Notice Toast
   const [adminNotice, setAdminNotice] = useState<string | null>(null);
 
-  // Initialize modules from localStorage
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const savedModules = localStorage.getItem('safarpk_module_switches');
-        if (savedModules) setModules(JSON.parse(savedModules));
-
-        const savedPlans = localStorage.getItem('safarpk_subscription_plans');
-        if (savedPlans) setPlans(JSON.parse(savedPlans));
-
-        const savedPromo = localStorage.getItem('safarpk_promo_announcement');
-        if (savedPromo) {
-          const p = JSON.parse(savedPromo);
-          setPromoHeading(p.heading || promoHeading);
-          setPromoMessage(p.message || promoMessage);
-          setPromoEnabled(p.enabled ?? true);
-          setPromoStyle(p.style || 'MARQUEE_TICKER');
-          setPromoBadge(p.badge || '🔥 SafarPK Launch Announcement');
-        }
-
-        const savedPolicies = localStorage.getItem('safarpk_platform_policies');
-        if (savedPolicies) setPolicies(JSON.parse(savedPolicies));
-
-      } catch (e) {
-        // use defaults
-      }
-    }
-  }, []);
+  // Platform-wide switches, promo and policies are loaded from the database in the settings effect below.
 
   // Registered Platform Users & Dynamic Subscription Approvals
   const [registeredUsersList, setRegisteredUsersList] = useState<RegisteredUser[]>([]);
@@ -1435,14 +1404,24 @@ export default function SuperAdminDashboardPage() {
     setTimeout(() => setAdminNotice(null), 2500);
   };
 
-  const toggleModule = (mod: keyof typeof modules) => {
+  const toggleModule = async (mod: keyof typeof modules) => {
     const updated = { ...modules, [mod]: !modules[mod] };
     setModules(updated);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('safarpk_module_switches', JSON.stringify(updated));
-      window.dispatchEvent(new Event('safarpk_modules_changed'));
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moduleSwitches: updated }),
+      });
+      setAdminNotice(
+        res.ok
+          ? `Updated module ${mod} to ${updated[mod] ? 'LIVE' : 'DISABLED PLATFORM-WIDE'}`
+          : '⚠️ Module switch could not be saved. Please try again.'
+      );
+    } catch {
+      setAdminNotice('⚠️ Network error. Module switch was not saved.');
     }
-    setAdminNotice(`Updated module ${mod} to ${updated[mod] ? 'LIVE' : 'DISABLED PLATFORM-WIDE'}`);
     setTimeout(() => setAdminNotice(null), 3500);
   };
 
@@ -1734,6 +1713,21 @@ export default function SuperAdminDashboardPage() {
             onlineGateways: pm.onlineGateways ? { ...prev.onlineGateways, ...pm.onlineGateways } : prev.onlineGateways,
           }));
         }
+        const sw = data?.settings?.moduleSwitches;
+        if (sw && typeof sw === 'object') setModules((prev) => ({ ...prev, ...sw }));
+        const promo = data?.settings?.promoAnnouncement;
+        if (promo && typeof promo === 'object') {
+          setPromoHeading(promo.heading || promoHeading);
+          setPromoMessage(promo.message || promoMessage);
+          setPromoEnabled(promo.enabled ?? true);
+          setPromoStyle(promo.style || 'MARQUEE_TICKER');
+          setPromoBadge(promo.badge || '🔥 SafarPK Launch Announcement');
+        }
+        const savedPolicies = data?.settings?.platformPolicies;
+        if (savedPolicies && typeof savedPolicies === 'object') setPolicies((prev) => ({ ...prev, ...savedPolicies }));
+        const rules = data?.settings?.countryRules;
+        if (rules && typeof rules === 'object') setCountryRules((prev) => ({ ...prev, ...rules }));
+
       })
       .catch(() => {});
   }, []);
@@ -2080,7 +2074,7 @@ export default function SuperAdminDashboardPage() {
   const [promoStyle, setPromoStyle] = useState<'MARQUEE_TICKER' | 'POPUP_MODAL' | 'BANNER_STRIP'>('MARQUEE_TICKER');
   const [promoBadge, setPromoBadge] = useState('🔥 LIMITED LAUNCH PROMO');
 
-  const handleSaveAndBroadcastPromo = () => {
+  const handleSaveAndBroadcastPromo = async () => {
     const promoData = {
       heading: promoHeading,
       message: promoMessage,
@@ -2089,11 +2083,21 @@ export default function SuperAdminDashboardPage() {
       badge: promoBadge,
       updatedAt: new Date().toISOString(),
     };
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('safarpk_promo_announcement', JSON.stringify(promoData));
-      window.dispatchEvent(new Event('safarpk_promo_changed'));
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ promoAnnouncement: promoData }),
+      });
+      setAdminNotice(
+        res.ok
+          ? `Announcement broadcasted live on public marketplace! (Style: ${promoStyle}, Status: ${promoEnabled ? 'ACTIVE' : 'OFF'})`
+          : '⚠️ Announcement could not be saved. Please try again.'
+      );
+    } catch {
+      setAdminNotice('⚠️ Network error. Announcement was not saved.');
     }
-    setAdminNotice(`Announcement broadcasted live on public marketplace! (Style: ${promoStyle}, Status: ${promoEnabled ? 'ACTIVE' : 'OFF'})`);
     setTimeout(() => setAdminNotice(null), 4000);
   };
 
@@ -2110,12 +2114,22 @@ export default function SuperAdminDashboardPage() {
   const [policies, setPolicies] = useState(defaultPolicies);
   const [activePolicyTab, setActivePolicyTab] = useState<'generalTerms' | 'zeroLiability' | 'mutualPrivacy' | 'providerRules'>('mutualPrivacy');
 
-  const handleSavePolicies = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('safarpk_platform_policies', JSON.stringify(policies));
-      window.dispatchEvent(new Event('safarpk_policies_changed'));
+  const handleSavePolicies = async () => {
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platformPolicies: policies }),
+      });
+      setAdminNotice(
+        res.ok
+          ? 'Platform Legal Policies updated and deployed across all booking modals, lister registration wizard, and public disclaimer!'
+          : '⚠️ Policies could not be saved. Please try again.'
+      );
+    } catch {
+      setAdminNotice('⚠️ Network error. Policies were not saved.');
     }
-    setAdminNotice('Platform Legal Policies updated and deployed across all booking modals, lister registration wizard, and public disclaimer!');
     setTimeout(() => setAdminNotice(null), 4000);
   };
 

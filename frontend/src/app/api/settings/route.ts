@@ -62,7 +62,36 @@ const MANAGED_SETTING_KEYS = [
   'category_promo_policies',
   'listing_moderation_policy',
   'payment_methods',
+  'country_rules',
 ] as const;
+
+const CARD_UPLOAD_POLICIES = ['REQUIRED', 'OPTIONAL', 'HIDDEN'] as const;
+const RULE_CATEGORIES = ['carRental', 'pickAndDrop', 'cityToCity', 'homeShifting', 'hireDriver'] as const;
+
+function cleanCountryRules(input: unknown): Record<string, unknown> | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const cleaned: Record<string, unknown> = {};
+  for (const [rawCode, rawRule] of Object.entries(input as Record<string, unknown>)) {
+    const code = sanitizePlainText(rawCode, 10).toUpperCase();
+    if (!code || !rawRule || typeof rawRule !== 'object') continue;
+    const rule = rawRule as Record<string, unknown>;
+    const policy = CARD_UPLOAD_POLICIES.includes(rule.cardUploadPolicy as (typeof CARD_UPLOAD_POLICIES)[number])
+      ? rule.cardUploadPolicy
+      : 'REQUIRED';
+    const categories = (rule.enabledCategories ?? {}) as Record<string, unknown>;
+    const enabledCategories: Record<string, boolean> = {};
+    for (const cat of RULE_CATEGORIES) {
+      enabledCategories[cat] = categories[cat] !== false;
+    }
+    cleaned[code] = {
+      cardUploadPolicy: policy,
+      requireNationalId: rule.requireNationalId !== false,
+      requireDrivingLicense: rule.requireDrivingLicense !== false,
+      enabledCategories,
+    };
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
 
 export async function GET() {
   try {
@@ -103,6 +132,8 @@ export async function GET() {
         extraSettings.categoryPromoPolicies = r.value;
       } else if (r.key === 'payment_methods') {
         extraSettings.paymentMethods = publicPaymentMethods(r.value);
+      } else if (r.key === 'country_rules' && r.value) {
+        extraSettings.countryRules = r.value;
       } else if (r.key === 'listing_moderation_policy' && r.value) {
         memorySettingsCache.listingModerationPolicy = {
           autoApprovePaidSubscribers: Boolean(r.value.autoApprovePaidSubscribers),
@@ -175,7 +206,8 @@ export async function POST(req: NextRequest) {
       body.adminContactEmail !== undefined ||
       body.categoryPromoPolicies !== undefined ||
       body.listingModerationPolicy !== undefined ||
-      body.paymentMethods !== undefined;
+      body.paymentMethods !== undefined ||
+      body.countryRules !== undefined;
 
     if (requiresSuperAdmin && !isSuperAdmin) {
       return jsonError('Forbidden: Only Super Admin can modify platform system settings.', 403);
@@ -299,6 +331,19 @@ export async function POST(req: NextRequest) {
       await sql`
         INSERT INTO system_settings (key, value, updated_at)
         VALUES ('promo_announcement', ${JSON.stringify(body.promoAnnouncement)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
+      `;
+    }
+
+    if (body.countryRules !== undefined) {
+      const countryRules = cleanCountryRules(body.countryRules);
+      if (!countryRules) {
+        return jsonError('Invalid countryRules payload.', 400);
+      }
+      didMutate = true;
+      await sql`
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('country_rules', ${JSON.stringify(countryRules)}::jsonb, NOW())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
       `;
     }

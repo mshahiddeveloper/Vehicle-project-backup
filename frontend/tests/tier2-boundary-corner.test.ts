@@ -698,7 +698,7 @@ describe('Tier 2: Boundary, Negative & Corner Cases (54 Tests)', () => {
           status: 'ACTIVE',
           quota: 2,
           usedQuota: 2,
-          renewsOn: '10 Dec 2026',
+          renewsOn: '10 Dec 2027',
         },
       };
 
@@ -716,7 +716,7 @@ describe('Tier 2: Boundary, Negative & Corner Cases (54 Tests)', () => {
           status: 'ACTIVE',
           quota: 0,
           usedQuota: 0,
-          renewsOn: '10 Dec 2026',
+          renewsOn: '10 Dec 2027',
         },
       };
 

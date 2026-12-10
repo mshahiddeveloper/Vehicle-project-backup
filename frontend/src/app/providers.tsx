@@ -5,6 +5,7 @@ import { CountryProvider } from './context/CountryContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { MobileSplashScreen } from '@/components/MobileSplashScreen';
 import { MobilePWAExperience } from '@/components/MobilePWAExperience';
+import { PlatformAnnouncementBar } from '@/components/PlatformAnnouncementBar';
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
@@ -12,6 +13,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <SettingsProvider>
         <MobileSplashScreen />
         <MobilePWAExperience />
+        <PlatformAnnouncementBar />
         {children}
       </SettingsProvider>
     </CountryProvider>
